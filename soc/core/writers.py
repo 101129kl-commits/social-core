@@ -16,7 +16,7 @@ Two things that used to be scattered across two CLIs now live once, here:
 Sends here never sleep: the pacer owns the tempo.
 """
 
-from .containers import container_key
+from . import packs
 from .providers.base import (Action, Ctx, NeedsHuman, ProviderError, Target,
                              WriteUnsupported)
 
@@ -54,6 +54,26 @@ class Writers:
         self.store = store
         self._cache = {}
         self._identity = cfg.identity
+        # The platform these actions belong to, resolved once per hub. The pack
+        # owns the container vocabulary (`container_key`, `container_prefixes`),
+        # and `guard` runs on every enqueue, so this is a dictionary read on the
+        # hot path rather than a registry walk. M0.2 ③: this file used to spell
+        # Facebook's five prefixes out twice, which meant a second platform's
+        # keys were not supported — they were *misread*, silently, as Pages.
+        #
+        # A selection that cannot be loaded is kept as a finding instead of a
+        # traceback, by the same rule `ctx_for` already follows for an unusable
+        # provider: the round keeps going, the action goes needs_human, and
+        # `doctor`/`config`/`status` say which line is wrong. Sending something
+        # to the wrong site is worse than sending nothing, and a crash would
+        # also take `status` — the screen you read to find out why — with it.
+        wanted = str(getattr(cfg, "platform", "") or "") or packs.active_id()
+        try:
+            self.pack = packs.resolve(wanted)
+            self.pack_problem = ""
+        except packs.PackError as e:
+            self.pack = None
+            self.pack_problem = str(e)
         # --no-send / [write] no_send = true: the whole pipeline runs (reads,
         # orders, gate, queue, pacing) but the last click never happens. That
         # is how a first week of trust is earned without touching the account.
@@ -117,10 +137,19 @@ class Writers:
         return {r["key"]: bool(r["enabled"]) for r in rows}
 
     def guard(self, url_or_key):
-        """-> (allowed, key, reason)."""
-        key = url_or_key if str(url_or_key or "").startswith(
-            ("groups/", "page/", "profile/", "pages/", "other/")) else \
-            container_key(url_or_key)
+        """-> (allowed, key, reason).
+
+        Turning a target into a container key is the pack's job — see
+        `soc/core/packs.py` and `soc/platforms/facebook/containers.py` for what
+        a wrong answer here looked like (a PTT board became `page/board`, and
+        every PTT board collapsed onto one container, which made the scope guard
+        unable to say "this board only"). A pack's `container_key` is idempotent
+        by load-time law, so a key handed back in returns the same key and no
+        special case is needed for it any more.
+        """
+        if self.pack is None:
+            raise NeedsHuman(f"no usable platform pack: {self.pack_problem}")
+        key = str(self.pack.container_key(url_or_key) or "")
         table = self.scope_keys()
         if not table:
             return True, key, "scope is empty (guard off)"

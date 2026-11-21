@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from . import config as cfg_mod, consent as consent_mod, flow, humanize
-from . import notables, notify, persona, upkeep
+from . import notables, notify, packs, persona, upkeep
 from .util import human_ts, jread
 
 
@@ -24,6 +24,13 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
     out = {
         "identity": cfg.identity,
         "identity_kind": (cfg.identity_cfg().get("kind") or ""),
+        # Which platform this deployment is on, where that choice came from, and
+        # what it could be instead. The pack owns the container vocabulary now
+        # (M0.2 ③), so someone thinking about a switch has to be able to see the
+        # alternatives and the cost from the same screen: `[platform] id` does
+        # not translate the keys already in the scope table, and `status` is
+        # where that is visible before `doctor` has to shout about it.
+        "platform": packs.describe(cfg),
         "paths": {"state": str(cfg.paths.state), "db": str(cfg.paths.db),
                   "audit": str(cfg.paths.audit_log),
                   "work_log": str(cfg.paths.work_log)},

@@ -48,7 +48,8 @@ class App:
                  no_send=None):
         self.cfg = load_config(config, state=state, data=data)
         self.cfg.paths.ensure()
-        self.st = State(self.cfg.paths.db, tz=self.cfg.tz)
+        self.st = State(self.cfg.paths.db, tz=self.cfg.tz,
+                        platform=getattr(self.cfg, "platform", ""))
         self.store = Store(str(self.cfg.paths.db))
         self.writers = writers_mod.Writers(self.cfg, self.st, self.store,
                                            no_send=no_send)

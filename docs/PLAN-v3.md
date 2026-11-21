@@ -64,6 +64,36 @@ dedup、style profile、prompt 渲染、queue、pacer、gate 三档、consent、
   → PTT「回讀失敗不得瞎重試」直接符合,不用新增機制。
 - `writers.guard()` 寫死的 FB container 前綴(`groups/ page/ profile/ pages/ other/`)
   改由 pack 的 `container_key()` 提供(PTT = `board/<slug>`)。
+  **本輪已實作(③,2026-07-29)**:整套 FB 文法從 `soc/core/containers.py` 搬到
+  `soc/platforms/facebook/containers.py`,core 新增 `soc/core/packs.py`(pack 註冊表、
+  manifest 驗證、**載入時跑 pack 自報的容器法則**、依 config 綁定平台)。
+  pack 必須回答四個問題:`container_key`、`container_prefixes`、`classify_container`
+  (「這個 key 能不能放進 scope」「這是哪一種 container」,core 不再猜)與可選的
+  `permalink_ids`(URL 裡的操作 id)。`state.add_container()`、`writers.guard()`、
+  `providers/rowmap.py` 全部改問 pack。
+  `[platform] id` 是 guarded 旋鈕;`status.platform` 報 id、來源(`config` /
+  `default` / `$SOC_PLATFORM`)與可改的選項;`doctor` 新增 `platform pack` 檢查,
+  且當既有 scope key 沒有一個是新 pack 認得的「能放的地方」時warn(換平台不翻譯任何
+  既有 key,只會一起失效)。
+  **載入時法則當場抓到舊 bug**:舊 `container_key("home")` 會變成 `page/home`
+  ——`raw == "home"` 那條分支永遠到不了(死碼),所以「自己產出的 key」被自己二次導航;
+  修法是把 `home` 當自己的不動點,並把 `facebook.com/home`(其實導向 feed,是站區不是
+  Page)列入 `RESERVED`。這是本輪最有說服力的一課:法則寫在載入時跑,不是寫在註解裡。
+  **順帶修掉四個「清單各自為政」的洞**(同一類:registry、驗證、同意、CLI 各有一份清單):
+  (a) `knobs.current()` 不認得 `[platform]` → consent 快照裡 `platform.id` 值是 `None`,
+  等於 `explain` 答應會重新同意、實際上拿 None 去比;(b) `TOP_LEVEL` 少了 `platform` →
+  檔裡老實寫下的 `[platform]` 被當成 top-level typo;(c) `knobs.problems()` 的 `written`
+  清單少了 `[platform]` → 寫錯的 platform id 完全沒人查(只有 resolve 的verbs 才炸);
+  (d) `coerce` 的 `choices` 從前只展示不執行(①② 已修)。
+  (a)(b)(c) 的修法都是讓清單從 `REGISTRY_ONLY_SECTIONS` 推,並由
+  `tests/test_platform_packs.py` 用「**宣告了 `[platform]` 就必須 zero config_problems**」
+  釘死這類漂移。CLI 另加一層:`packs.PackError` 在 `cli.main` 轉成一行可用訊息(rc 1)
+  而不是 traceback;`Writers` 把壞 pack 留成 finding(`needs_human`),讓 `status` 這個
+  「為什麼沒動」的螢幕不會跟著一起倒。
+  驗證:`tests/test_platform_packs.py`(9 項,含兩條**結構掃描**:core 的「可執行字串」
+  裡不得出現 FB 容器文法、core 不得 import 平台模組 —— 兩者都用「(檔, token) → 理由與
+  負責的里程碑」白名單把債寫成看得見的清單,白名單若有任何一條不再對應到碼就紅,免得
+  變成舒適的謊)。
 
 ## 狀態與隔離
 ```

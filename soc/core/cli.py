@@ -22,7 +22,7 @@ import argparse
 import json
 import sys
 
-from . import __version__, flow, notify, observe, verbs_data, verbs_setup
+from . import __version__, flow, notify, observe, packs, verbs_data, verbs_setup
 from .lock import LockHeld
 from .step import App
 from .util import die, trunc
@@ -382,6 +382,12 @@ def main(argv=None):
         die(f"cannot start: {e}", 1)
     try:
         return int(args.func(app, args) or 0)
+    except packs.PackError as e:
+        # `[platform] id` selects the vocabulary the whole tool reads targets
+        # with, so a typo or a pack that cannot load fails every verb at once.
+        # One line naming the alternatives is what an operator needs; a Python
+        # traceback is what a cron log looks like, and it hides the fix.
+        die(str(e), 1)
     except LockHeld as e:
         die(str(e), 1)
     except KeyboardInterrupt:

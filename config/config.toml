@@ -29,6 +29,31 @@ channel = ""               # "chrome" to use installed Chrome instead of the bun
 # id = "page-main"
 # kind = "api"
 
+# ---------------------------------------------------------------- platform
+# Which platform this deployment talks to (M0.2 ③). One identity = one login =
+# one queue = one platform, so this is not a per-verb switch: the pack named
+# here answers what a container IS — how a target becomes a container key, what
+# a scope entry may name, what kind of container it is, and where a URL keeps
+# its ids — and from M1/M2 on it also owns the action kinds, the verbs, the gate
+# atoms and the pacing semantics.
+#
+# fb2 was born speaking Facebook, so that stays the default when this file says
+# nothing, and `status` prints platform.source = "default" rather than letting
+# the built-in look like a decision someone made.
+#
+# Changing it translates nothing. Your scope keys were written in whichever
+# grammar was selected when you added them, and a key from another grammar can
+# never match a target again — it looks like permission and behaves like
+# nothing — so `doctor` warns when your containers are not places the newly
+# selected pack can scope. Two platforms side by side want two state
+# directories (M0.3), not one shared queue with two vocabularies.
+#
+# What exists is not a secret: `fb2 status --json` prints platform.known, and
+# `fb2 config set platform id <typo>` is refused with the list instead of
+# falling back to whatever happened to load.
+[platform]
+id = "facebook"
+
 # ---------------------------------------------------------------- providers
 [read]
 feed = "browser"           # new posts in your containers

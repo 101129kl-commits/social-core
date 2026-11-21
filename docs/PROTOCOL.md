@@ -195,6 +195,20 @@ one. `container` collapses deep permalinks to the container
 `home`); bare utility pages (`story.php`, `photo.php`) are deliberately *not*
 containers.
 
+That list is **one platform's answer, not the engine's**. Since M0.2 ③ the bound
+pack owns the whole grammar — how a target becomes a container key, what a scope
+entry may name at all, what kind of container a key is, and where a URL keeps
+its ids (`soc/core/packs.py`, selected by `[platform] id`; the Facebook answers
+live in `soc/platforms/facebook/containers.py`). Read with this grammar, a
+PTT-shaped target is not an error but a confident wrong answer:
+`https://www.ptt.cc/bbs/Gossiping/M.1…html` becomes `other/host:ptt.cc` — the
+entire site inside one container, so the guard could never say "this board
+only", the per-container patrol timer and read pacing would be board-blind, and
+`find --container` could not name a board. That is why a platform cannot borrow
+another platform's keys, and why the pack's own `container_samples()` are run as
+a load-time law (`container_key` must be idempotent, `container_key("")` must
+stay empty, an unshaped key must be refused rather than classified).
+
 Bindings are per purpose, never global:
 
 ```toml
@@ -285,6 +299,29 @@ removed in the meantime stops the queued action as `needs_human`). Refusal is
 rc 2, and the object is neither queued nor dropped — it waits for an operator.
 Patrolling replies/mentions is *not* container-filtered (someone can mention you
 anywhere); only sending is guarded.
+
+The key vocabulary is the pack's (§5), and so is the container `kind` that
+`scope add` files alongside it: `groups/…` is a "group" in Facebook's grammar,
+`board/…` is a "board" in PTT's, and the work order carries that word to the
+agent as `container_kind` without the core ever interpreting it. Two answers the
+engine used to guess — "may this key be scoped at all?" and "what kind is it?" —
+are now the pack's, because both have consequences an operator has to be told
+about: storing a site *section* (`other/feed`, the bare `home`) looks like
+permission and behaves like nothing, and a container filed under the wrong kind
+offers the order the wrong write path.
+
+Selecting the platform is itself a **guarded** knob (`[platform] id`, covered by
+the consent hash): one identity = one login = one queue = one platform. Switching
+it translates nothing that is already stored, so `doctor` warns when none of your
+scope containers is somewhere the newly selected pack can scope (the advice is
+two platforms in two state directories, not one queue with two vocabularies), and
+the change re-asks consent — "which site am I on" changes what a send *means*,
+not merely how fast it goes. `status.platform` prints the id, its source
+(`config` / `default` / `$SOC_PLATFORM`) and the alternatives; `config set
+platform.id <typo>` is refused with the list instead of falling back, and a pack
+that cannot load fails as one usable line rather than a traceback, with
+`Writers` carrying it as `needs_human` so `status` — the screen you read to find
+out why nothing moved — survives to say so.
 
 ## 9. Approvals and notifications are data
 

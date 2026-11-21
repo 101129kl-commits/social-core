@@ -15,7 +15,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from .containers import container_key
+from . import packs
 from .util import day_str, jread, norm_name, parse_ts
 
 SCHEMA = """
@@ -136,10 +136,15 @@ KINDS_EVENT = ("post", "comment", "reply_to_self", "notification", "person")
 
 
 class State:
-    def __init__(self, db_path, tz="Asia/Taipei"):
+    def __init__(self, db_path, tz="Asia/Taipei", platform=""):
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.path = str(db_path)
         self.tz = tz
+        # Which platform's container vocabulary this store's `containers` rows
+        # are written in. A store belongs to one identity and an identity
+        # belongs to one platform, so the answer comes from the config that
+        # built the store, never from the shape of a URL (see `pack` below).
+        self.platform = str(platform or "")
         # 30s, not 5: the queue, the budget and the CLI all open
         # this same file, and a busy db is normal, not an error
         # isolation_level=None (autocommit) is deliberate: legacy mode keeps
@@ -210,18 +215,46 @@ class State:
         and the active-hours window use."""
         return day_str(now, self.tz)
 
+    # ------------------------------------------------------------------ pack
+    @property
+    def pack(self):
+        """The platform pack whose container vocabulary this store speaks.
+
+        Resolved from `self.platform` when the caller passed one (a normal
+        deployment does: `step.py` hands it the config's `[platform] id`), and
+        otherwise from the process binding. It is never guessed from a key's
+        shape: the engine no longer owns a container vocabulary at all, so an
+        empty answer here would be "the deployment said nothing", not
+        "Facebook, probably" — which is what M0.2 ③ was fixing.
+        """
+        return packs.resolve(self.platform or packs.active_id())
+
     # --------------------------------------------------------- containers
     def add_container(self, url, kind="", membership="joined",
                       risk="normal", note=""):
-        key = container_key(url)
-        if not key or key.startswith("other/") or key == "home":
-            raise ValueError(f"not a container url: {url!r}")
-        # the kind is derived, not typed: a group url that gets stored as
-        # "page" would make the send layer pick the wrong write kind
-        derived = ("group" if key.startswith("groups/") else
-                   "profile" if key.startswith("profile/") else
-                   "page" if key.startswith(("page/", "pages/")) else "other")
-        kind = kind or derived
+        """Put one place on the allow-list, in the bound pack's vocabulary.
+
+        "Is this a container at all?" and "what kind is it?" used to be
+        hardcoded here as Facebook's key shapes (`other/`, `home`,
+        `groups/` -> "group"). Both are the pack's to answer, and both have
+        consequences a person has to be told about: storing a site *section*
+        creates a scope row that can never match a real target, so the operator
+        believes the place is allowed while nothing is ever in scope; and a
+        container filed under the wrong kind offers the work order the wrong
+        write path (hence: derived, never typed).
+        """
+        pk = self.pack
+        key = str(pk.container_key(url) or "")
+        cls = pk.classify_container(key)
+        if not cls["addressable"]:
+            raise ValueError(
+                f"not a place this platform can scope: {url!r} -> "
+                f"{key or '(no container)'} on platform {pk.id}. A scope entry "
+                f"has to name somewhere posts live — on fb2 a group, Page or "
+                f"profile URL; a site section like /feed, or the bare root, is "
+                f"not one, and storing it anyway would look like permission "
+                f"while behaving like nothing")
+        kind = kind or cls["kind"]
         now = time.time()
         try:
             cur = self._run(

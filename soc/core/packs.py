@@ -1,0 +1,398 @@
+"""Which platform this process is talking to, and what it is allowed to ask it.
+
+M0.2 ③ introduced this module. Before it, the engine hard-coded one platform's
+vocabulary in three places (`containers.py`, the guard in `writers.py`, the
+derived kind in `state.py`), so a second platform was not "a new pack" — it was
+an edit to the engine, and the engine's answers came back wrong in silence
+(a PTT board named `page/board`, every board collapsed onto one container). See
+`soc/platforms/facebook/containers.py` for that damage in concrete keys.
+
+The contract, in the direction the engine is allowed to ask:
+
+    REQUIRED  id                          str, must equal the registry key
+              display_name                str, for humans (status, doctor)
+              container_key(raw)          -> str    (idempotent, "" for "")
+              container_prefixes()        -> tuple of non-empty str
+              classify_container(key)     -> {"kind": str, "addressable": bool}
+    OPTIONAL  permalink_ids(url)          -> (post_id, comment_id), ("","")
+                                                    when the platform's own
+                                                    ingest already has the ids
+              container_samples()         -> tuple of (raw, expected_key) the
+                                             pack is willing to be tested on
+
+Anything else a pack owns (its providers, verbs, gate atoms, text limits, pace
+classes, presentation) arrives in later milestones; this file only pins the
+vocabulary the engine already needs, because that vocabulary was the part the
+engine was quietly inventing on the platform's behalf.
+
+Two laws are checked when a pack is loaded, not on the first live action:
+`container_key("") == ""` (the guard depends on being able to say "nothing"
+without inventing a container) and `classify_container("")["addressable"]` is
+False (a key the pack did not shape is refused, never guessed at). A pack that
+ships `container_samples` additionally gets the idempotence law run over them;
+one that doesn't gets named out loud in `doctor` instead of being assumed fine.
+
+No silent fallback: an unknown platform id, a manifest with a missing method, or
+a manifest that calls itself something other than its registry key is a
+`PackError`, which becomes a red `doctor` line. Substituting "the platform that
+happened to work" is how a deployment ends up writing to the wrong site.
+
+Process binding: one identity = one login = one queue = one platform, so the id
+is bound once per config load (`bind`, called from `config.load`) and lookups
+after that are dictionary reads. That matters for tempo, not just tidiness: the
+entry-point scan costs 70-88 ms on this machine and the hot path runs `fb2 step
+/ answer / ok` as separate processes — the same cost that once dragged
+`gap_audit_cv` from 1.2 to 0.27 (see docs/PROTOCOL.md §7 and
+docs/KNOWN-FLAKINESS.md).
+"""
+
+import importlib
+import os
+
+GROUP = "soc.platforms"
+
+# Built-ins, spelled as import specs so nothing here imports a platform module
+# at import time (a pack that needs playwright must stay importable without it).
+BUILTIN = {
+    "facebook": "soc.platforms.facebook:Pack",
+    "fake": "soc.platforms.fake:Pack",
+}
+
+# What a deployment talks to when its config says nothing. The legacy default,
+# recorded here and reported by `status` as source="default": fb2 v2 spoke
+# Facebook and every existing state DB holds Facebook-shaped keys.
+DEFAULT_ID = "facebook"
+
+REQUIRED_STRS = ("id", "display_name")
+REQUIRED_CALLABLES = ("container_key", "container_prefixes",
+                      "classify_container")
+OPTIONAL_CALLABLES = ("permalink_ids", "container_samples")
+
+
+class PackError(Exception):
+    """A pack cannot serve this deployment: unknown id, broken manifest, or a
+    manifest that disagrees with its own registry key."""
+
+
+# ------------------------------------------------------------------ registry
+_DYNAMIC = {}        # id -> object or "module:attr" spec, for tests and any
+                     # pack loaded without an install step (M4's skeleton uses
+                     # the same door the tests do)
+_KNOWN = None        # id -> spec, entry-point scan once per process (see the
+                     # module docstring: the scan is what used to eat the gaps)
+_ORIGIN = {}         # id -> "built-in" | "entry-point" | "in-process", so
+                     # `doctor` can say where the pack a deployment is using
+                     # actually came from instead of implying it is ours
+_RESOLVED = {}       # id -> validated manifest
+_BOUND = {"id": DEFAULT_ID, "source": "default"}
+_LAW_NOTE = {}       # id -> what the load-time law check found, for doctor
+
+
+def _import_spec(spec):
+    mod_name, _, attr = str(spec).partition(":")
+    try:
+        obj = importlib.import_module(mod_name)
+    except ImportError as e:
+        raise PackError(f"pack module {mod_name!r} cannot be imported: {e}") \
+            from e
+    if not attr:
+        return obj
+    try:
+        return getattr(obj, attr)
+    except AttributeError:
+        raise PackError(
+            f"pack spec {spec!r} has no {attr!r}: the registry points at a "
+            f"manifest that is not there (a pack module must define {attr}, "
+            f"or the spec must name no attribute)") from None
+
+
+def register(pack_id, manifest, replace=False):
+    """Add a pack in-process: tests, and a future dynamic-pack loader that does
+    not want to require `pip install`. `known()` lists it, so `doctor`,
+    `config set platform id` and `status` all see it like an installed one."""
+    pid = str(pack_id or "").strip().lower()
+    if not pid:
+        raise PackError("register needs a platform id")
+    if pid in _DYNAMIC and not replace:
+        raise PackError(f"platform {pid!r} is already registered in-process; "
+                        f"pass replace=True to replace it")
+    _DYNAMIC[pid] = manifest
+    _ORIGIN[pid] = "in-process"
+    _RESOLVED.pop(pid, None)
+    _LAW_NOTE.pop(pid, None)
+    return pid
+
+
+def unregister(pack_id):
+    pid = str(pack_id or "").strip().lower()
+    _DYNAMIC.pop(pid, None)
+    _RESOLVED.pop(pid, None)
+    _LAW_NOTE.pop(pid, None)
+    return pid
+
+
+def known():
+    """id -> import spec, from the entry-point group plus the built-in table.
+    Cached: the scan reads every installed distribution's metadata (70-88 ms
+    here) and the pacer's tempo cannot afford that per action. `origin()` says
+    where an id came from, which is what makes "a third-party pack just replaced
+    the built-in one" a visible fact instead of a guess."""
+    global _KNOWN
+    if _KNOWN is None:
+        found, origin = dict(BUILTIN), {}
+        for pid in BUILTIN:
+            origin[pid] = "built-in"
+        try:
+            from importlib.metadata import entry_points
+            eps = entry_points()
+            group = (eps.select(group=GROUP) if hasattr(eps, "select")
+                     else eps.get(GROUP, []))
+            for ep in group or ():
+                # an installed pack overrides a built-in only when it is NOT the
+                # built-in itself: a plain editable install of this repo
+                # republishes the same spec, and doctor must not then claim a
+                # third party replaced Facebook with an identical copy
+                spec = f"{ep.module}:{ep.attr}" if ep.attr else ep.module
+                if found.get(ep.name) != spec:
+                    found[ep.name] = spec
+                    origin[ep.name] = "entry-point"
+                elif ep.name not in origin:
+                    found[ep.name] = spec
+                    origin[ep.name] = "entry-point"
+        except Exception:               # nothing installed: the suite runs
+            pass                        # with no install at all, by design
+        _KNOWN = found
+        _ORIGIN.update(origin)
+    out = dict(_KNOWN)
+    for pid in _DYNAMIC:
+        out[pid] = _DYNAMIC[pid]
+        _ORIGIN[pid] = "in-process"
+    return out
+
+
+def origin(pack_id):
+    return _ORIGIN.get(str(pack_id or "").strip().lower(), "")
+
+
+def reset():
+    """Forget every cache. Tests use it; so does `--platform` style tooling
+    that needs a clean view after changing the table."""
+    global _KNOWN, _RESOLVED, _LAW_NOTE
+    _KNOWN, _RESOLVED, _LAW_NOTE = None, {}, {}
+    _DYNAMIC.clear()
+    _ORIGIN.clear()
+    for pid in BUILTIN:
+        _ORIGIN[pid] = "built-in"
+    _BOUND["id"], _BOUND["source"] = DEFAULT_ID, "default"
+
+
+# --------------------------------------------------------------------- bind
+def bind(cfg=None, source="config"):
+    """Say which platform this process talks to. `config.load` calls it, so a
+    deployment's `[platform] id` (or $SOC_PLATFORM) is the last word, and the
+    binding follows the config that was actually loaded instead of whatever a
+    previous command left behind in the same process.
+
+    $SOC_PLATFORM wins over the file on purpose: the cross-platform `soc`
+    forwarder (M3) and the conformance suite both need to point one checkout at
+    another platform without editing a deployment's config. Where the value came
+    from is reported by `status`, so nothing here is invisible.
+    """
+    env = str(os.environ.get("SOC_PLATFORM") or "").strip()
+    pid, src = "", ""
+    if env:
+        pid, src = env, "$SOC_PLATFORM"
+    else:
+        # `config load` already worked out whether the file said something or
+        # the built-in default filled in, and records it as platform_source —
+        # which is the difference between "this deployment chose Facebook" and
+        # "nobody said anything". Reconstructing that here from the value alone
+        # would have made every bare install claim it was configured.
+        pid = str(getattr(cfg, "platform", "") or "").strip()
+        if pid:
+            src = str(getattr(cfg, "platform_source", "") or "") or "config"
+        elif cfg is not None:
+            raw = (getattr(cfg, "raw", None) or {}).get("platform") or {}
+            pid = str((raw or {}).get("id") or "").strip()
+            if pid:
+                src = "config"
+    if not pid:
+        _BOUND["id"], _BOUND["source"] = DEFAULT_ID, "default"
+        return DEFAULT_ID
+    _BOUND["id"] = pid.lower()
+    _BOUND["source"] = src or source
+    return _BOUND["id"]
+
+
+def active_id():
+    return _BOUND["id"]
+
+
+def active_source():
+    return _BOUND["source"]
+
+
+def active():
+    """The bound pack, validated. Raises PackError rather than answering with
+    whichever platform happened to work."""
+    return resolve(active_id())
+
+
+def resolve(pack_id):
+    pid = str(pack_id or DEFAULT_ID).strip().lower()
+    if pid in _RESOLVED:
+        return _RESOLVED[pid]
+    table = known()
+    if pid not in table:
+        raise PackError(
+            f"unknown platform {pid!r}. known platforms: "
+            f"{', '.join(sorted(table)) or '(none)'} — a platform is selected "
+            f"by `[platform] id`, and a typo must stop the deployment instead "
+            f"of falling back to a different site")
+    manifest = _import_spec(table[pid]) if isinstance(table[pid], str) \
+        else table[pid]
+    _validate(pid, manifest)
+    _RESOLVED[pid] = manifest
+    return manifest
+
+
+def _validate(pid, m):
+    """Manifest shape, checked at load. Every failure names the thing that is
+    missing, because the reader is usually looking at a third-party pack."""
+    for attr in REQUIRED_STRS:
+        val = getattr(m, attr, "")
+        if not isinstance(val, str) or not val.strip():
+            raise PackError(f"pack {pid!r} must define a non-empty str {attr}")
+    if str(m.id).strip().lower() != pid:
+        raise PackError(
+            f"pack {pid!r} calls itself {m.id!r}: the registry key and the "
+            f"manifest's own id have to agree, or `status` and `--platform` "
+            f"will disagree about which site you are on")
+    for attr in REQUIRED_CALLABLES:
+        if not callable(getattr(m, attr, None)):
+            raise PackError(
+                f"pack {pid!r} must provide {attr}() — it is how the engine "
+                f"learns this platform's container vocabulary; the engine has "
+                f"no vocabulary of its own")
+    for attr in OPTIONAL_CALLABLES:
+        val = getattr(m, attr, None)
+        if val is not None and not callable(val):
+            raise PackError(f"pack {pid!r}: {attr} must be callable or absent")
+
+    # the two laws, run now so the answer cannot be "it broke on the third
+    # `scope add` of the first live evening"
+    try:
+        empty_key = m.container_key("")
+        empty_class = m.classify_container("")
+        prefixes = tuple(m.container_prefixes())
+    except Exception as e:
+        raise PackError(f"pack {pid!r} raised while answering the load-time "
+                        f"container questions: {e}") from e
+    if str(empty_key or "") != "":
+        raise PackError(f"pack {pid!r}.container_key('') returned "
+                        f"{empty_key!r}: an empty target must stay empty, or "
+                        f"the guard invents a container for a target it cannot "
+                        f"see and sends to the wrong place")
+    if not isinstance(empty_class, dict) or \
+            bool(empty_class.get("addressable")):
+        raise PackError(f"pack {pid!r}.classify_container('') must say "
+                        f"addressable=False: a key the pack did not shape is "
+                        f"refused, never guessed at")
+    if not prefixes or any(not str(p) for p in prefixes):
+        raise PackError(f"pack {pid!r}.container_prefixes() must return "
+                        f"non-empty prefixes — they are how the guard knows a "
+                        f"key has already been normalised")
+    probe = f"{prefixes[0]}probe"
+    got = m.container_key(probe)
+    if str(got) != probe:
+        raise PackError(f"pack {pid!r}.container_key() is not idempotent: "
+                        f"{probe!r} became {got!r}. The guard and the work "
+                        f"orders hand each other keys on every pass, so a "
+                        f"function that re-mangles its own output drifts the "
+                        f"scope table by itself")
+    if callable(getattr(m, "container_samples", None)):
+        bad = []
+        for raw, want in m.container_samples() or ():
+            got = str(m.container_key(raw) or "")
+            if got != str(want):
+                bad.append(f"{raw!r}->{got or '(none)'}!={want!r}")
+            elif str(m.container_key(got)) != got:
+                bad.append(f"{got!r} is not its own fixed point")
+        if bad:
+            raise PackError(f"pack {pid!r} fails its own container law: "
+                            + "; ".join(bad[:4]))
+        _LAW_NOTE[pid] = "container law verified on %d samples" % \
+            len(m.container_samples() or ())
+    else:
+        _LAW_NOTE[pid] = ("pack ships no container_samples(), so the "
+                          "idempotence law is checked only on the probe key")
+    return m
+
+
+# ------------------------------------------------------------- engine helpers
+def container_key(raw):
+    """Normalise a target into this platform's container key ("" = nothing)."""
+    return str(active().container_key(raw) or "")
+
+
+def container_prefixes():
+    return tuple(active().container_prefixes())
+
+
+def is_container_key(raw):
+    """Cheap "already a key?" test — the guard asks it before re-normalising a
+    key that a work order handed back, and every pack's own key passes it."""
+    raw = str(raw or "")
+    return bool(raw) and raw.startswith(container_prefixes())
+
+
+def classify_container(key):
+    """-> {"kind": str, "addressable": bool}; a pack's answer, never a guess."""
+    out = active().classify_container(key)
+    if not isinstance(out, dict):
+        raise PackError(f"pack {active_id()}.classify_container({key!r}) "
+                        f"returned {out!r}, not a dict")
+    return {"kind": str(out.get("kind") or "other"),
+            "addressable": bool(out.get("addressable"))}
+
+
+def permalink_ids(url):
+    """(post_id, comment_id) if this platform reads ids out of URLs; ("","")
+    otherwise, which is the honest answer for a platform whose ingest already
+    extracted the id itself."""
+    fn = getattr(active(), "permalink_ids", None)
+    if not fn:
+        return "", ""
+    pair = fn(url)
+    if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+        raise PackError(f"pack {active_id()}.permalink_ids({url!r}) returned "
+                        f"{pair!r}; it must return (post_id, comment_id)")
+    return str(pair[0] or ""), str(pair[1] or "")
+
+
+def law_note(pack_id=None):
+    return _LAW_NOTE.get(pack_id or active_id(), "")
+
+
+def describe(cfg=None):
+    """What `status` shows: the platform this deployment is on, where the choice
+    came from, and every platform it could be on instead. An operator deciding
+    whether to switch must be able to see the alternatives from the same place
+    that says what switching would cost them."""
+    pid = bind(cfg) if cfg is not None else active_id()
+    try:
+        m = resolve(pid)
+        detail = {"id": pid, "display_name": str(m.display_name),
+                  "source": active_source(), "ok": True,
+                  "container_prefixes": list(m.container_prefixes()),
+                  "container_law": law_note(pid),
+                  "knows_permalink_ids":
+                      callable(getattr(m, "permalink_ids", None))}
+    except PackError as e:
+        detail = {"id": pid, "display_name": "", "source": active_source(),
+                  "ok": False, "problem": str(e),
+                  "container_prefixes": [], "container_law": "",
+                  "knows_permalink_ids": False}
+    detail["known"] = sorted(known())
+    detail["origin"] = origin(pid)
+    return detail

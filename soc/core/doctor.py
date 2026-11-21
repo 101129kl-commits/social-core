@@ -13,7 +13,7 @@ from pathlib import Path
 
 import time
 
-from . import providers
+from . import packs, providers
 from .lock import holder
 
 
@@ -38,6 +38,57 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
                              f"$SOC_HOME at yours)"])
     cp = cfg.problems()
     check("config keys", not cp, "; ".join(cp), cp)
+
+    # ---- the platform pack (M0.2 ③) ---------------------------------------
+    # Which platform this deployment talks to is now a declared fact with a
+    # manifest the registry can load, instead of a shape the engine guesses from
+    # a URL. Two quiet failures are worth stopping before a real account is
+    # bothered: the id names a pack that cannot load at all, and the id was
+    # changed underneath a scope table whose keys were written in another pack's
+    # grammar (nothing errors — every container simply stops matching).
+    pd = packs.describe(cfg)
+    check("platform pack", pd["ok"],
+          f"{pd['id']} — {pd.get('display_name') or 'no display name'} "
+          f"(selected by {pd['source']}, loaded as "
+          f"{pd.get('origin') or 'built-in table'}; keys look like "
+          f"{', '.join(pd['container_prefixes']) or '(opaque, none declared)'}; "
+          f"{pd['container_law'] or 'no container samples'})"
+          + (f"; could switch to: "
+             f"{', '.join(p for p in pd['known'] if p != pd['id'])}"
+             if len(pd.get("known") or ()) > 1 else ""),
+          [] if pd["ok"] else [pd.get("problem") or
+                               "this deployment selects a pack that cannot be "
+                               "loaded"])
+    if pd["ok"]:
+        try:
+            _keys = [str(r["key"] or "") for r in
+                     st.containers(enabled_only=False)]
+        except Exception:                 # a fresh db has no rows yet
+            _keys = []
+        if _keys:
+            _pk = packs.resolve(pd["id"])
+            dead = [k for k in _keys
+                    if not _pk.classify_container(k).get("addressable")]
+            if len(dead) == len(_keys):
+                warnings.append(
+                    f"[platform] id = {pd['id']}, but none of your "
+                    f"{len(_keys)} scope container(s) is somewhere this "
+                    f"platform can scope ({', '.join(sorted(dead)[:3])}"
+                    f"{'...' if len(dead) > 3 else ''}). Those keys were "
+                    f"written in another pack's grammar and switching "
+                    f"`[platform] id` does not translate them, so every one of "
+                    f"them has quietly stopped matching a target: go back with "
+                    f"`fb2 config set platform id <the old one>`, or run this "
+                    f"platform in its own state directory (M0.3) instead of "
+                    f"reusing this one")
+            elif dead:
+                warnings.append(
+                    f"{len(dead)} of {len(_keys)} scope container(s) are "
+                    f"somewhere {pd['id']} cannot scope "
+                    f"({', '.join(sorted(dead)[:3])}"
+                    f"{'...' if len(dead) > 3 else ''}): they can never match a "
+                    f"target, so they look like permission and behave like "
+                    f"nothing. Re-add them in this platform's vocabulary")
     for purpose in ("feed", "comments", "replies", "profile"):
         name = cfg.read_provider(purpose)
         if not name:

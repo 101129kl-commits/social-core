@@ -23,7 +23,7 @@ import difflib
 import re
 from dataclasses import MISSING, fields as dc_fields
 
-from . import providers
+from . import packs, providers
 from .config import (DEFAULT_CONSENT, DEFAULT_DIGEST, DEFAULT_GATE,
                      DEFAULT_NOTIFY, DEFAULT_READ, DEFAULT_RETENTION,
                      DEFAULT_SCOUT, DEFAULT_WORK, READ_ALIAS)
@@ -38,6 +38,10 @@ MAP = "map"
 SECONDS, HOURS, TZ, RANGE, NAME, PROVIDER, DAYS, MB, PATH = (
     "seconds", "hours", "tz", "range", "name", "provider", "days", "mb",
     "path")
+# a platform pack id: validated against what the pack registry can actually load
+# (dynamic, unlike `choices`, because a third-party pack adds a value without
+# this file being edited)
+PACK = "pack"
 
 _HOURS_RE = re.compile(r"^\d{1,2}:\d{2}-\d{2,2}:\d{2}$")
 
@@ -50,6 +54,14 @@ NOTIFY_MOD = "soc/core/notify.py"
 FLOW_MOD = "soc/core/flow.py, soc/core/pacer.py"
 CONSENT_MOD = "soc/core/consent.py, soc/core/step.py"
 STATE_MOD = "soc/core/state.py, soc/core/step.py"
+PACKS_MOD = "soc/core/packs.py, soc/core/writers.py, soc/core/state.py"
+
+# Sections whose legal keys are whatever the registry documents, because their
+# defaults live in code rather than in a shipped DEFAULT_* table. Spelled out on
+# purpose: a generic "TABLE is enough for any section" fallback would silently
+# narrow the allowed key set of every section that has knobs the shipped file
+# does not mention.
+REGISTRY_ONLY_SECTIONS = ("platform",)
 
 
 def k(type, why, guarded, readers, unit="", choices=None):
@@ -65,6 +77,21 @@ def k(type, why, guarded, readers, unit="", choices=None):
 # explanation, so forgetting to document a knob is visible in `explain` as
 # "undocumented", not invisible.
 TABLE = {
+    # the dial that selects every other dialect: the pack named here owns the
+    # container vocabulary now (M0.2 ③) and the verbs, gate atoms and action
+    # kinds from M1/M2 on, so it is listed before the sections that only make
+    # sense once a platform is chosen.
+    "platform": {
+        "id": k(PACK, "which platform pack this deployment talks to: it answers "
+                      "what a container is (`container_key`), what a scope "
+                      "entry may name and what kind it is, and where a URL "
+                      "keeps its ids. One identity = one login = one queue = "
+                      "one platform: switching it does not migrate your state, "
+                      "and keys written in the previous pack's grammar never "
+                      "match a target again, so it is guarded and doctor "
+                      "warns when none of your containers survives the switch",
+                True, PACKS_MOD),
+    },
     "top": {
         "identity": k(NAME, "which [[account]] row this deployment writes as; "
                       "one identity = one login = one queue", True, PACE),
@@ -262,11 +289,21 @@ BUDGET_ALIAS_KEYS = sorted(READ_ALIAS)
 TOP_DEFAULTS = {"identity": "personal-1", "tz": "Asia/Taipei",
                 "locale": "zh-TW"}
 
-# the legal top-level keys of config.toml; anything else is a typo
+# the legal top-level keys of config.toml; anything else is a typo.
+#
+# `| set(REGISTRY_ONLY_SECTIONS)` is not decoration: a section can be documented
+# in the registry, accepted by `config set`, snapshotted by consent, and still be
+# called a typo by THIS list — four lists that must independently agree is how
+# bugs get born in a repo like this one (the read-budget aliases and the `no_send`
+# string both trace back to it). A section that the knob registry knows about is
+# therefore legal in the file by the same decision, and
+# tests/test_platform_packs.py asserts it end to end for [platform]: a declared
+# `[platform] id` must report no config problem at all.
 TOP_LEVEL = set(TOP_DEFAULTS) | {"read", "write", "providers", "account",
                                  "limits", "read_budget", "scout", "gate",
                                  "notify", "digest", "work", "rule", "consent",
-                                 "retention", "selectors"}
+                                 "retention", "selectors"} \
+    | set(REGISTRY_ONLY_SECTIONS)
 
 # state-side things the consent hash must cover, but which are not config keys
 STATE_KEYS = {"state.scope": "which containers the send guard will act on",
@@ -298,6 +335,10 @@ def default_of(section, key):
                         ("retention", DEFAULT_RETENTION)):
         if sect == section and key in table:
             return table[key]
+    if section == "platform":
+        # the default is the legacy platform, and it lives in the pack registry
+        # rather than in a shipped table, so `explain` reads it from there
+        return {"id": packs.DEFAULT_ID}.get(key, "")
     if section == "read":
         return {"feed": "browser", "comments": "browser", "replies": "browser",
                 "profile": "browser", "default": ""}.get(key, "")
@@ -311,6 +352,8 @@ def default_of(section, key):
 def allowed(section):
     """Every legal key in a section: the documented ones plus the shipped
     defaults (so a knob exists but is undocumented rather than invisible)."""
+    if section in REGISTRY_ONLY_SECTIONS:
+        return sorted(TABLE[section])
     if section == "top":
         return sorted(TOP_DEFAULTS)
     if section == "limits":
@@ -395,6 +438,14 @@ def current(cfg, section, key):
         return getattr(cfg.limits, key, None) if cfg.limits else None
     if section == "read_budget":
         return cfg.read_limits.get(READ_ALIAS.get(key, key))
+    if section == "platform":
+        # which pack this deployment talks to. The value lives on the loaded
+        # config (it is also what `packs.bind` reads), not in a DEFAULT table,
+        # so an unknown section falling through to `None` here would have put a
+        # `None` in the consent snapshot: `explain` promises a re-agreement on
+        # every guarded knob, and a snapshot nobody can compare is how that
+        # promise stops being enforced.
+        return str(getattr(cfg, "platform", "") or packs.DEFAULT_ID)
     if section == "read":
         return cfg.read.get(key, "")
     if section == "write":
@@ -568,6 +619,25 @@ def coerce(cfg, section, key, text):
                     f"unbound is for")
             out[kind] = n
         return out
+    if want == PACK:
+        # refuse a platform this build cannot load, and refuse it by resolving
+        # the manifest now: an id that names a pack which imports broken, or
+        # that is missing `container_key`, is the same class of mistake as a
+        # misspelt provider — better stopped at set time than discovered when a
+        # reply is half-written
+        pid = raw.strip().lower()
+        table = packs.known()
+        if pid not in table:
+            raise ValueError(
+                f"{raw!r} is not a platform this build can load. known "
+                f"platforms: {', '.join(sorted(table)) or '(none)'} — "
+                f"falling back to the platform that happens to work is how a "
+                f"reply lands on the wrong site, so nothing here guesses")
+        try:
+            packs.resolve(pid)
+        except packs.PackError as e:
+            raise ValueError(str(e)) from e
+        return pid
     if want == PROVIDER:
         kind = "read" if section == "read" else "write"
         if raw not in providers.names(kind):
@@ -678,6 +748,13 @@ def _value_problem(section, key, value):
                     f"{'|'.join(str(c) for c in entry['choices'])}, got "
                     f"{value!r}")
         return None
+    if want == PACK and str(value).strip().lower() not in packs.known():
+        # a value already written down in some layer: `[platform] id` selecting
+        # nothing means every container key in the scope table stops matching,
+        # which reads as "the tool went quiet", not as "one dial is off"
+        return (f"names no platform this build can load: {value!r}. known: "
+                f"{', '.join(sorted(packs.known())) or '(none)'} — fix it with "
+                f"`fb2 config set platform id <one of those>`")
     is_bool = isinstance(value, bool)
     if want == BOOL:
         return None if is_bool else f"is a switch: write true or false, not {value!r}"
@@ -784,12 +861,20 @@ def problems(cfg):
     for sect in ("scout", "gate", "notify", "digest", "work", "consent",
                  "retention"):
         written[sect] = cfg.raw.get(sect) or {}
+    # sections whose defaults live in code rather than in a shipped table (so
+    # far: [platform], the dial that picks the platform pack). Without this row
+    # the section is legal, its knobs are documented, `config set` accepts it,
+    # consent snapshots it — and a misspelt platform inside it is checked by
+    # nobody, which is the same class of drift as the TOP_LEVEL list above.
+    for sect in REGISTRY_ONLY_SECTIONS:
+        written[sect] = cfg.raw.get(sect) or {}
     for sect, row in written.items():
         legal = set(allowed(sect))
         ghost = sorted(k for k in row if k not in legal)
         if ghost:
             if sect in ("scout", "gate", "notify", "digest", "work", "consent",
-                        "retention", "read_budget"):
+                        "retention", "read_budget") or \
+                    sect in REGISTRY_ONLY_SECTIONS:
                 bad.append(f"[{sect}] unknown key(s) {ghost} "
                            f"(known: {sorted(legal)}) — a typo here is a "
                            f"setting that silently does nothing")

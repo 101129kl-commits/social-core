@@ -1,0 +1,552 @@
+"""M0.2 ③ — the engine is not allowed to own one platform's vocabulary.
+
+Before this step the core hardcoded Facebook's container grammar in three places
+(`containers.py`, the scope guard in `writers.py`, the derived container kind in
+`state.py`). The interesting part is not that a second platform was unsupported
+— it is that a second platform was *misread with confidence*: a PTT board hint
+came out as `page/board`, and every PTT article collapsed onto
+`other/host:ptt.cc`, so the scope guard could no longer say "this board only",
+the per-container cooldown was blind, and `find --container` could not name a
+board. Nothing raised; the numbers just meant something else.
+
+These checks are the walls around that:
+
+1. the core contains no container grammar at all, with any leftover listed by
+   file, line, token and the milestone that owes it a move — the debt is a list
+   a reader can read, not a rumour;
+2. the core does not *import* a platform module, except two named debts;
+3. a pack that cannot answer the container questions is refused when it is
+   loaded, not on the third `scope add` of the first live evening;
+4. an unknown platform id is an error that names the alternatives — the engine
+   never falls back to "the platform that happened to work";
+5. the same target under two grammars, side by side, including the collapse the
+   old arrangement produced;
+6. a pack the core has never heard of drives `scope add`, the scope guard and
+   row ingest end to end — the actual proof the seam is real (and M4's mastodon
+   skeleton in miniature);
+7. switching platform underneath an existing scope table warns, and re-asks
+   consent, instead of going quiet;
+8. the dial is explained, guarded, and its default agrees with the registry's.
+"""
+
+import ast
+import io
+import json
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+from conftest import cfg_text
+
+from soc.core import config as cfg_mod
+from soc.core import knobs, packs
+from soc.core.providers.rowmap import to_canonical
+from soc.core.state import State
+from soc.core.writers import Writers
+
+REPO = Path(__file__).resolve().parents[1]
+CORE = REPO / "soc" / "core"
+
+# ------------------------------------------------------------ 1+2. the scan
+# The vocabulary that stopped being the engine's. Note these are *string
+# literals in executable code*: half of this repo's English is prose about
+# PTT boards and Facebook Pages, and a scan that shouted at prose would be
+# switched off within a week.
+FB_CONTAINER_GRAMMAR = ("groups/", "page/", "pages/", "profile/", "other/host",
+                        "facebook.com", "fb.com", "profile.php", "story_fbid")
+
+# (file, token) -> why it may stay, and which milestone owes it a move. Fill a
+# row in only after reading the line: an allowlist without a reason written by
+# someone who looked is how a scan becomes wallpaper.
+CORE_STRING_ALLOW = {
+    # the shared humanizer still recognises Facebook's own link-wrapping tell.
+    # It is a *detection* check, not a container question, so it survived ③;
+    # M2 moves the platform-specific tells into the pack and leaves the shared
+    # humanizer with the generic ones.
+    ("shared/humanizer/validate.py", "facebook.com"):
+        "FB link-wrap tell in the shared humanizer; M2 hands platform-specific "
+        "validators to the pack",
+    # `fb2` help text: the verbs and their wording are the facebook pack's
+    # presentation, which M2 (and the dialect half of M0.2) moves out of core.
+    # A help string that shows an example key is teaching, not deciding — but
+    # it is still one platform's vocabulary sitting in shared code.
+    ("verbs_data.py", "groups/"): "fb2 help/example text; pack presentation "
+                                  "arrives in M2",
+    ("verbs_setup.py", "page/"): "fb2 `scope add` help text; pack presentation "
+                                 "arrives in M2",
+}
+
+# Core files that may import a platform module. Each row is a debt with a name,
+# not a surprise: read the line before adding one.
+CORE_IMPORT_ALLOW = {
+    "verbs_setup.py": "the browser provider's login and x-probe verbs are "
+                      "fb2's; M2 moves them into the facebook pack (marked in "
+                      "that file)",
+    "doctor.py": "the selector-liveness check reads the browser provider's "
+                 "selectors; M2 replaces it with a pack-contributed doctor "
+                 "check",
+}
+
+
+def _code_strings(path):
+    """(lineno, value) for every string literal that is executable code.
+
+    Docstrings are skipped on purpose: this project explains its decisions in
+    prose that names the platforms it is about, and a scan that punished clear
+    writing would be silenced. Comments are already invisible to `ast`.
+    """
+    src = io.open(path, encoding="utf-8").read()
+    tree = ast.parse(src)
+    docs = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                             ast.AsyncFunctionDef)):
+            if ast.get_docstring(node, clean=False) is not None:
+                first = node.body[0]
+                docs.add((first.lineno, first.col_offset))
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if (node.lineno, node.col_offset) in docs:
+                continue
+            out.append((node.lineno, node.value))
+    return out
+
+
+def test_core_no_longer_owns_a_container_vocabulary():
+    offenders, used = [], set()
+    for path in sorted(CORE.rglob("*.py")):
+        rel = path.relative_to(CORE).as_posix()
+        for lineno, val in _code_strings(path):
+            for tok in FB_CONTAINER_GRAMMAR:
+                if tok not in val:
+                    continue
+                why = CORE_STRING_ALLOW.get((rel, tok))
+                if why:
+                    used.add((rel, tok))
+                else:
+                    offenders.append(f"{rel}:{lineno} holds {tok!r}: "
+                                     f"{val[:70]!r} — if it belongs there, list "
+                                     f"it in CORE_STRING_ALLOW with the "
+                                     f"milestone that owes it a move")
+    assert not offenders, (
+        "the core is supposed to have no platform vocabulary of its own since "
+        "M0.2 ③; it reads the pack's. Offenders:\n" + "\n".join(offenders))
+    # an allowlist row whose line has moved (or whose debt got paid) must not
+    # stay behind as a comfortable lie: every row has to be load-bearing
+    stale = sorted(set(CORE_STRING_ALLOW) - used)
+    assert not stale, (
+        "these CORE_STRING_ALLOW rows no longer match any code in the core — "
+        "either the debt is paid (delete the row) or the file moved (re-earn it "
+        "by reading the new line): " + ", ".join(str(s) for s in stale))
+
+
+def test_core_does_not_import_a_platform_module():
+    offenders = []
+    for path in sorted(CORE.rglob("*.py")):
+        rel = path.name
+        tree = ast.parse(io.open(path, encoding="utf-8").read())
+        for node in ast.walk(tree):
+            mods = []
+            if isinstance(node, ast.Import):
+                mods = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                mods = [node.module] + [f"{node.module}.{a.name}"
+                                        for a in node.names]
+            for mod in mods:
+                if mod.startswith("soc.platforms.facebook") or \
+                        mod.startswith("soc.platforms.mastodon"):
+                    if rel not in CORE_IMPORT_ALLOW:
+                        offenders.append(
+                            f"{rel}:{getattr(node, 'lineno', '?')} imports "
+                            f"{mod}")
+    assert not offenders, (
+        "a platform module imported by the core means a second platform needs "
+        "an engine edit. The two allowed imports are named in "
+        "CORE_IMPORT_ALLOW with the milestone that owes each one; offenders: "
+        + "; ".join(offenders))
+
+
+# -------------------------------------------------------------- 3+4. the law
+class _NoGrammar:
+    id, display_name = "nograme", "a pack with no grammar"
+
+
+class _Liar:
+    id, display_name = "liar", "calls itself something else"
+
+    @staticmethod
+    def container_key(raw): return str(raw or "")
+
+    @staticmethod
+    def container_prefixes(): return ()      # empty: the guard could not tell
+
+    @staticmethod
+    def classify_container(key): return {"kind": "thing",
+                                         "addressable": bool(key)}
+
+
+class _Inventor:
+    id, display_name = "inventor", "invents a container out of nothing"
+
+    @staticmethod
+    def container_key(raw): return str(raw or "somewhere/")
+
+    @staticmethod
+    def container_prefixes(): return ("somewhere/",)
+
+    @staticmethod
+    def classify_container(key): return {"kind": "thing",
+                                         "addressable": bool(key)}
+
+
+class _Drifter:
+    id, display_name = "drifter", "re-mangles its own keys"
+
+    @staticmethod
+    def container_key(raw):
+        s = str(raw or "").strip()
+        if not s:
+            return ""
+        return f"thing/{s}" if not s.startswith("thing/") else s[6:]
+
+    @staticmethod
+    def container_prefixes(): return ("thing/",)
+
+    @staticmethod
+    def classify_container(key): return {"kind": "thing",
+                                         "addressable": bool(key)}
+
+
+def _refuses(manifest, phrase, as_id=None):
+    """Register a pack under an id, then demand that loading it fails by name.
+
+    `as_id` is separate because one of the failures is a manifest whose own
+    `id` disagrees with the registry row — registering it under its own name
+    would hide the very bug being checked.
+    """
+    pid = as_id or manifest.id
+    packs.register(pid, manifest, replace=True)
+    try:
+        with pytest.raises(packs.PackError) as e:
+            packs.resolve(pid)
+        assert phrase in str(e.value), str(e.value)
+    finally:
+        packs.unregister(pid)
+
+
+def test_a_pack_that_cannot_answer_the_container_questions_is_refused_at_load():
+    _refuses(_NoGrammar, "must provide container_key")
+    _refuses(_Liar, "non-empty prefixes")          # the guard could not tell a
+    #                                            key from a target
+    _refuses(_Inventor, "container_key('')")       # "" must stay ""
+    _refuses(_Drifter, "idempotent")               # its own key, re-parsed
+    # a manifest that renames itself: `status` and `[platform] id` would
+    # disagree about which site a deployment is on, and the send would go out
+    # under a display name nobody chose
+    liar = type("L", (), {"id": "someone-else", "display_name": "x",
+                          "container_key": staticmethod(lambda raw: ""),
+                          "container_prefixes": staticmethod(
+                              lambda: ("a/",)),
+                          "classify_container": staticmethod(
+                              lambda key: {"kind": "a",
+                                           "addressable": bool(key)})})()
+    _refuses(liar, "have to agree", as_id="pretender")
+
+
+def test_an_unknown_platform_is_an_error_that_names_the_alternatives(live):
+    try:
+        packs.resolve("facebok")
+        raise AssertionError("an unknown platform must not resolve")
+    except packs.PackError as e:
+        assert "facebook" in str(e) and "[platform] id" in str(e), str(e)
+    # the CLI says the same thing at set time, before a person's edit can make
+    # every container key in their scope table stop matching
+    bad = live("config", "set", "platform.id", "facebok", json=True)
+    assert bad.rc != 0, bad
+    text = (bad.out or "") + (bad.err or "")
+    assert "facebook" in text and "fake" in text, text
+    # and a stale value that is ALREADY written down is a config problem, so
+    # `doctor` and `status` both see it instead of the tool just going quiet
+    (live.home / "local.toml").write_text('[platform]\nid = "nosuchpack"\n',
+                                          encoding="utf-8")
+    r = live("status", json=True)
+    assert r.rc in (0, 1), r
+    problems = json.dumps(r.json["config_problems"], ensure_ascii=False)
+    assert "nosuchpack" in problems, problems
+    # a verb that has to read a target must fail by name, not with a stack
+    # trace: `status` stays readable precisely because the broken selection is
+    # a finding rather than an exception, and the fix is printed where the
+    # operator is looking
+    w = live("scope", "add", "https://www.facebook.com/groups/12345")
+    assert w.rc == 1, w
+    text = (w.out or "") + (w.err or "")
+    assert "nosuchpack" in text and "facebook" in text and "fake" in text, text
+    assert "Traceback" not in text, \
+        "a typo in `[platform] id` must be a sentence an operator can act on, " \
+        "not a Python dump: " + text[:300]
+
+
+# ------------------------------------------------------------- 5. two grammars
+def test_the_same_target_under_two_grammars_and_the_collapse_it_prevented():
+    fb, fk = packs.resolve("facebook"), packs.resolve("fake")
+    article = "https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.html"
+    cases = [
+        # (target, what the facebook pack says, what the fixture pack says)
+        # a Facebook group URL: this is the one shape fake cannot read, because
+        # the fake platform is not a website and refuses to invent a container
+        # out of a host — its fixtures carry their own keys, and that refusal is
+        # what keeps a mistake visible instead of turning it into a scope row
+        ("https://www.facebook.com/groups/1234567890/posts/1016/",
+         "groups/1234567890", "other/host:facebook.com"),
+        ("groups/1234567890", "groups/1234567890", "groups/1234567890"),
+        ("board/gossiping", "page/board", "board/gossiping"),
+        ("gossiping", "page/gossiping", "other/gossiping"),
+        (article, "other/host:ptt.cc", "other/host:ptt.cc"),
+        ("home", "home", "other/home"),
+        ("", "", ""),
+    ]
+    for raw, want_fb, want_fake in cases:
+        got_fb, got_fake = fb.container_key(raw), fk.container_key(raw)
+        assert got_fb == want_fb, f"facebook reads {raw!r} as {got_fb!r}, " \
+                                  f"expected {want_fb!r}"
+        assert got_fake == want_fake, f"fake reads {raw!r} as {got_fake!r}, " \
+                                      f"expected {want_fake!r}"
+        # both packs must be stable on their own answers — the guard and the
+        # work orders hand keys back and forth on every pass
+        assert fb.container_key(got_fb) == got_fb or got_fb == "", \
+            f"facebook is not stable on its own key {got_fb!r}"
+        assert fk.container_key(got_fake) == got_fake or got_fake == "", \
+            f"fake is not stable on its own key {got_fake!r}"
+    # the sentence that explains why ③ exists: a PTT-shaped hint read with
+    # Facebook's grammar is not empty, it is confidently a Page called "board"
+    assert fb.classify_container(fb.container_key("board/gossiping")) == \
+        {"kind": "page", "addressable": True}, "a PTT board read as a Page is " \
+        "the failure mode this step removes — and it produced no error"
+    assert fk.classify_container("board/gossiping") == \
+        {"kind": "board", "addressable": True}, "the work order's " \
+        "container_kind comes from the pack's classify, so `board` is what the " \
+        "agent should be told it is replying under"
+    # the collapse: under Facebook's grammar the whole PTT site is ONE
+    # container, which is why a real PTT pack must own the parsing (M1)
+    assert fb.container_key("https://www.ptt.cc/bbs/Sisaker/M.2.html") == \
+        fb.container_key(article) == "other/host:ptt.cc", "both boards in one " \
+        "bucket: the scope guard could not have separated them, and neither " \
+        "could the read budget's per-container pacing"
+
+
+# ------------------------------------------- 6. a foreign pack drives everything
+class PttPack:
+    """A pack the core has never heard of: PTT's article URL says which board an
+    article lives on, so the container is the board and the id is the article
+    filename. M4's mastodon skeleton will be this shape, one level removed."""
+
+    id = "ptt"
+    display_name = "PTT-like pack (M1 rehearsal, in-process)"
+
+    @staticmethod
+    def container_key(raw):
+        s = str(raw or "").strip()
+        if not s:
+            return ""
+        if s.startswith(("board/", "other/")):
+            return s
+        m = re.search(r"/bbs/([^/]+)/", s)
+        if m:
+            return f"board/{m.group(1).lower()}"
+        if "://" in s:
+            return f"other/host:{(urlsplit(s).netloc or '?').lower()}"
+        return f"board/{s.lower()}"
+
+    @staticmethod
+    def container_prefixes():
+        return ("board/", "other/")
+
+    @staticmethod
+    def classify_container(key):
+        k = str(key or "")
+        if k.startswith("board/") and len(k) > len("board/"):
+            return {"kind": "board", "addressable": True}
+        return {"kind": "other", "addressable": False}
+
+    @staticmethod
+    def permalink_ids(url):
+        m = re.search(r"/bbs/[^/]+/(M\.[0-9A-Za-z._-]+)\.html", str(url or ""))
+        return (m.group(1) if m else ""), ""
+
+    @staticmethod
+    def container_samples():
+        return (("https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.html",
+                 "board/gossiping"),
+                ("https://www.ptt.cc/bbs/Sisaker/M.2.html", "board/sisaker"),
+                ("board/gossiping", "board/gossiping"),
+                ("gossiping", "board/gossiping"),
+                ("other/host:ptt.cc", "other/host:ptt.cc"),
+                ("https://www.ptt.cc/home", "other/host:www.ptt.cc"),
+                ("", ""))
+
+
+@pytest.fixture
+def ptt_pack():
+    packs.register("ptt", PttPack(), replace=True)
+    yield "ptt"
+    packs.unregister("ptt")
+
+
+def _deploy(tmp_path, name, tables_extra=""):
+    """A real deployment in a temp directory, driven by its own config file."""
+    home = tmp_path / name
+    home.mkdir(parents=True, exist_ok=True)
+    conf = home / "config.toml"
+    conf.write_text(cfg_text(tables_extra=tables_extra), encoding="utf-8")
+    return cfg_mod.load(config=str(conf), state=str(home / "state"))
+
+
+def test_a_pack_the_core_has_never_seen_drives_the_scope_machinery(tmp_path,
+                                                                   ptt_pack):
+    cfg = _deploy(tmp_path, "ptt-deploy", '[platform]\nid = "ptt"\n')
+    assert cfg.platform == "ptt" and packs.active_id() == "ptt", \
+        "`config load` binds the pack this config names — one config, one " \
+        "process, one platform, and nothing downstream has to be told"
+    st = State(cfg.paths.db, tz=cfg.tz, platform=cfg.platform)
+
+    # ① scope add: an article URL becomes its board, filed as what it is
+    cid, created = st.add_container(
+        "https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.html")
+    row = st.container(cid)
+    assert row["key"] == "board/gossiping", row
+    assert row["kind"] == "board", "the kind the work order carries " \
+                                   "(`container_kind`) is derived from the " \
+                                   "pack's classify, so the agent is told it is " \
+                                   "replying on a board, not under a Page"
+    # ② the guard, in a vocabulary it has never heard of
+    hub = Writers(cfg, st, store=None, no_send=True)
+    ok, key, why = hub.guard(
+        "https://www.ptt.cc/bbs/Gossiping/M.999.html")
+    assert ok and key == "board/gossiping", f"a different article on an " \
+                                            f"allowed board must be allowed: " \
+                                            f"{key} {why}"
+    ok2, key2, why2 = hub.guard("https://www.ptt.cc/bbs/Sisaker/M.3.html")
+    assert not ok2 and key2 == "board/sisaker" and "not in scope" in why2, \
+        f"a second board must still be refused — the point of the scope guard " \
+        f"is that it now works per board: {key2} {why2}"
+    # ③ ingest: the board survives, and the article id comes from the pack's
+    #    URL grammar rather than a Facebook-shaped parser in the core
+    art = to_canonical(
+        {"url": "https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.html",
+         "author": "someone", "text": "hi", "kind": "post"}, tz=cfg.tz,
+        pack=packs.resolve("ptt"))
+    assert art["container"] == "board/gossiping", art
+    assert art["external_id"] == "M.1700000000.A12", art
+    # ④ the same row read with the facebook pack is the bug ③ removed, kept here
+    #    so nobody re-introduces it and calls the result "works for me"
+    fb_row = to_canonical(
+        {"url": "https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.html",
+         "author": "someone", "text": "hi", "kind": "post"}, tz=cfg.tz,
+        pack=packs.resolve("facebook"))
+    assert fb_row["container"] == "other/host:ptt.cc", fb_row
+    assert fb_row["external_id"] == "", "Facebook's permalink grammar finds no " \
+                                        "id here, so even the dedup key would " \
+                                        "have been URL-shaped rather than " \
+                                        "article-shaped"
+
+
+# ------------------------------------- 7. switching platform: warn, and re-ask
+def test_switching_platform_under_an_existing_scope_warns_and_reasks_consent(
+        live, ptt_pack):
+    keys = {c["key"] for c in live.status()["scope"]}
+    assert any(k.startswith("groups/") for k in keys), (
+        "the harness's deployment scoped Facebook containers; that is the "
+        "situation this check is about: keys written in one grammar, a pack "
+        "selected afterwards")
+    r = live("config", "set", "platform.id", "ptt", json=True)
+    assert r.rc == 0, r
+    assert r.json["after"] == "ptt", r
+
+    d = live("doctor", json=True)
+    # rc is 1 here, and that is part of the finding: the switch put the
+    # deployment back into "a person has to re-agree before anything goes out",
+    # which is a problem, not a warning. Reading only the rc would hide the more
+    # useful line underneath it, so this test reads the checks and the warnings
+    # as well.
+    assert d.rc == 1, d
+    problems = json.dumps(d.json.get("problems") or [], ensure_ascii=False)
+    assert "consent" in problems.lower(), \
+        "switching platform is a guarded change, so the deployment must be " \
+        "refusing to send until somebody re-agrees: " + problems
+    checks = {c["name"]: c for c in d.json["checks"]}
+    assert checks["platform pack"]["ok"] is True, checks["platform pack"]
+    assert "board/" in checks["platform pack"]["detail"], \
+        "the check must say which grammar is in force, so the operator is not " \
+        "left comparing two screens"
+    warns = json.dumps(d.json.get("warnings") or [], ensure_ascii=False)
+    assert "can scope" in warns and "does not translate" in warns \
+        and "groups/" in warns, \
+        f"switching `[platform] id` does not translate existing keys, and " \
+        f"doctor must say so rather than let every scope entry go inert: {warns}"
+    assert "own state directory" in warns, \
+        "the advice has to name the honest fix (two platforms want two state "\
+        "directories), not just describe the problem"
+
+    # and the consent gate has to notice, because "which site am I on" changes
+    # what a send means, not just how fast it goes
+    consent = live.json("status")["consent"]
+    assert consent["changed"], (
+        "a platform switch is a guarded change; an operator who agreed to "
+        "Facebook settings should not be assumed to have agreed to another "
+        "platform's")
+    shown = live("consent", "show").out
+    assert "platform.id" in shown, (
+        "the re-agreement has to name the knob that moved, or the person is "
+        "being asked to approve an unknown: " + shown[:400])
+    assert "GUARDED" in shown, shown[:200]
+
+
+# --------------------------------------------------- 8. the dial is explainable
+def test_the_platform_dial_is_explained_guarded_and_agrees_with_the_registry(
+        live):
+    out = live("config", "explain", "platform.id").out
+    assert "container_key" in out, out
+    assert "needs your agreement" in out, \
+        "the registry says this knob is guarded; `explain` must say so, or the "\
+        "only place an operator learns it is after the change"
+    assert "platform.id" in out, out
+    # the default a bare install gets must be the default the registry claims:
+    # two sources of that truth drifting is how `status` starts lying
+    cfg = cfg_mod.load(config=str(live.config), state=str(live.state))
+    assert cfg.platform == packs.DEFAULT_ID == "facebook", \
+        "the harness's config says nothing about a platform, so this checks " \
+        "config.load's default against packs.DEFAULT_ID in one line"
+    assert cfg.platform_source == "default", \
+        "and that the source is reported honestly: a built-in default must not " \
+        "look like a decision somebody made"
+    # the same dial, declared out loud, must not be treated as a typo: the file
+    # is legal, `config set` accepts it, consent snapshots it — and this list is
+    # a fourth one, which is exactly the drift this test exists to catch
+    declared = _deploy(live.tmp, "declared-platform",
+                       '[platform]\nid = "facebook"\n')
+    assert declared.problems() == [], \
+        f"a written-down `[platform] id = 'facebook'` must be clean: " \
+        f"{declared.problems()}"
+    assert declared.platform_source == "config", declared.platform_source
+    # the consent hash covers it: `consent` snapshots exactly the guarded knobs
+    assert knobs.snapshot(cfg).get("platform.id") == "facebook", \
+        "if the platform is not in the snapshot, `explain` promising consent is " \
+        "a sentence nobody watches"
+    st = live.json("status")["platform"]
+    assert st["id"] == "facebook" and st["ok"] and st["source"] == "default", \
+        "status must name the platform AND who decided it, so a built-in " \
+        "default never looks like an operator's choice"
+    assert "fake" in st["known"] and "ptt" not in st["known"], st
+
+
+def test_doctor_reports_the_pack_that_is_in_force_with_its_own_law(live):
+    d = live("doctor", json=True)
+    assert d.rc == 0, d
+    row = [c for c in d.json["checks"] if c["name"] == "platform pack"][0]
+    assert row["ok"] is True, row
+    assert "container law verified on" in row["detail"], row["detail"]
+    assert "fake" in row["detail"], "the alternatives belong in the same place " \
+                                    "that names the current one, because the " \
+                                    "decision to switch is made here"

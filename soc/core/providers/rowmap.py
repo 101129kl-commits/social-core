@@ -6,12 +6,18 @@ documented function the providers themselves use, so the core only ever
 sees soc.core.providers.base.canonical() rows and a new provider can reuse it
 instead of rewriting heuristics.
 
+M0.2 ③ moved the vocabulary out of here too: which container a row belongs to,
+and where a URL keeps its ids, are the bound platform pack's answers
+(`soc/core/packs.py`), not constants this file can hardcode. A PTT row would
+otherwise have been filed as `page/board` while the engine still owned the
+grammar.
+
 Tolerated legacy keys (they are what Playwright card extraction and most
 scrapers produce): time / raw_text / container_url / post_url /
 permalink_url / from / message / name / bio.
 """
 
-from ..containers import container_key, permalink_id
+from .. import packs
 from ..util import parse_ts
 from .base import canonical
 
@@ -33,10 +39,19 @@ def _person_url(row):
     return _pick(row, "person_url", "author_url", "link")
 
 
-def to_canonical(row, kind=None, purpose="", tz="Asia/Taipei", now=None):
+def to_canonical(row, kind=None, purpose="", tz="Asia/Taipei", now=None,
+                 pack=None):
     """One row in, one canonical row out (never None; the caller drops
-    empties). kind defaults to the row's own kind, then to the purpose."""
+    empties). kind defaults to the row's own kind, then to the purpose.
+
+    `pack` is the platform whose container grammar this row is read with; it
+    defaults to the pack this process is bound to. Providers that know their own
+    platform pass it in, which is what keeps a fake-platform row from being
+    interpreted with Facebook's prefixes by accident.
+    """
     r = dict(row or {})
+    pk = pack or packs.active()
+    permalink_ids = getattr(pk, "permalink_ids", None)
     kind = kind or _pick(r, "kind") or {
         "comments": "comment", "replies": "notification",
         "profile": "person"}.get(purpose, "post")
@@ -46,7 +61,9 @@ def to_canonical(row, kind=None, purpose="", tz="Asia/Taipei", now=None):
                            "group_url", "page_url") or url
     ext = _pick(r, "external_id", "id", "comment_id", "object_id",
                 "legacy_id")
-    post_part, comment_part = permalink_id(url)
+    post_part, comment_part = permalink_ids(url) if permalink_ids \
+        else ("", "")
+    post_part, comment_part = str(post_part or ""), str(comment_part or "")
     if kind in ("comment", "reply_to_self") and not ext:
         ext = comment_part or post_part
     elif not ext:
@@ -70,7 +87,8 @@ def to_canonical(row, kind=None, purpose="", tz="Asia/Taipei", now=None):
     return canonical(
         kind=kind, author=_pick(r, "author", "name", "from_name", "actor"),
         text=text, url=url, external_id=ext,
-        container=_pick(r, "container_key") or container_key(container_hint),
+        container=_pick(r, "container_key") or
+        str(pk.container_key(container_hint) or ""),
         person_url=_person_url(r),
         ts=ts_given or parse_ts(time_label, tz=tz, now=now),
         time_label=time_label, marker=_pick(r, "marker"),

@@ -7,14 +7,15 @@ pace class, capabilities, send). It also declares its knobs, its guarded knobs
 with (verbs + JSON envelope + rc table). Packs never touch each other's state;
 the core never learns what a Playwright page, a Graph id or a Big5 byte is.
 
-Registry: entry-point group "soc.platforms" plus the built-in table below.
-"""
+Registry: the entry-point group "soc.platforms", plus the built-in table and
+the loader, which both live in `soc/core/packs.py` — core owns the resolution
+order and the manifest law, so `import soc.platforms` stays a read of this
+comment and never pulls a platform module (a pack may need playwright, or
+PyPtt, or nothing at all).
 
-BUILTIN = {
-    "facebook": "soc.platforms.facebook:Pack",
-    "fake": "soc.platforms.fake:Pack",
-}
-GROUP = "soc.platforms"
+`[platform] id` in the config selects which one a deployment talks to; one
+identity = one login = one queue = one platform.
+"""
 
 # M0.1 shipped the engine (port of fb2 v2.0.0). These are the milestones this
 # tree is being built in -- see docs/PLAN-v3.md, kept here so `import soc` and

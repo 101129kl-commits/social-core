@@ -165,6 +165,16 @@ class Config:
     no_send: bool = False           # the tool-wide dry run ([write] no_send)
     tz: str = "Asia/Taipei"
     locale: str = "zh-TW"
+    # Which platform pack this deployment talks to (M0.2 ③). The literal here
+    # must keep agreeing with `packs.DEFAULT_ID` — a test asserts it, because the
+    # two defaults drifting apart would mean `status` and a bare install
+    # disagreeing about which site they are on.
+    platform: str = "facebook"
+    # ...and who said so: "config" (this file or local.toml), "default" (the
+    # built-in), or "$SOC_PLATFORM". `status` and `doctor` print it, because a
+    # built-in default that looks like an operator's decision is how a
+    # deployment ends up on a platform nobody chose.
+    platform_source: str = "default"
     identities: dict = field(default_factory=dict)      # id -> cfg dict
     read: dict = field(default_factory=dict)            # purpose -> provider
     write: dict = field(default_factory=dict)           # kind/purpose -> provider
@@ -349,6 +359,18 @@ def load(config=None, state=None, data=None, env=True):
     c.identity = str(raw.get("identity") or "personal-1")
     c.tz = str(raw.get("tz") or "Asia/Taipei")
     c.locale = str(raw.get("locale") or "zh-TW")
+    # The platform, in two spellings, because a person reaching for this dial
+    # will write the short one first: `[platform] id = "facebook"` (a table, the
+    # form the registry and `config set` use) and a bare top-level
+    # `platform = "facebook"` (a scalar, friendlier to hand-edit). Whichever
+    # they wrote, an unset value means the built-in default and `status` reports
+    # that as source="default", so "which site am I on, and who said so" always
+    # has one answer.
+    _plat = raw.get("platform")
+    _said = str((_plat.get("id") if isinstance(_plat, dict) else _plat)
+                or "").strip().lower()
+    c.platform = _said or "facebook"
+    c.platform_source = "config" if _said else "default"
     # one row per logged-in account: [[account]] id = "...", kind =
     # "browser"|"api". The top-level `identity` selects which one this
     # deployment writes as. (They cannot share a name: TOML forbids a scalar
@@ -410,6 +432,14 @@ def load(config=None, state=None, data=None, env=True):
         c.rules.append(Rule(when=[str(w) for w in when],
                             then=dict(r.get("then") or {}),
                             name=str(r.get("name") or "")))
+    # Bind the pack to the config that was actually loaded (M0.2 ③): two
+    # deployments in one process — the test harness does exactly this, and so
+    # does `soc find/trace` forwarding to another platform — must not leak each
+    # other's container grammar, and a pack that cannot load should be reported
+    # where a person looks (`status`, `doctor`), not inside a send. A local
+    # import keeps config -> packs -> (nothing) with no cycle.
+    from . import packs as _packs
+    _packs.bind(c)
     return c
 
 
