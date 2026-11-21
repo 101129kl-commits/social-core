@@ -89,11 +89,26 @@ data/<platform>/{presets?, words, rules-pack, references/, tests/fixtures}
    `daily_cap`(`Limits.daily_comment_cap`,呼叫點 `pacer.py:53`)。改成
    `caps={"push":20,"post":3,…,"total":30}`,`spends` 表**本來就有 `kind` 欄位**,
    只是計數沒用;再加 total 檢查。`Limits.from_mapping` 對未知鍵會 `raise` →
-   新設定放 `[limits.send]` / `[limits.read]` 次表,不動既有 loader。
+   新設定放 `[limits]` 的次表(`send_caps` 表、`out_of_window_action` 這個鍵),
+   不動既有 loader。**本輪已實作**:鍵名定為 `[limits.send_caps]`,其內 `total`
+   鍵 = 平台當日總量,**優於**舊名 `daily_comment_cap` 成為「停發的那個數」
+   (舊鍵保留相容;空表時行為與 v2 逐字相同)。額度擋下時必須寫明是哪一個上限
+   擋的 —— `kind cap for 'push' (20/day)` 與 `daily total (30/day) reached` 對人
+   來說是兩件不同的事 —— 所以 runner 把它寫進佇列列與稽核線,`status` 對每個
+   kind 報兩個數:`left` = min(kind 自己的空間, 平台當日)也就是真的發得出的量,
+   `own_left` = 該 kind 自己的空間。只報一個數會誤導人:要嘛承諾一個永遠不會
+   發生的發送,要嘛把責任怪到錯的那個上限。
 2. `shared/pacing/windows.py`:`ActiveWindow` 在 `end <= start` 直接 raise,
    且視窗外只能 `next_open()` 等待。補**跨午夜視窗** +
    `out_of_window_action = wait | require_human`:FB 用 `wait`(08:00–23:00、
    `weekend_rest`),PTT quiet hours 23:30→09:00 用 `require_human`。
+   **本輪已實作**:`ActiveWindow(action=...)` 接受跨午夜(22:00–02:00)與
+   start==end 的全日視窗;`runner` 在 `require_human` 時改走 `needs_human`
+   (不重排、不烧 attempts),`wait` 維持舊行為不烧 attempts。**順帶修一個真的
+   洞**:knob registry 的 `choices` 從「只展示」變成「會執行」——`config set`
+   拒收未列出的值、`doctor`/`config_problems` 會列既有 config 檔裡已經寫进去的
+   壞值。之前 `out_of_window_action = "sleep"` 會被寫进去然後讓後面每一輪在
+   建立視窗時炸掉。驗證:`tests/test_pacing_layers.py`(8 項)。
 3. 跨平台軟上限:drain 前查共用 `Budget.remaining_today()`;不足時把該 action
    標為 `hold(cross_day_cap)`、`waiting_for = [tz] 換日時刻`,
    **不消耗 attempts、不 dropped**(沿用 fb2「等待不是失敗」的既有規則);

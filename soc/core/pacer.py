@@ -49,14 +49,23 @@ class Pacer:
         self.sampler = LogNormalInterval(
             float(self.limits.median_gap_s), float(self.limits.gap_sigma),
             floor_s=float(self.limits.gap_floor_s))
+        # per-kind caps arrive as [limits.send_caps]; a `total` key inside it
+        # is the platform-wide day, otherwise the legacy scalar is. The kind
+        # names are the pack's vocabulary, not the core's.
+        caps = dict(self.limits.send_caps or {})
+        total = int(caps.pop("total", 0) or 0) or None
         self.budget = Budget(str(st.path), self.identity,
                              daily_cap=int(self.limits.daily_comment_cap),
                              hourly_soft_cap=int(self.limits.hourly_soft_cap),
-                             day_fn=lambda ts: day_str(ts, cfg.tz))
+                             day_fn=lambda ts: day_str(ts, cfg.tz),
+                             caps=caps, total_cap=total)
         self.window = ActiveWindow(hours=self.limits.active_hours,
                                    tz=cfg.tz,
                                    weekend_rest=bool(
-                                       self.limits.weekend_rest))
+                                       self.limits.weekend_rest),
+                                   action=str(getattr(
+                                       self.limits, "out_of_window_action",
+                                       "wait") or "wait"))
         self.max_attempts = int(cfg.work.get("max_send_attempts", 2) or 2)
         self._runner = None
 
@@ -118,6 +127,15 @@ class Pacer:
         if not pend:
             return {"state": "idle", "until": 0}
         if not self.window.allowed(now):
+            if getattr(self.window, "action", "wait") == "require_human":
+                # nothing is waiting for a morning: the decision already went
+                # to a person, so promising a future `until` here would lie
+                return {"state": "outside_hours_needs_human", "until": 0,
+                        "wait_s": 0,
+                        "reason": f"sending window "
+                                  f"{self.window.describe()} is closed and "
+                                  f"this platform asks a person, not the "
+                                  f"clock"}
             return {"state": "outside_active_hours",
                     "until": self.window.next_open(now),
                     "wait_s": int(max(0, self.window.next_open(now) - now))}
@@ -216,9 +234,18 @@ class Pacer:
             "pace_until": pace or 0,
             "in_active_hours": bool(self.window.allowed(now)),
             "active_hours": L.active_hours,
+            "active_hours_described": self.window.describe(),
+            "out_of_window_action": getattr(self.window, "action", "wait"),
             "weekend_rest": bool(L.weekend_rest),
             "budget_left_today": int(self.budget.remaining_today(now)),
             "daily_comment_cap": int(L.daily_comment_cap),
+            # the platform-wide day cap actually in force: with
+            # [limits.send_caps] total = 30 set, daily_comment_cap (40) is no
+            # longer the number that stops a send, and status must not claim
+            # it is
+            "total_daily_cap": int(self.budget.total_cap),
+            "send_caps": dict(getattr(self.budget, "caps", {}) or {}),
+            "caps_left_today": self.budget.caps_remaining(now),
             "hourly_soft_cap": int(L.hourly_soft_cap),
             "median_gap_s": float(L.median_gap_s),
             "queue": self.store.counts(self.identity),

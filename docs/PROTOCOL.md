@@ -229,6 +229,31 @@ coefficient of variation of the gaps in `state/audit.jsonl`. Below 0.5 means
 the sends are suspiciously even (a machine pattern) and `risk` says so.
 Nothing in a provider's `send()` sleeps; tempo is decided before the click.
 
+Per-action-kind caps now sit beside the single daily cap: `[limits.send_caps]`
+states `kind = n` (the kinds belong to the bound pack — `comment` here, `push`
+and `mail` on PTT — and the core has no vocabulary of its own), and a `total`
+key inside it is the platform-wide day, which outranks `daily_comment_cap` as
+the number that stops a send. A cap that stops an action **names itself**: a
+queue row and an audit line that just say "blocked" are a mystery to whoever
+is watching, so the runner writes which cap closed — `kind cap for 'push'
+(20/day)` and `daily total (30/day) reached` are two different instructions —
+and `status` reports per kind both `left` (what would actually go out, i.e. the
+smaller of the kind's headroom and the day) and `own_left` (the kind's own
+space). One number alone would either promise a send that never happens or
+blame the wrong thing.
+
+`[limits] out_of_window_action` says what "outside the window" means, because
+two platforms mean two different things by it: `wait` postpones to the next
+opening without burning a send attempt (fb2's rule — the Friday draft must
+survive the weekend rest, and a round that blocks for six hours never returns),
+while `require_human` hands the decision to a person (PTT quiet hours — a push
+cannot be edited or taken back, so "it is late" is a reason to ask, not a
+reason to promise a send at 09:00). `status.pacer.out_of_window_action` prints
+which mode is in force. A registry `choices` list is now **enforced, not
+displayed**: `config set` refuses an unlisted value and `doctor` flags one
+already written down, because a knob that accepts junk is a round that dies
+later at window construction.
+
 Every day boundary and every wall-clock hour is computed in `[tz]`, never in
 the machine's zone: `active_hours`, the `hourly_soft_cap`/`daily_comment_cap`
 windows, the read budget's day and its stop-flag reset, and `[digest] hour`

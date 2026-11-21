@@ -167,15 +167,52 @@ median_gap_s = 1500.0      # median ~25 min between sends
 gap_sigma = 0.9            # heavy right tail: gaps must NOT be evenly spaced
 gap_floor_s = 120.0        # never faster than 2 min
 hourly_soft_cap = 12
-daily_comment_cap = 40
+daily_comment_cap = 40     # the daily TOTAL across kinds — the legacy name
+#                          # stays because operators already know it. When
+#                          # [limits.send_caps] below sets a `total`, that is
+#                          # the number which stops a send; this one is the
+#                          # fallback for a platform with one kind of send.
 active_hours = "10:00-23:00"
 weekend_rest = true        # one dead day a week is a cheap tell to kill
+out_of_window_action = "wait"
+#                          # what "outside active_hours" MEANS, and the two
+#                          # readings are not interchangeable:
+#                          #   wait          postpone to the next opening
+#                          #                 without burning a send attempt (a
+#                          #                 Friday draft survives the weekend
+#                          #                 rest; a round that blocks for six
+#                          #                 hours never comes back)
+#                          #   require_human hand the decision to a person
+#                          #                 instead of to the clock — that is
+#                          #                 what PTT quiet hours are, because
+#                          #                 a push cannot be edited or taken
+#                          #                 back, so "it is late" is a reason
+#                          #                 to ask, not a reason to promise a
+#                          #                 send at 09:00. A pack states which
+#                          #                 reading it runs; it is never the
+#                          #                 model's call, and `status` prints
+#                          #                 which one is in force.
+#                          # an unlisted value is refused at `config set` and
+#                          # flagged by `doctor`: a `choices` list here is
+#                          # enforced, not merely displayed.
 react_mix_rate = 0.15      # ~15% of our actions are just a like, like a real
 #                          # person: scroller-wise, commenting on everything is
 #                          # its own tell.
 #                          # NOT wired in v2: there is no [write] react binding,
 #                          # so fb2 never reacts. Read the note under [write]
 #                          # before setting expectations from this number.
+
+# Per-action-kind caps, for a platform that publishes more than one kind of
+# send. Keys are the KINDS the bound pack publishes (the core has no vocabulary
+# of its own here) and a `total` key inside is the platform-wide day, which
+# outranks daily_comment_cap above. Left commented = one shared cap for every
+# kind, which is what this Facebook-shaped deployment does today. A spent kind
+# postpones only that kind, and `status` says which cap stopped what.
+# [limits.send_caps]
+# push = 20
+# post = 3
+# mail = 5
+# total = 30
 
 # The read side: fetch VOLUME is itself a detection signal, so it is metered
 # separately from sends and its exhaustion stops the identity (exit 5).

@@ -21,7 +21,7 @@ cannot leave a stale number in the explanation.
 
 import difflib
 import re
-from dataclasses import fields as dc_fields
+from dataclasses import MISSING, fields as dc_fields
 
 from . import providers
 from .config import (DEFAULT_CONSENT, DEFAULT_DIGEST, DEFAULT_GATE,
@@ -31,6 +31,10 @@ from .shared.pacing.config import Limits
 
 # ---------------------------------------------------------------- types
 BOOL, INT, FLOAT, STR, LIST = "bool", "int", "float", "str", "list"
+# a table of name = number, e.g. [limits.send_caps] post = 3: the shape the
+# per-platform caps take. Distinct from LIST because `config set` must not
+# quietly write a string where the pacer wants a table.
+MAP = "map"
 SECONDS, HOURS, TZ, RANGE, NAME, PROVIDER, DAYS, MB, PATH = (
     "seconds", "hours", "tz", "range", "name", "provider", "days", "mb",
     "path")
@@ -87,6 +91,21 @@ TABLE = {
                                  "is deferred without burning retries", True,
                           PACE),
         "weekend_rest": k(BOOL, "no sends on Sat/Sun", True, PACE),
+        "send_caps": k(MAP, "per-action-kind daily caps: keys are the action "
+                            "kinds the bound pack publishes (comment, post, "
+                            "push...), a `total` key inside it is the "
+                            "platform-wide day and overrides daily_comment_cap "
+                            "as the number that stops a send; empty means one "
+                            "shared cap for every kind", True, PACE,
+                       "sends per kind per day"),
+        "out_of_window_action": k(
+            STR, "what happens to work that falls outside active_hours: "
+                 "'wait' postpones it to the next opening without burning a "
+                 "send attempt (what fb2 does; a blocked round would never "
+                 "return), 'require_human' hands it to a person (what PTT "
+                 "quiet hours do, because a push cannot be taken back)", True,
+            "soc/core/pacer.py, soc/core/shared/queue/runner.py",
+            choices=("wait", "require_human")),
         "react_mix_rate": k(FLOAT, "NOT WIRED today: nothing reads this, so "
                                    "changing it changes nothing (reactions "
                                    "need [write] react bound to api)", False,
@@ -264,6 +283,11 @@ def default_of(section, key):
     if section == "limits":
         for f in dc_fields(Limits):
             if f.name == key:
+                if f.default is MISSING and f.default_factory is not None:
+                    # a mutable default (the send_caps table) lives in a
+                    # factory; reading .default would hand back the MISSING
+                    # sentinel and `explain` would show a knob with no default
+                    return f.default_factory()
                 return f.default
         return None
     if section == "read_budget":
@@ -440,6 +464,12 @@ def coerce(cfg, section, key, text):
     """Turn a command-line string into the typed value, loudly."""
     entry = describe(section, key) or k(STR, "", False, "?")
     want, raw = entry["type"], str(text).strip()
+    if entry.get("choices"):
+        # a `choices` list that is only displayed is a documented dial nobody
+        # watches: `out_of_window_action = "sleep"` would otherwise be written
+        # into local.toml and then kill every round at window construction.
+        want_value = _choice_or_refuse(entry, key, raw)
+        return want_value
     if want == BOOL:
         low = raw.lower()
         if low in ("true", "1", "yes", "on", "y"):
@@ -505,6 +535,39 @@ def coerce(cfg, section, key, text):
         return raw
     if want == LIST:
         return [p.strip() for p in raw.split(",") if p.strip()]
+    if want == MAP:
+        # `post=3,mail=5` (or `{ post = 3, mail = 5 }` pasted from the file).
+        # Refusing junk here is the point: a string landing in local.toml
+        # would look like a cap the pacer silently never applied.
+        body = raw.strip().strip("{}")
+        if body.lower() in ("", "none", "off", "0", "{}"):   # empty = one cap
+            return {}
+        out = {}
+        for part in re.split(r"[,;\s]+", body):
+            if not part:
+                continue
+            name, sep, value = part.partition("=")
+            if not sep:
+                raise ValueError(
+                    f"{key!r} wants kind=count pairs like 'post=3,mail=5' "
+                    f"(optionally a 'total=N'), got {raw!r} — a bare word is "
+                    f"not a cap")
+            kind = name.strip()
+            if not kind or "." in kind or " " in kind:
+                raise ValueError(f"{key!r} got kind {name!r}: kind names are "
+                                 f"what the pack publishes, no dots or spaces")
+            try:
+                n = int(value.strip())
+            except ValueError:
+                raise ValueError(f"{key!r}: {kind}={value!r} is not a whole "
+                                 f"number of sends per day")
+            if n <= 0:
+                raise ValueError(
+                    f"{key!r}: {kind}={n} — a cap of 0 means 'never do this "
+                    f"kind', which is what leaving that [write] purpose "
+                    f"unbound is for")
+            out[kind] = n
+        return out
     if want == PROVIDER:
         kind = "read" if section == "read" else "write"
         if raw not in providers.names(kind):
@@ -517,6 +580,20 @@ def coerce(cfg, section, key, text):
     if want in (NAME, PATH, STR, DAYS, MB, SECONDS):
         return raw
     return raw
+
+
+def _choice_or_refuse(entry, key, raw):
+    """Accept a listed value, be forgiving about case, and refuse anything
+    else with the list in front of the reader's eyes."""
+    choices = list(entry.get("choices") or ())
+    if raw in choices:
+        return raw
+    for c in choices:
+        if str(c).lower() == raw.lower():
+            return c
+    raise ValueError(
+        f"{key!r} must be one of {'|'.join(str(c) for c in choices)}, got "
+        f"{raw!r}" + (f" — {entry['why']}" if entry.get("why") else ""))
 
 
 # ----------------------------------------------------------------- guard
@@ -592,6 +669,15 @@ def _value_problem(section, key, value):
     if entry is None:
         return None
     want = entry["type"]
+    if entry.get("choices") and not isinstance(value, (bool, int, float, dict,
+                                                      list)):
+        # an existing config.toml can hold a value the registry never listed;
+        # doctor/status must name it instead of letting it break a round
+        if str(value) not in [str(c) for c in entry["choices"]]:
+            return (f"must be one of "
+                    f"{'|'.join(str(c) for c in entry['choices'])}, got "
+                    f"{value!r}")
+        return None
     is_bool = isinstance(value, bool)
     if want == BOOL:
         return None if is_bool else f"is a switch: write true or false, not {value!r}"
@@ -621,6 +707,28 @@ def _value_problem(section, key, value):
         ghosts = [v for v in value if not isinstance(v, str)]
         if ghosts:
             return f"wants names (text), but the list holds {ghosts}"
+        return None
+    if want == MAP:
+        # the per-kind cap table: the core cannot check kind *names* (packs
+        # declare those), but it can refuse the shapes that would otherwise
+        # load cleanly and then do nothing at all
+        if not isinstance(value, dict):
+            return (f"wants a table of kind = count "
+                    f"(e.g. [limits.send_caps] post = 3), got {value!r}"
+                    + (" — a quoted number is text, not a cap"
+                       if isinstance(value, str) else ""))
+        junk = {}
+        for name, n in value.items():
+            kind = str(name).strip()
+            if not kind or "." in kind or " " in kind:
+                return (f"key {name!r} is not an action kind: no dots, no "
+                        f"spaces (kinds are the words the pack publishes)")
+            if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
+                junk[name] = n
+        if junk:
+            return ("values must be whole numbers >= 1 (0 means 'never do "
+                    f"that kind', which is what leaving that [write] purpose "
+                    f"unbound is for), got {junk}")
         return None
     if not isinstance(value, str):
         return f"wants text, got {value!r}"

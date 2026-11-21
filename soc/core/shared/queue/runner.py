@@ -71,6 +71,19 @@ class Runner:
             return False
 
         if self.window and not self.window.allowed(now):
+            # Two ways to be outside the window, and they are not the same
+            # decision. fb2 waits (the work is still its own to do later);
+            # PTT quiet hours hand it to a person, because PTT writes are
+            # irreversible and "it is late" is exactly when a human should
+            # choose. Either way the action is not marked as failed.
+            if getattr(self.window, "action", "wait") == "require_human":
+                why = (f"outside the sending window "
+                       f"({getattr(self.window, 'describe', lambda: '?')()}): "
+                       f"this platform asks a person rather than waiting for "
+                       f"the window to open")
+                st.needs_human(action.id, why)
+                self._log("needs_human", action, error=why)
+                return False
             # next_open + 1 second would land the first send of the day at
             # 10:00:01 sharp, every day, forever — a clockwork tell of its
             # own. A person who opens the app at 10:00 does not post at
@@ -83,11 +96,19 @@ class Runner:
                           "outside active window", bump_attempt=False)
             return False
         if self.budget and not self.budget.try_consume(now, action.kind):
+            # name the cap that stopped it: with per-kind caps and a platform
+            # total, "budget exhausted" in `status` tells an operator nothing
+            # they could act on (wait for morning? or is just this kind spent?)
+            why = "budget exhausted"
+            for probe in (getattr(self.budget, "block_reason", None), None):
+                if probe:
+                    why = probe(now, action.kind) or why
+                    break
             until = (self.window.next_open(now) if self.window
                      else now + 3600.0)
             st.reschedule(action.id, max(until, now + 900.0)
                           + self.rng.uniform(0, 600),
-                          "budget exhausted", bump_attempt=False)
+                          why, bump_attempt=False)
             return False
 
         st.set_status(action.id, RUNNING)

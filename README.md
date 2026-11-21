@@ -13,7 +13,7 @@
 | 里程碑 | 內容 | 狀態 |
 |---|---|---|
 | M0.1 | fb2 引擎搬進 `soc/core`、providers 進 packs、import/entry-points 改路徑 | **完成**（59/59 連兩跑全綠；全樹 byte-compile 通過；`soc.core doctor` 離線可跑、rc=1 與舊樹同因:未部署）|
-| M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | 待做 |
+| M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | **部分完成**:① per-kind 額度 + 平台總量、② 跨午夜視窗 + `out_of_window_action`(順帶讓 registry 的 `choices` 真的會擋)已做;③④⑤⑥⑦ 待做 |
 | M1 | PTT pack（抓取 → triage/gen → PyPtt 寫入 + 回讀驗證） | 待做 |
 | M2 | Facebook pack（providers/scope/notables/consent/persona） | 待做 |
 | M3 | 共用層(identities、consent 索引、跨平台當日軟上限) | 待做 |
