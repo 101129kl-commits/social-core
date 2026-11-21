@@ -1,0 +1,531 @@
+"""The single config file (config/config.toml) + env-only secrets.
+
+Design rules this module enforces:
+  * ONE settings file. Secrets (tokens, channel ids) come from the
+    environment only; .env is a convenience loader, never a place the tool
+    writes to.
+  * read/write providers are bound PER PURPOSE ([read]/[write] tables);
+    a purpose bound to a provider that cannot do it is an error the doctor
+    reports — the tool never silently degrades to another provider.
+  * relative paths in the file resolve against the repo, never against the
+    caller's cwd (that cwd bug cost a whole garbage profiles/ directory).
+"""
+
+import json
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .paths import Paths, discover
+from .shared.pacing.config import Limits
+
+READ_ALIAS = {"daily_fetch_cap": "daily_cap", "median_gap_s": "median_gap_s",
+              "gap_sigma": "gap_sigma", "floor_s": "floor_s",
+              "active_hours": "active_hours"}
+DEFAULT_READ = {"daily_cap": 120, "median_gap_s": 900.0, "gap_sigma": 0.7,
+                "floor_s": 45.0, "active_hours": ""}
+
+DEFAULT_SCOUT = {"patrol_median_s": 1800.0, "gap_sigma": 0.7, "floor_s": 300.0,
+                 "active_hours": "08:00-23:00", "inter_fetch_s": "20-75",
+                 "max_new_events_per_fetch": 25, "reply_limit": 25,
+                 "ignore_authors": [], "replies": True}
+
+DEFAULT_GATE = {"max_auto_len": 160, "hold_first_seen_author": True,
+                "hold_notable_author": True, "hold_watch_author": True,
+                "hold_container_risk": "high", "max_draft_len": 200,
+                "reply_window_h": 48.0, "words_path": "",
+                "research_after_seen": 3}
+
+DEFAULT_NOTIFY = {"provider": "json", "max_per_min": 6, "merge_after": 4}
+DEFAULT_DIGEST = {"hour": 21, "enabled": True}
+DEFAULT_WORK = {"max_send_attempts": 2, "stale_claim_h": 4.0,
+                "refusal_attempts": 3}
+# The consent ledger: until a human (or the agent acting for one) has granted
+# consent, a deployment patrols, drafts and queues but does not really send.
+# `require = false` is the opt-out, not the default: it means "I agree to
+# whatever this config says, now and later".
+DEFAULT_CONSENT = {"require": True, "recheck_guarded": True}
+# How long scraped content is kept. The skeleton row of an event (who, what,
+# when, where) stays forever so `fb2 trace` still works; only the raw payload
+# ages out. 0 everywhere = keep forever (a growing state/ is then your
+# problem, and `fb2 status` will tell you its size).
+DEFAULT_RETENTION = {"events_days": 30, "drafts_days": 90, "audit_days": 60,
+                     "max_db_mb": 200.0}
+
+RULE_ATOMS = {"sensitive_word", "author_notable", "author_watch", "author_unknown",
+              "first_seen_author", "draft_long", "container_risk_high",
+              "event_old", "read_budget_low", "text_contains",
+              "author_contains"}
+
+
+def load_dotenv(path=None):
+    """Tiny .env reader: KEY=VALUE lines, # comments, quotes stripped.
+    Never overwrites a variable already set in the real environment."""
+    p = Path(path) if path else discover().repo / ".env"
+    if not p.exists():
+        return 0
+    n = 0
+    for ln in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        ln = ln.split("#", 1)[0].strip()
+        if not ln or "=" not in ln or ln.startswith("export "):
+            ln = ln[7:].strip() if ln.startswith("export ") else ln
+        if not ln or "=" not in ln:
+            continue
+        k, v = ln.split("=", 1)
+        k, v = k.strip(), v.strip().strip("'\"")
+        if k and k not in os.environ:
+            os.environ[k] = v
+            n += 1
+    return n
+
+
+def _toml_bool(value):
+    """A TOML bool, or a text spelling of one.
+
+    `[write] no_send = false` used to arrive as the *string* "False", and
+    bool("False") is True — so the documented first-week dry-run switch could
+    be turned on but never off. Values get typed here, once, at the boundary.
+    """
+    if isinstance(value, bool):
+        return value
+    low = str(value).strip().lower()
+    if low in ("true", "1", "yes", "on"):
+        return True
+    if low in ("false", "0", "no", "off", ""):
+        return False
+    raise ValueError(f"expected true or false, got {value!r}")
+
+
+def _merge(default, given):
+    out = dict(default)
+    for k, v in (given or {}).items():
+        if k not in out:
+            raise ValueError(f"unknown config key: {k!r} "
+                             f"(allowed: {sorted(out)})")
+        out[k] = v
+    return out
+
+
+def _read_toml(path):
+    """One layer of config, or {} if it does not exist.
+
+    A malformed local.toml is not papered over: `fb2 config set` wrote it, so
+    the honest message says the machine-owned file is broken and that deleting
+    it is safe (which it is, since config.toml still carries every setting).
+    """
+    try:
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        if str(path).endswith("local.toml"):
+            raise ValueError(f"{path}: {e} — this file is machine-written by "
+                             f"`fb2 config set`; deleting it is safe (its "
+                             f"settings fall back to config/config.toml)")
+        raise
+
+
+def _deep_merge(base, over):
+    """Layer `over` on `base`: tables merge key by key, everything else
+    replaces. So a local.toml that declares [[rule]] replaces the rules from
+    config.toml rather than adding to them — saying so is cheaper than
+    someone discovering it while the tool refuses to fire a rule they could
+    have sworn they configured."""
+    out = dict(base)
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+@dataclass
+class Rule:
+    when: list
+    then: dict
+    name: str = ""
+
+    def __post_init__(self):
+        if not self.name:
+            self.name = "+".join(self.when)
+
+
+@dataclass
+class Config:
+    paths: Paths
+    raw: dict = field(default_factory=dict)
+    # the two layers `raw` was merged from, kept so `config show` can name
+    # where an effective value came from instead of guessing
+    raw_base: dict = field(default_factory=dict)
+    raw_local: dict = field(default_factory=dict)
+    identity: str = "personal-1"
+    no_send: bool = False           # the tool-wide dry run ([write] no_send)
+    tz: str = "Asia/Taipei"
+    locale: str = "zh-TW"
+    identities: dict = field(default_factory=dict)      # id -> cfg dict
+    read: dict = field(default_factory=dict)            # purpose -> provider
+    write: dict = field(default_factory=dict)           # kind/purpose -> provider
+    providers: dict = field(default_factory=dict)       # name -> opts dict
+    limits: Limits = None
+    read_limits: dict = field(default_factory=DEFAULT_READ.copy)
+    scout: dict = field(default_factory=DEFAULT_SCOUT.copy)
+    gate: dict = field(default_factory=DEFAULT_GATE.copy)
+    notify: dict = field(default_factory=DEFAULT_NOTIFY.copy)
+    digest: dict = field(default_factory=DEFAULT_DIGEST.copy)
+    work: dict = field(default_factory=DEFAULT_WORK.copy)
+    consent: dict = field(default_factory=DEFAULT_CONSENT.copy)
+    retention: dict = field(default_factory=DEFAULT_RETENTION.copy)
+    rules: list = field(default_factory=list)
+
+    # ------------------------------------------------------------- bindings
+    def read_provider(self, purpose):
+        return self.read.get(purpose, "")
+
+    def write_provider(self, kind):
+        from .providers.base import WRITE_PURPOSE
+        purpose = WRITE_PURPOSE.get(kind, kind)
+        return (self.write.get(kind) or self.write.get(purpose)
+                or self.write.get("default") or self.read_provider(purpose))
+
+    def provider_opts(self, name):
+        return dict(self.providers.get(name) or {})
+
+    # ------------------------------------------------- the machine-written layer
+    def update_local(self, section, key, value):
+        """`fb2 config set` writes here: config.toml stays the commented,
+        human-owned file (see update_local's docstring)."""
+        return update_local(self, section, key, value)
+
+    def unset_local(self, section, key):
+        return unset_local(self, section, key)
+
+    def reload(self):
+        """Re-read the layers (used by `fb2 onboard`, which writes several
+        keys and then has to report and hash the result, not the stale
+        snapshot it started with)."""
+        return load(self.paths.config, state=self.paths.state,
+                    data=self.paths.data)
+
+    def secrets(self, name):
+        """Env-var-backed secrets for a provider: declares which env names it
+        needs, returns {env_name: value_or_''} so the doctor can report the
+        missing ones instead of the provider crashing."""
+        out = {}
+        for key, env in (self.provider_opts(name).get("secret_env") or
+                         {}).items():
+            out[key] = os.environ.get(str(env), "")
+        return out
+
+    def missing_secrets(self, name):
+        return sorted(k for k, v in self.secrets(name).items() if not v)
+
+    def identity_cfg(self, identity=None):
+        """An identity = one logged-in account/profile (or one Page token).
+
+        `kind` picks the shape: "browser" (persistent Chromium profile) or
+        "api" (token). Falls back to a synthetic browser identity built from
+        the top-level keys, so a minimal config still runs."""
+        ident = identity or self.identity
+        cfg = dict(self.identities.get(ident) or {})
+        if not cfg:
+            prov = self.read_provider("feed")
+            cfg = {"id": ident,
+                   "kind": "api" if prov == "api" else "browser"}
+        cfg.setdefault("id", ident)
+        cfg.setdefault("tz", self.tz)
+        cfg.setdefault("locale", self.locale)
+        cfg.setdefault("timezone", cfg.get("tz", self.tz))
+        cfg.setdefault("headless", True)
+        cfg.setdefault("channel", "")
+        if cfg["kind"] == "browser":
+            given = cfg.get("profile_dir")
+            if not given:
+                # the default lives under the STATE dir, because --state /
+                # SOC_HOME (or the legacy FB2_HOME) relocates runtime data; resolve() is repo-relative
+                # and would keep a moved deployment pointing back at the repo
+                # (a login in one folder, a browser profile in another)
+                cfg["user_data_dir"] = str(self.paths.profile(ident))
+            else:
+                p = Path(str(given))
+                if not p.is_absolute() and p.parts and p.parts[0] == "state":
+                    p = Path(*p.parts[1:])   # --state already picked that root
+                cfg["user_data_dir"] = str(p if p.is_absolute()
+                                           else self.paths.state / p)
+        return cfg
+
+    def resolve(self, p):
+        """Repo-relative path resolution (cwd-independent)."""
+        p = Path(str(p))
+        return p if p.is_absolute() else (self.paths.repo / p).resolve()
+
+    def read_words(self):
+        path = Path(str(self.gate.get("words_path") or
+                        self.paths.words))
+        if not path.is_absolute():
+            path = self.resolve(path)
+        try:
+            return [w.strip().lower() for w in
+                    path.read_text(encoding="utf-8",
+                                   errors="replace").splitlines()
+                    if w.strip() and not w.startswith("#")]
+        except FileNotFoundError:
+            return []
+
+    # ------------------------------------------------------------- problems
+    def problems(self):
+        """Config-level errors only (provider capability checks live in
+        soc.core.doctor, which can import the providers).
+
+        Key names and value types are the registry's job (soc.core.knobs): one
+        table answers "is this spelled right", "is this the right type" and
+        "does changing this need your consent", and three commands read the
+        same answer instead of each keeping their own idea of the file.
+
+        Memoized per instance, because `fb2 status` and `fb2 risk` ask this on
+        every round and the walk (every documented key, plus a near-miss
+        similarity search for anything unrecognised) is pure: a Config is a
+        snapshot of the two layers as they were at load, `update_local` writes
+        the file without touching this object, and the caller decides whether to
+        `reload()` — which builds a new one. So the answer cannot go stale
+        underneath the object that cached it.
+        """
+        memo = getattr(self, "_problems_memo", None)
+        if memo is not None:
+            self._knob_warnings = memo[1]
+            return list(memo[0])
+        from . import knobs
+        bad, warns = knobs.problems(self)
+        self._knob_warnings = warns
+        for name, opts in self.providers.items():
+            if not isinstance(opts, dict):
+                bad.append(f"[providers.{name}] must be a table")
+        if self.limits is None:
+            bad.append("[limits] missing")
+        if self.identity not in self.identities or not self.identities[
+                self.identity]:
+            bad.append(f"identity {self.identity!r} has no [[account]] row in "
+                       f"config.toml (known: {sorted(self.identities)})")
+        unused = sorted(set(self.identities) - {self.identity})
+        if unused:
+            bad.append(f"[[account]] rows nobody uses: {unused} — delete them "
+                       f"or point `identity` at one")
+        if not (0 <= self.digest["hour"] <= 23):
+            bad.append("[digest] hour must be 0-23")
+        if self.gate["max_auto_len"] <= 0:
+            bad.append("[gate] max_auto_len must be > 0")
+        for r in self.rules:
+            ghost = [w for w in r.when if w.split(":")[0] not in RULE_ATOMS]
+            if ghost:
+                bad.append(f"[[rule]] {r.name}: unknown when {ghost} "
+                           f"(atoms: {sorted(RULE_ATOMS)})")
+            ghost_then = [k for k in r.then
+                          if k not in ("gate", "notify", "verdict")]
+            if ghost_then:
+                bad.append(f"[[rule]] {r.name}: unknown then "
+                           f"{ghost_then} (gate|notify|verdict)")
+        self._problems_memo = (list(bad), warns)
+        return list(bad)
+
+    def warnings(self):
+        """Soft config findings: a provider option key the provider does not
+        read is worth saying out loud, but a third-party provider may have
+        added options of its own, so it is not a failure."""
+        self.problems()                        # fills _knob_warnings
+        return list(getattr(self, "_knob_warnings", []))
+
+
+def load(config=None, state=None, data=None, env=True):
+    paths = discover(config, state, data)
+    paths.ensure()
+    if env:
+        load_dotenv(paths.repo / ".env")
+    base_raw = _read_toml(paths.config)
+    local_raw = _read_toml(paths.local_config)
+    raw = _deep_merge(base_raw, local_raw)
+    c = Config(paths=paths, raw=raw, raw_base=base_raw, raw_local=local_raw)
+    c.identity = str(raw.get("identity") or "personal-1")
+    c.tz = str(raw.get("tz") or "Asia/Taipei")
+    c.locale = str(raw.get("locale") or "zh-TW")
+    # one row per logged-in account: [[account]] id = "...", kind =
+    # "browser"|"api". The top-level `identity` selects which one this
+    # deployment writes as. (They cannot share a name: TOML forbids a scalar
+    # and an array of tables with the same key, which is exactly the mistake
+    # `identity = "x"` + `[[identity]]` would be.)
+    c.identities = {str(a.get("id") or f"acct{i}"): dict(a)
+                    for i, a in enumerate(raw.get("account", []))
+                    if isinstance(a, dict)}
+    c.identities.setdefault(c.identity, {"id": c.identity, "kind": "browser"})
+    for sect, known in (("read", ("feed", "comments", "replies", "profile",
+                                  "default")),
+                        ("write", ("comment", "reply", "post", "react",
+                                   "page_comment", "group_comment",
+                                   "reply_comment", "group_post", "page_post",
+                                   "no_send", "default"))):
+        table = dict(raw.get(sect) or {})
+        for k in table:
+            if k not in known:
+                raise ValueError(f"[{sect}] unknown purpose {k!r} "
+                                 f"(known: {sorted(known)})")
+        getattr(c, sect).update({k: str(v) for k, v in table.items()})
+    if not c.read:
+        c.read = {"feed": "browser", "comments": "browser",
+                  "replies": "browser", "profile": "browser"}
+    if not c.write:
+        c.write = {"comment": c.read["feed"], "reply": c.read["feed"],
+                   "post": c.read["feed"], "react": c.read["feed"]}
+    # `[write] no_send` is a switch parked inside the bindings table. Pull it
+    # into a typed field and out of the bindings: leaving the string "False"
+    # there made bool() read it as True, and the doctor iterates that table
+    # when it reports which provider serves which purpose.
+    c.no_send = _toml_bool((raw.get("write") or {}).get("no_send", False))
+    c.write.pop("no_send", None)
+    c.providers = {k: dict(v) for k, v in (raw.get("providers") or {}).items()
+                   if isinstance(v, dict)}
+    try:
+        c.limits = Limits.from_mapping(dict(raw.get("limits") or {}))
+    except (TypeError, ValueError) as e:
+        raise SystemExit(f"[limits]: {e}")
+    rl = dict(DEFAULT_READ)
+    given = dict(raw.get("read_budget") or {})
+    for k, v in given.items():
+        if k not in READ_ALIAS:
+            raise SystemExit(f"[read_budget]: unknown key {k!r} "
+                             f"(known: {sorted(READ_ALIAS)})")
+        rl[READ_ALIAS[k]] = v
+    c.read_limits = rl
+    c.scout = _merge(DEFAULT_SCOUT, raw.get("scout"))
+    c.gate = _merge(DEFAULT_GATE, raw.get("gate"))
+    c.notify = _merge(DEFAULT_NOTIFY, raw.get("notify"))
+    c.digest = _merge(DEFAULT_DIGEST, raw.get("digest"))
+    c.work = _merge(DEFAULT_WORK, raw.get("work"))
+    c.consent = _merge(DEFAULT_CONSENT, raw.get("consent"))
+    c.retention = _merge(DEFAULT_RETENTION, raw.get("retention"))
+    for r in raw.get("rule", []):
+        when = r.get("when") or []
+        if isinstance(when, str):
+            when = [when]
+        c.rules.append(Rule(when=[str(w) for w in when],
+                            then=dict(r.get("then") or {}),
+                            name=str(r.get("name") or "")))
+    return c
+
+
+# ------------------------------------------------------- the local layer
+#
+# config.toml is the file a person owns: it is commented, and those comments
+# are the documentation. tomllib is read-only, so a verb that wanted to edit
+# it would have to write TOML by hand and would flatten the explanations that
+# make it worth reading. So machine writes go to local.toml beside it, and
+# `fb2 config show` says which layer each effective value came from.
+LOCAL_HEADER = """# written by fb2 verbs (`fb2 config set`, `fb2 onboard`, `fb2 consent`).
+# Safe to hand-edit; the tool rewrites the keys it manages, so keep long
+# explanations in config/config.toml or get them on the command line with
+# `fb2 config explain <key>`.
+# Layer order: local.toml > config.toml > built-in defaults.
+# Tables merge key by key; a table or [[array]] written here REPLACES that
+# table/array from config.toml instead of appending to it.
+# Deleting this whole file is safe: every setting falls back to config.toml.
+"""
+
+
+def _toml_value(v):
+    if isinstance(v, bool):                 # before int: bool IS an int
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
+    raise ValueError(f"cannot write a {type(v).__name__} into local.toml")
+
+
+def dump_toml(obj):
+    """TOML for the small, machine-owned shape local.toml uses: scalars,
+    tables, and tables of tables. Parent tables sort before their children
+    (`[providers.api]` before `[providers.api.secret_env]`)."""
+    scalars = {k: v for k, v in obj.items() if not isinstance(v, dict)}
+    tables = {k: v for k, v in obj.items() if isinstance(v, dict)}
+    lines = [f"{k} = {_toml_value(v)}" for k, v in scalars.items()]
+    for name in sorted(tables):
+        row = tables[name]
+        flat = {k: v for k, v in row.items() if not isinstance(v, dict)}
+        nested = {k: v for k, v in row.items() if isinstance(v, dict)}
+        lines.append("")
+        lines.append(f"[{name}]")
+        lines += [f"{k} = {_toml_value(v)}" for k, v in flat.items()]
+        for sub in sorted(nested):
+            lines.append("")
+            lines.append(f"[{name}.{sub}]")
+            lines += [f"{k} = {_toml_value(v)}"
+                      for k, v in nested[sub].items()]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _where(section, key):
+    """Where a key lives inside a layer, as (container, leaf)."""
+    if section == "top":
+        return None, key
+    if section == "providers":
+        name, _, opt = str(key).partition(".")
+        return ("providers", name), opt
+    return (section,), key
+
+
+def _locate(local, section, key, create=False):
+    """Walk (and optionally create) the table a key belongs to."""
+    path, leaf = _where(section, key)
+    if path is None:
+        return local, leaf
+    node = local
+    for part in path:
+        if part not in node or not isinstance(node[part], dict):
+            if not create:
+                return None, leaf
+            node[part] = {}
+        node = node[part]
+    return node, leaf
+
+
+def update_local(cfg, section, key, value):
+    """Write one key into the local layer and say what it now is."""
+    local = dict(_read_toml(cfg.paths.local_config))
+    node, leaf = _locate(local, section, key, create=True)
+    node[leaf] = value
+    path = cfg.paths.local_config
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(LOCAL_HEADER + dump_toml(local), encoding="utf-8",
+                    newline="\n")
+    return {"path": str(path), "section": section, "key": key,
+            "written": value, "layer": "local.toml"}
+
+
+def unset_local(cfg, section, key):
+    """Drop a key from the local layer so the value falls back to
+    config.toml (or the built-in default). Returns None if this layer never
+    set it — the verb says so instead of pretending it undid something."""
+    local = dict(_read_toml(cfg.paths.local_config))
+    node, leaf = _locate(local, section, key)
+    if node is None or leaf not in node:
+        return None
+    before = node.pop(leaf)
+    # an empty table is noise in a machine-written file, so drop it
+    for name in sorted(({section} if section != "top" else set())
+                       | {"providers"}):
+        row = local.get(name)
+        if not isinstance(row, dict):
+            continue
+        for sub in [s for s, v in row.items()
+                    if isinstance(v, dict) and not v]:
+            row.pop(sub)
+        if not row:
+            local.pop(name, None)
+    path = cfg.paths.local_config
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(LOCAL_HEADER + dump_toml(local), encoding="utf-8",
+                    newline="\n")
+    return {"path": str(path), "section": section, "key": key,
+            "removed": before, "layer": "local.toml"}

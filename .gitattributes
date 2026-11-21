@@ -1,0 +1,12 @@
+# Line endings are a portability problem here, not a style preference: the
+# same repo gets copied onto a Windows host and into a Linux VM, and Chinese
+# persona text inside a CRLF file is how "the preset stopped parsing" starts.
+# (Same convention the two inherited repos use, measured on this machine.)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.gz binary
+# state is disposable by design, and this keeps a deployment from accidentally
+# committing its own database, queue file or browser profile
+state/** text eol=lf

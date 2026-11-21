@@ -1,0 +1,706 @@
+"""The knob registry: every setting as data, so the tool can talk about its
+own configuration.
+
+Why a table and not just code that reads config: four separate needs all
+point at the same information, and duplicating it is how drift starts.
+
+  * `fb2 config explain <key>` — what does this knob do, what is the default,
+    which module actually reads it, does changing it need your consent.
+  * `fb2 config set <key> <value>` — is the key spelled right (difflib
+    suggestions), and is the value the right type (a bad `[tz]` used to be
+    accepted and then quietly fall back to the host clock).
+  * `fb2 doctor` — an unknown key is a setting that silently does nothing,
+    which is the single most common way a deployment stops matching intent.
+  * `fb2 consent` — the hash of "what you agreed to" is the *guarded* subset
+    of this table plus the state that decides what may be touched.
+
+Defaults are never duplicated here: they are resolved from the DEFAULT_*
+tables in config.py and the Limits dataclass, so changing a shipped default
+cannot leave a stale number in the explanation.
+"""
+
+import difflib
+import re
+from dataclasses import fields as dc_fields
+
+from . import providers
+from .config import (DEFAULT_CONSENT, DEFAULT_DIGEST, DEFAULT_GATE,
+                     DEFAULT_NOTIFY, DEFAULT_READ, DEFAULT_RETENTION,
+                     DEFAULT_SCOUT, DEFAULT_WORK, READ_ALIAS)
+from .shared.pacing.config import Limits
+
+# ---------------------------------------------------------------- types
+BOOL, INT, FLOAT, STR, LIST = "bool", "int", "float", "str", "list"
+SECONDS, HOURS, TZ, RANGE, NAME, PROVIDER, DAYS, MB, PATH = (
+    "seconds", "hours", "tz", "range", "name", "provider", "days", "mb",
+    "path")
+
+_HOURS_RE = re.compile(r"^\d{1,2}:\d{2}-\d{2,2}:\d{2}$")
+
+PACE = "soc/core/pacer.py"
+READERS_MOD = "soc/core/readers.py"
+SCOUT_MOD = "soc/core/scout.py"
+GATE_MOD = "soc/core/gate.py, soc/core/flow.py"
+OBSERVE_MOD = "soc/core/observe.py"
+NOTIFY_MOD = "soc/core/notify.py"
+FLOW_MOD = "soc/core/flow.py, soc/core/pacer.py"
+CONSENT_MOD = "soc/core/consent.py, soc/core/step.py"
+STATE_MOD = "soc/core/state.py, soc/core/step.py"
+
+
+def k(type, why, guarded, readers, unit="", choices=None):
+    """One registry entry. `default` is filled in from the shipped tables by
+    `default_of`, never copy-pasted here."""
+    return {"type": type, "why": why, "guarded": guarded, "readers": readers,
+            "unit": unit, "choices": choices, "default": None}
+
+
+# ------------------------------------------------------------------ table
+# section -> key -> entry. A key that exists in the shipped defaults but is
+# absent here is still legal (and still validated); it just gets the generic
+# explanation, so forgetting to document a knob is visible in `explain` as
+# "undocumented", not invisible.
+TABLE = {
+    "top": {
+        "identity": k(NAME, "which [[account]] row this deployment writes as; "
+                      "one identity = one login = one queue", True, PACE),
+        "tz": k(TZ, "the calendar the caps, active hours and digest hour obey "
+                    "(NOT the host clock)", True, PACE),
+        "locale": k(NAME, "UI language the browser provider expects; also "
+                          "part of the browser fingerprint", True,
+                    "soc/platforms/facebook/providers/browser"),
+    },
+    "limits": {
+        "daily_comment_cap": k(INT, "how many replies may go out per day",
+                               True, PACE, "replies"),
+        "hourly_soft_cap": k(INT, "sends per hour before the pacer waits",
+                             True, PACE, "replies"),
+        "median_gap_s": k(SECONDS, "median wait between two sends; the gap "
+                                   "distribution is log-normal around this",
+                          True, PACE, "seconds"),
+        "gap_sigma": k(FLOAT, "spread of that distribution; ~0.9 gives the "
+                              "heavy tail humans have; near 0 means "
+                              "metronome", True, PACE),
+        "gap_floor_s": k(SECONDS, "never send faster than this", True, PACE,
+                         "seconds"),
+        "active_hours": k(HOURS, "the window sends happen in; outside it work "
+                                 "is deferred without burning retries", True,
+                          PACE),
+        "weekend_rest": k(BOOL, "no sends on Sat/Sun", True, PACE),
+        "react_mix_rate": k(FLOAT, "NOT WIRED today: nothing reads this, so "
+                                   "changing it changes nothing (reactions "
+                                   "need [write] react bound to api)", False,
+                            "nobody (unwired)", "fraction"),
+        # vestigial: the read budget actually lives in [read_budget]
+        "daily_read_cap": k(INT, "NOT WIRED: the read budget is [read_budget]"
+                                 ".daily_fetch_cap; this is a leftover field "
+                                 "of the vendored Limits dataclass", False,
+                            "nobody (vestigial)", "fetches"),
+        "read_median_gap_s": k(SECONDS, "NOT WIRED: use [read_budget]"
+                                        ".median_gap_s", False,
+                               "nobody (vestigial)", "seconds"),
+        "read_gap_sigma": k(FLOAT, "NOT WIRED: use [read_budget].gap_sigma",
+                            False, "nobody (vestigial)"),
+        "read_gap_floor_s": k(SECONDS, "NOT WIRED: use [read_budget].floor_s",
+                              False, "nobody (vestigial)", "seconds"),
+    },
+    "read_budget": {
+        "daily_fetch_cap": k(INT, "how many page loads per day the read side "
+                                  "may do; reads stop at the cap, sends do "
+                                  "not", True, READERS_MOD, "fetches"),
+        "median_gap_s": k(SECONDS, "median wait between two reads", True,
+                          READERS_MOD, "seconds"),
+        "gap_sigma": k(FLOAT, "spread of read gaps", True, READERS_MOD),
+        "floor_s": k(SECONDS, "never read faster than this", True,
+                     READERS_MOD, "seconds"),
+        "active_hours": k(HOURS, "when reads may happen; empty = follow the "
+                                 "send window", True, READERS_MOD),
+    },
+    "scout": {
+        "patrol_median_s": k(SECONDS, "median time between two patrols of the "
+                                      "SAME container; each container draws "
+                                      "its own from this", True, SCOUT_MOD,
+                             "seconds"),
+        "gap_sigma": k(FLOAT, "spread of patrol intervals", True, SCOUT_MOD),
+        "floor_s": k(SECONDS, "a container is never re-read faster than this",
+                     True, SCOUT_MOD, "seconds"),
+        "active_hours": k(HOURS, "when patrolling is allowed (wider than the "
+                                 "send window on purpose: look early, answer "
+                                 "later)", True, SCOUT_MOD),
+        "inter_fetch_s": k(RANGE, "jitter range of the pause between fetches "
+                                  "inside one round", True, SCOUT_MOD,
+                           "seconds"),
+        "max_new_events_per_fetch": k(INT, "how many new items one fetch may "
+                                           "create; a flood is throttled, not "
+                                           "swallowed", True, SCOUT_MOD),
+        "reply_limit": k(INT, "how many replies to your own comments one "
+                              "patrol reads", False, SCOUT_MOD),
+        "replies": k(BOOL, "off = stop looking for replies to what you wrote",
+                     True, SCOUT_MOD),
+        "ignore_authors": k(LIST, "author names whose posts are skipped; "
+                                  "changing this changes what gets seen",
+                            True, SCOUT_MOD),
+    },
+    "gate": {
+        "max_auto_len": k(INT, "a draft longer than this is never auto-sent; "
+                               "it waits for you", True, GATE_MOD,
+                          "characters"),
+        "max_draft_len": k(INT, "a draft longer than this is refused outright",
+                           True, GATE_MOD, "characters"),
+        "hold_first_seen_author": k(BOOL, "first contact with a stranger waits "
+                                          "for a human", True, GATE_MOD),
+        "hold_notable_author": k(BOOL, "a public figure never gets an auto "
+                                       "reply", True, GATE_MOD),
+        "hold_watch_author": k(BOOL, "authors on the watch list wait for a "
+                                     "human", True, GATE_MOD),
+        "hold_container_risk": k(NAME, "containers at or above this risk level "
+                                       "hold the draft", True, GATE_MOD,
+                                 "", ("none", "normal", "high")),
+        "reply_window_h": k(FLOAT, "an event older than this expires: replying "
+                                   "two days late is its own bot tell", True,
+                            GATE_MOD, "hours"),
+        "words_path": k(PATH, "the sensitive-word list; a hit always holds the "
+                              "draft", True, GATE_MOD),
+        "research_after_seen": k(INT, "after this many events by one author, "
+                                      "open a research order", False,
+                                 GATE_MOD),
+    },
+    "work": {
+        "max_send_attempts": k(INT, "how many tries before a send is dropped; "
+                                    "unverified sends go to needs_human "
+                                    "instead of retrying", True, FLOW_MOD,
+                               "attempts"),
+        "stale_claim_h": k(FLOAT, "an order nobody touched for this long is "
+                                  "reopened; housekeeping, not a risk", False,
+                           FLOW_MOD, "hours"),
+        "refusal_attempts": k(INT, "how many refusals before the 'I am an AI' "
+                                   "ladder steps up", False, FLOW_MOD),
+    },
+    "digest": {
+        "hour": k(INT, "what hour (in [tz]) the daily digest becomes due",
+                  False, OBSERVE_MOD, "0-23"),
+        "enabled": k(BOOL, "off = no daily digest", False, OBSERVE_MOD),
+    },
+    "notify": {
+        "provider": k(NAME, "which notifier writes the pending rows; delivery "
+                            "itself is the agent's channel, and it acks after "
+                            "sending", False, NOTIFY_MOD, "",
+                      ("json", "stdout")),
+        "max_per_min": k(INT, "notifier rate limit, not a send rate limit",
+                         False, NOTIFY_MOD),
+        "merge_after": k(INT, "after this many pending items the notification "
+                              "merges into one", False, NOTIFY_MOD),
+    },
+    "consent": {
+        "require": k(BOOL, "off = this deployment opts out of the consent "
+                           "ledger entirely (only set this if you mean it: "
+                           "until you grant, nothing is really sent)", True,
+                     CONSENT_MOD),
+        "recheck_guarded": k(BOOL, "off = one grant covers later changes to "
+                                   "guarded knobs; on = every change to caps, "
+                                   "window, bindings or scope needs a fresh "
+                                   "grant", True, CONSENT_MOD),
+    },
+    "retention": {
+        "events_days": k(DAYS, "how long the raw scraped payload of an event "
+                               "is kept; the skeleton row (who, what, when) "
+                               "stays forever so trace still works. 0 = keep "
+                               "forever", False, STATE_MOD, "days"),
+        "drafts_days": k(DAYS, "how long settled drafts and their gate reasons "
+                               "are kept. 0 = keep forever", False, STATE_MOD,
+                         "days"),
+        "audit_days": k(DAYS, "how much of state/audit.jsonl and work.jsonl to "
+                              "keep. 0 = keep forever", False, STATE_MOD,
+                        "days"),
+        "max_db_mb": k(MB, "if the database grows past this, the next round "
+                           "prunes harder and says so in `fb2 status`. 0 = "
+                           "never prune by size (the file only grows); set it "
+                           "high to keep the history and accept the disk",
+                      False, STATE_MOD, "MiB"),
+    },
+    "read": {p: k(PROVIDER, "which provider reads this purpose; no silent "
+                            "fallback — if it cannot do the purpose, doctor "
+                            "goes red", True, READERS_MOD)
+              for p in ("feed", "comments", "replies", "profile", "default")},
+    "write": dict(
+        {p: k(PROVIDER, "which provider performs this action; a purpose it "
+                        "cannot serve is an error, not a shrug", True,
+              "soc/core/writers.py, soc/core/pacer.py")
+         for p in ("comment", "reply", "post", "react", "default")},
+        **{"no_send": k(BOOL, "the tool-wide dry run: patrol, gate, queue and "
+                              "pace exactly as configured, but nothing gets "
+                              "clicked. This is the first-week switch, and it "
+                              "is also what you get for free until `fb2 "
+                              "consent grant`", True, "soc/core/writers.py")}),
+}
+
+# config keys of [write] that are action *kinds* (legacy per-kind overrides)
+KIND_KEYS = ("page_comment", "group_comment", "reply_comment", "group_post",
+             "page_post")
+# [read_budget] is written with friendlier alias names
+BUDGET_ALIAS_KEYS = sorted(READ_ALIAS)
+
+TOP_DEFAULTS = {"identity": "personal-1", "tz": "Asia/Taipei",
+                "locale": "zh-TW"}
+
+# the legal top-level keys of config.toml; anything else is a typo
+TOP_LEVEL = set(TOP_DEFAULTS) | {"read", "write", "providers", "account",
+                                 "limits", "read_budget", "scout", "gate",
+                                 "notify", "digest", "work", "rule", "consent",
+                                 "retention", "selectors"}
+
+# state-side things the consent hash must cover, but which are not config keys
+STATE_KEYS = {"state.scope": "which containers the send guard will act on",
+              "state.persona": "who the tool writes as",
+              "state.goal": "what that persona is trying to achieve",
+              "state.identity_kind": "browser profile or Page token"}
+
+
+# --------------------------------------------------------------- defaults
+def default_of(section, key):
+    """Resolve a default from the shipped tables (never duplicated here)."""
+    if section == "top":
+        return TOP_DEFAULTS.get(key, "")
+    if section == "limits":
+        for f in dc_fields(Limits):
+            if f.name == key:
+                return f.default
+        return None
+    if section == "read_budget":
+        return DEFAULT_READ.get(READ_ALIAS.get(key, key))
+    for sect, table in (("scout", DEFAULT_SCOUT), ("gate", DEFAULT_GATE),
+                        ("notify", DEFAULT_NOTIFY), ("digest", DEFAULT_DIGEST),
+                        ("work", DEFAULT_WORK), ("consent", DEFAULT_CONSENT),
+                        ("retention", DEFAULT_RETENTION)):
+        if sect == section and key in table:
+            return table[key]
+    if section == "read":
+        return {"feed": "browser", "comments": "browser", "replies": "browser",
+                "profile": "browser", "default": ""}.get(key, "")
+    if section == "write":
+        return {"comment": "", "reply": "", "post": "", "react": "",
+                "default": ""}.get(key, "")
+    return None
+
+
+# ------------------------------------------------------------------ lookup
+def allowed(section):
+    """Every legal key in a section: the documented ones plus the shipped
+    defaults (so a knob exists but is undocumented rather than invisible)."""
+    if section == "top":
+        return sorted(TOP_DEFAULTS)
+    if section == "limits":
+        return sorted(f.name for f in dc_fields(Limits))
+    if section == "read_budget":
+        return BUDGET_ALIAS_KEYS
+    if section in ("read", "write"):
+        return sorted(TABLE[section]) + list(KIND_KEYS)
+    table = {"scout": DEFAULT_SCOUT, "gate": DEFAULT_GATE,
+             "notify": DEFAULT_NOTIFY, "digest": DEFAULT_DIGEST,
+             "work": DEFAULT_WORK, "consent": DEFAULT_CONSENT,
+             "retention": DEFAULT_RETENTION}.get(section)
+    if table is None:
+        return []
+    return sorted(set(TABLE.get(section, {})) | set(table))
+
+
+def describe(section, key):
+    """Entry for one key, with its default and whether it is documented."""
+    if section not in TABLE and key not in allowed(section):
+        return None
+    entry = (TABLE.get(section) or {}).get(key)
+    if entry is None:
+        entry = k(STR, "UNDOCUMENTED: this key is legal but the registry has "
+                       "no explanation for it yet — say so before you rely "
+                       "on it", False, "?")
+        entry["undocumented"] = True
+    out = dict(entry)
+    out["section"], out["key"] = section, key
+    out["default"] = default_of(section, key)
+    if out["default"] is None and out["type"] == INT:
+        out["default"] = 0
+    return out
+
+
+def key_path(section, key):
+    """How the key is written on the command line."""
+    return key if section == "top" else f"{section}.{key}"
+
+
+def find_path(path):
+    """'limits.median_gap_s' / 'tz' / 'read.feed' -> (section, key).
+
+    Raises ValueError with a suggestion, because the most common operator
+    error is a typo, and today a typo is a setting that does nothing."""
+    parts = str(path).split(".")
+    if len(parts) == 1:
+        section, key = ("top", parts[0])
+    elif len(parts) == 2:
+        section, key = parts[0], parts[1]
+    elif len(parts) == 3 and parts[0] == "providers":
+        return "providers", f"{parts[1]}.{parts[2]}"
+    else:
+        raise ValueError(f"cannot read a config key from {path!r}: expected "
+                         "section.key (e.g. limits.daily_comment_cap), a bare "
+                         "top-level key (tz), or providers.<name>.<option>")
+    section = section.lower()
+    sections = sorted(set(TABLE) | {"consent", "retention", "read_budget",
+                                   "limits"})
+    if section not in sections:
+        near = difflib.get_close_matches(parts[0], sections, cutoff=0.6)
+        raise ValueError(f"no config section {parts[0]!r}. sections: "
+                         f"{', '.join(sections)}"
+                         + (f" — did you mean {near[0]}?" if near else ""))
+    if key not in allowed(section):
+        near = difflib.get_close_matches(key, allowed(section), cutoff=0.6)
+        raise ValueError(
+            f"[{section}] has no key {key!r}. known keys: "
+            f"{', '.join(allowed(section))}"
+            + (f" — did you mean {key_path(section, near[0])}?" if near
+               else ""))
+    return section, key
+
+
+# ---------------------------------------------------------------- current
+def current(cfg, section, key):
+    """The effective value, whether or not it was written down."""
+    if section == "top":
+        return {"identity": cfg.identity, "tz": cfg.tz,
+                "locale": cfg.locale}.get(key, "")
+    if section == "limits":
+        return getattr(cfg.limits, key, None) if cfg.limits else None
+    if section == "read_budget":
+        return cfg.read_limits.get(READ_ALIAS.get(key, key))
+    if section == "read":
+        return cfg.read.get(key, "")
+    if section == "write":
+        if key == "no_send":
+            return bool(getattr(cfg, "no_send", False))
+        return cfg.write.get(key, "")
+    if section in ("scout", "gate", "notify", "digest", "work", "consent",
+                   "retention"):
+        table = getattr(cfg, section, None) or {}
+        return table.get(key, default_of(section, key))
+    if section == "providers":
+        name, _, opt = key.partition(".")
+        return cfg.provider_opts(name).get(opt)
+    return None
+
+
+def layer(cfg, section, key):
+    """Which file a value came from: local.toml, config.toml, or the built-in
+    default. `fb2 config show` prints this, which is what makes an effective
+    setting traceable instead of a guess."""
+    def hit(table, sect, name):
+        # `table` is one LAYER's parsed table (local.toml or config.toml), not
+        # the merged view: the first version of this read `cfg.raw[table]` and
+        # ignored the layer argument, so every value that lived only in
+        # config.toml was reported as if local.toml had supplied it, and
+        # `fb2 config explain` sent people to the wrong file.
+        row = (table or {}).get(sect) or {}
+        return name in row
+
+    if section == "top":
+        for src, table in (("local.toml", cfg.raw_local),
+                           ("config.toml", cfg.raw_base)):
+            if key in table:
+                return src
+        return "default"
+    if section == "providers":
+        name, _, opt = key.partition(".")
+        for src, table in (("local.toml", cfg.raw_local),
+                           ("config.toml", cfg.raw_base)):
+            row = ((table.get("providers") or {}).get(name) or {})
+            if opt in row:
+                return src
+        return "default"
+    canon = READ_ALIAS.get(key, key) if section == "read_budget" else key
+    for src, table in (("local.toml", cfg.raw_local),
+                       ("config.toml", cfg.raw_base)):
+        if hit(table, section, canon):
+            return src
+    # a per-kind write key may be covered by the purpose row instead
+    if section == "write":
+        from .providers.base import WRITE_PURPOSE
+        purpose = WRITE_PURPOSE.get(key, key)
+        if purpose != key and key not in (cfg.write or {}):
+            return layer(cfg, "write", purpose)
+    return "default"
+
+
+def source_path(cfg, section, key):
+    src = layer(cfg, section, key)
+    return str(cfg.paths.local_config if src == "local.toml"
+               else cfg.paths.config if src == "config.toml"
+               else "(built-in default)")
+
+
+# ----------------------------------------------------------------- coerce
+def coerce(cfg, section, key, text):
+    """Turn a command-line string into the typed value, loudly."""
+    entry = describe(section, key) or k(STR, "", False, "?")
+    want, raw = entry["type"], str(text).strip()
+    if want == BOOL:
+        low = raw.lower()
+        if low in ("true", "1", "yes", "on", "y"):
+            return True
+        if low in ("false", "0", "no", "off", "n"):
+            return False
+        raise ValueError(f"{key!r} is a switch: say true/false, not {raw!r}")
+    if want in (INT, DAYS):
+        try:
+            v = int(raw)
+        except ValueError:
+            raise ValueError(f"{key!r} wants a whole number, got {raw!r}")
+        if key == "hour" and not 0 <= v <= 23:
+            raise ValueError("digest hour must be 0-23 (it obeys [tz])")
+        if key.endswith(("_days",)) and v < 0:
+            raise ValueError(f"{key}: 0 means keep forever, negative means "
+                             "nothing")
+        if want == DAYS and v < 0:
+            raise ValueError(f"{key}: 0 means keep forever, negative means "
+                             "nothing")
+        return v
+    if want == FLOAT:
+        try:
+            return float(raw)
+        except ValueError:
+            raise ValueError(f"{key!r} wants a number, got {raw!r}")
+    if want in (SECONDS, MB):
+        unit = f" of {entry['unit']}" if entry["unit"] else ""
+        try:
+            v = float(raw)
+        except ValueError:
+            quoted = raw[:1] in ("'", '"')
+            raise ValueError(
+                f"{key!r} wants a number{unit}, got {raw!r}"
+                + (" — a quoted number is text to the pacer, not a number"
+                   if quoted else ""))
+        if v < 0:
+            raise ValueError(f"{key} must be 0 or more (0 = "
+                            f"{'never prune by size' if want == MB else 'no wait'}"
+                            f")")
+        return v
+    if want == HOURS:
+        if not _HOURS_RE.match(raw):
+            raise ValueError(f"{key!r} wants HH:MM-HH:MM, got {raw!r}")
+        return raw
+    if want == RANGE:
+        from .util import parse_range
+        lo, hi = parse_range(raw, default=(None, None))
+        if lo is None:
+            raise ValueError(f"{key!r} wants a range like '20-75', got "
+                             f"{raw!r}")
+        return raw
+    if want == TZ:
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(raw)
+        except Exception:
+            raise ValueError(f"{raw!r} is not a timezone I can load. This is "
+                             "the one typo that used to pass silently: a bad "
+                             "[tz] falls back to the host clock, so the daily "
+                             "cap and the send window disagree about what day "
+                             "it is")
+        return raw
+    if want == LIST:
+        return [p.strip() for p in raw.split(",") if p.strip()]
+    if want == PROVIDER:
+        kind = "read" if section == "read" else "write"
+        if raw not in providers.names(kind):
+            raise ValueError(
+                f"{raw!r} is not a {kind} provider I can load. registered "
+                f"for {kind}: {', '.join(providers.names(kind))} — a typo "
+                f"here used to surface only at round time; better to refuse "
+                f"it now")
+        return raw
+    if want in (NAME, PATH, STR, DAYS, MB, SECONDS):
+        return raw
+    return raw
+
+
+# ----------------------------------------------------------------- guard
+def is_guarded(section, key):
+    entry = (TABLE.get(section) or {}).get(key)
+    if entry is None:
+        return False
+    return bool(entry["guarded"])
+
+
+def guarded_keys():
+    """[(section, key)] for every knob whose change must be re-agreed."""
+    out = []
+    for section, rows in TABLE.items():
+        for key, entry in rows.items():
+            if entry["guarded"]:
+                out.append((section, key))
+    return sorted(out)
+
+
+def snapshot(cfg):
+    """Everything the consent hash covers on the config side.
+
+    Deliberately narrow: only things that change what the tool *does*, or
+    when it may do it. `digest.hour` and `notify.merge_after` are excluded on
+    purpose — nagging someone to re-consent because a report moved an hour is
+    how people start granting blindly, which is worse than no gate at all.
+    """
+    out = {}
+    for section, key in guarded_keys():
+        out[key_path(section, key)] = current(cfg, section, key)
+    # per-action-kind write bindings are derived, but they are what actually
+    # gets clicked, so cover them through the purpose row they inherit from
+    from .providers.base import KINDS_WRITE, WRITE_PURPOSE
+    for kind in KINDS_WRITE:
+        out[f"kind.{kind}"] = cfg.write_provider(kind)
+    out["account.identity"] = dict(cfg.identity_cfg() or {})
+    return out
+
+
+# -------------------------------------------------------------- validation
+def provider_opt_keys(cfg, name):
+    """Option keys a built-in provider is known to read; third-party
+    providers may define their own, so an unknown key there is a warning."""
+    # derived from what the provider modules actually call opts.get() on: an
+    # invented list here is worse than none, because it shouts at settings
+    # that work. profile_dir/headless/channel/locale are deliberately absent:
+    # those belong to the [[account]] row, not to the provider.
+    KNOWN = {
+        "browser": {"scrolls", "more_rounds", "notifications_url"},
+        "api": {"version", "target", "dry_run", "app_id"},
+        "fake": {"events", "events_file", "comments", "replies", "profiles",
+                 "fail", "fail_read", "unverified"},
+        "file_import": {"file", "encoding", "feed", "comments", "replies",
+                        "profile"},
+    }
+    # core plumbing a provider may receive without the operator writing it
+    plumbing = {"identity_cfg", "_identity_cfg", "identity"}
+    return KNOWN.get(name, set()) | plumbing
+
+
+def _value_problem(section, key, value):
+    """Is this value even the right shape for this knob?
+
+    Worth doing because a wrong-typed value used to load cleanly and then
+    fail in the middle of a round: `[limits] daily_comment_cap = "40"` is a
+    string, and the pacer then compares a string against a float. Same for a
+    bad `[tz]`, which used to be accepted and then quietly obeyed the host
+    clock instead — the caps and the send window disagreeing about what day
+    it is is exactly the kind of bug that looks like bad luck.
+    """
+    entry = (TABLE.get(section) or {}).get(key)
+    if entry is None:
+        return None
+    want = entry["type"]
+    is_bool = isinstance(value, bool)
+    if want == BOOL:
+        return None if is_bool else f"is a switch: write true or false, not {value!r}"
+    if want in (INT, DAYS, SECONDS, MB):
+        if is_bool:
+            return f"wants a number, not the switch {value!r}"
+        if not isinstance(value, (int, float)):
+            return (f"wants a number" + (f" of {entry['unit']}"
+                                         if entry["unit"] else "") +
+                    f", got {value!r}" + (" — a quoted number is text, not a "
+                                          "number" if isinstance(value, str)
+                                          else ""))
+        if want in (INT, DAYS) and not float(value).is_integer():
+            return f"wants a whole number, got {value!r}"
+        if want == DAYS and value < 0:
+            return "must be 0 or more (0 = keep forever)"
+        if want in (SECONDS, MB) and value < 0:
+            return "must be 0 or more"
+        return None
+    if want == FLOAT:
+        if is_bool or not isinstance(value, (int, float)):
+            return f"wants a number, got {value!r}"
+        return None
+    if want == LIST:
+        if not isinstance(value, list):
+            return f"wants a list of names, got {value!r}"
+        ghosts = [v for v in value if not isinstance(v, str)]
+        if ghosts:
+            return f"wants names (text), but the list holds {ghosts}"
+        return None
+    if not isinstance(value, str):
+        return f"wants text, got {value!r}"
+    if want == HOURS and not _HOURS_RE.match(value):
+        return f"wants HH:MM-HH:MM, got {value!r}"
+    if want == RANGE:
+        from .util import parse_range
+        if parse_range(value, default=(None, None))[0] is None:
+            return f"wants a range like '20-75', got {value!r}"
+    if want == TZ:
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(value)
+        except Exception:
+            return (f"{value!r} is not a timezone fb2 can load. A bad [tz] "
+                    f"used to pass silently: the daily cap and the send "
+                    f"window then obey the host clock, not the one you "
+                    f"configured")
+    if want == PROVIDER:
+        kind = "read" if section == "read" else "write"
+        if value not in providers.names(kind):
+            return (f"{value!r} is not a {kind} provider (registered: "
+                    f"{', '.join(providers.names(kind))})")
+    if want == LIST:
+        return None
+    return None
+
+
+def problems(cfg):
+    """Unknown keys, wrong-typed values, and provider option keys that are
+    probably typos. Returns (problems, warnings): the first stops a send,
+    the second is worth reading out loud."""
+    bad, warns = [], []
+    unknown = sorted(k for k in cfg.raw if k not in TOP_LEVEL)
+    if unknown:
+        hints = []
+        for key in unknown:
+            near = difflib.get_close_matches(key, sorted(TOP_LEVEL),
+                                             cutoff=0.6)
+            hints.append(f"{key}" + (f" (did you mean {near[0]}?)" if near
+                                     else ""))
+        bad.append(f"top-level key(s) {', '.join(hints)} — fb2 has no such "
+                   f"setting, so this is a line that silently does nothing "
+                   f"(legal top level: {', '.join(sorted(TOP_LEVEL))})")
+    # values a person actually wrote down: the defaults are sane by
+    # construction, so checking them would only invent complaints
+    written = {"top": {k: v for k, v in cfg.raw.items()
+                       if k in TOP_DEFAULTS},
+               "read": cfg.raw.get("read") or {},
+               "write": cfg.raw.get("write") or {},
+               "limits": cfg.raw.get("limits") or {},
+               "read_budget": cfg.raw.get("read_budget") or {}}
+    for sect in ("scout", "gate", "notify", "digest", "work", "consent",
+                 "retention"):
+        written[sect] = cfg.raw.get(sect) or {}
+    for sect, row in written.items():
+        legal = set(allowed(sect))
+        ghost = sorted(k for k in row if k not in legal)
+        if ghost:
+            if sect in ("scout", "gate", "notify", "digest", "work", "consent",
+                        "retention", "read_budget"):
+                bad.append(f"[{sect}] unknown key(s) {ghost} "
+                           f"(known: {sorted(legal)}) — a typo here is a "
+                           f"setting that silently does nothing")
+            else:
+                bad.append(f"[{sect}] unknown key(s) {ghost} "
+                           f"(known: {sorted(legal)})")
+        for key, value in sorted(row.items()):
+            why = _value_problem(sect, key, value)
+            if why:
+                bad.append(f"{key_path(sect, key)}: {why}")
+    for name, opts in (cfg.raw.get("providers") or {}).items():
+        if not isinstance(opts, dict):
+            continue
+        known = provider_opt_keys(cfg, name)
+        if not known:
+            continue                      # third-party: its own options
+        ghost = sorted(k for k in opts if k not in known and k != "secret_env")
+        if ghost:
+            warns.append(f"[providers.{name}] keys {ghost} are not read by "
+                         f"the {name} provider (it reads "
+                         f"{sorted(known)}) — unless a fork of it added them")
+    return bad, warns

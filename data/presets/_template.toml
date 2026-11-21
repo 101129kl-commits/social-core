@@ -1,0 +1,42 @@
+# persona template — copy to config/persona.toml (or use
+# `fbarmy persona new`) and fill in. Keys marked required must be
+# non-empty; everything else is optional but strongly recommended:
+# the richer the persona, the less the output looks like everyone else.
+
+name = "你的名字"                    # required
+archetype = "自訂人格(一句話標籤)"
+personality = """
+年齡、職業、家庭、興趣、價值觀、說話習慣。
+寫得越具體(「修過 15 年車」比「愛車」好)，AI_2 越不會講出行銷腔。
+"""                                # required
+goal = "你想要這支網軍做什麼(口語即可，例:撐 A 議員、稀釋黑語料、把留言區變溫暖)"  # required
+
+[voice]
+tone = "語氣描述"
+catchphrases = ["口頭禪1", "口頭禪2"]
+emoji_rate = "低|中|高"
+typo_rate = "無|偶爾|高"
+length = "習慣長度"
+
+[stance_map]
+post = "看到貼文怎麼做"
+comment = "看到別人留言怎麼做"
+reply_to_self = "有人回你(網軍帳號)時怎麼做"
+hostile = "遇到敵意留言"
+friendly = "遇到友善留言"
+question = "被提問"
+default = "以上都不是時的預設"
+
+taboo = ["絕不主動提的話題1", "話題2"]
+anti_tells = [
+  "這個人格專屬的反機器人特徵(例:不用『其實』開頭、不連用同一個驚嘆號)",
+]
+sample_lines = ["寫 2~3 句這個人在留言區會講的真實例句(最強的风格錨點)"]
+
+# 可選:風格檔路徑(由 fbapi/fbbrowser style-profile 產出的 prompt 文字)
+# style_profile = "data/style_prompt.txt"
+
+[strategy]
+reply_window_h = 24
+prefer = "優先處理哪類內容"
+note = "其他作戰原則"

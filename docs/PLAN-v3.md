@@ -1,0 +1,220 @@
+# 計畫 v3:把 fb2 與 ptt-skill 拆成「平台中立核心 + 三段式平台 pack」的單一 monorepo
+
+> 這份是**實作契約**(decision-complete),不是討論紀錄。範圍外的东西一律列在
+> `docs/DEFERRED-NEXT-ROUND.md`。來源:`D:/fb-tools-2`(fb2 v2.0.0)與
+> `D:/ptt-skill`(pi-ptt-skill 0.1.0),兩者本輪凍結不改。
+
+## 摘要
+一個 distribution、一個**平台中立核心**(queue / pacer / budget / window /
+gate / consent / knob registry / work-order / persons / observe / doctor),
+加 **N 個 platform pack**(`facebook`、`ptt`、`fake`、`mastodon` 骨架)。
+每個平台三段:**① 內容抓取 ingest/patrol ② 回覆處理(沿用 fb2 的 work-order
+流程)③ 送回平台(paced write)**。隔離=每平台各自一整套(自己的 DB / queue /
+節奏 / gate 規則 / 同意紀錄 / config 層)+ 一簿跨平台共用帳(identity 登記、
+同意索引、當日跨平台發送總量=軟上限)。跨平台總量用「**第二個 `Budget`
+實例指向共用 DB**」實作,不新增抽象。
+
+三個入口(同一 distribution):`fb2`(28 動詞、rc 0/1/2/5、現行 SKILL.md)、
+`ptt`(21 子命令、rc 0/1/2/3/4 + envelope + next_action、現行 SKILL.md)、
+`soc`(只看共用層與跨平台總覽)。兩支平台 script 都支援 `--dialect core`
+吐中立 envelope(此时 rc 不做映射)。
+
+## 已確定(使用者的三次選擇 + 補的低風險預設)
+| 項目 | 決定 |
+|---|---|
+| 隔離 | 每平台 `state/<platform>/` 一整套;`state/shared/` 放共用帳 |
+| 結構 | monorepo、單一 package、entry-point pack;全新乾淨開始 |
+| 輸出 | 核心內部統一(`CoreResult`),輸出依平台各自方言 + 中立 dialect 旗標 |
+| 跨平台總量 | 軟上限:超限後**新的 AI 主動發送轉 require_human**,已獲人工批准的照發 |
+| PTT 寫入 | 全部進 queue,但每個 kind 自報**節奏分類** |
+| 命名 | package `soc`;scripts `fb2`/`ptt`/`soc`;groups `soc.platforms` / `soc.readers` / `soc.writers` / `soc.notifiers`;provider 名稱帶命名空間(例 `facebook/browser`) |
+
+**pace class** 分類(寫進 pack config,屬 guarded 旋鈕):
+`push/boo/arrow` = `min-gap`(保底 30 s,不踩 lognormal 長間隔);
+`post/reply/mail/money/delete` = `immediate`(人主動發起,仍進同一 queue/帳本,不排隊);
+`comment/reply/page_post/group_post`(FB)= `paced`。
+不可逆 kind(`push`、`delete`)預設 **gate=hold** 要人批。
+
+## 三段式 pack 介面(核心只認這些)
+```python
+class Pack:                      # entry-point group "soc.platforms"
+    id, display_name, version
+    INGEST      -> purposes_read, patrol(ctx, targets), read_replies(ctx), read_profile(ctx, t)
+    REPLY       -> order_kinds(required: triage, gen; optional: notables, risk + pack 自訂)
+                   prompt(ctx, event, draft) -> str
+                   gate_atoms: {atom: callable}
+                   text_limits: measure(t) -> {chars, bytes_big5, cells}, limits_by_kind
+                   persons_status: 狀態詞表 + 查證規則(evidence 必要,不得自動標記)
+    PUBLISH     -> kinds_write, purpose_of(kind), pace_class_of(kind), irreversible(kind),
+                   capabilities(), send(Action) -> SendResult(status ok|unverified)
+    POLICY      -> rule_pack(defaults), limits_defaults, knobs(namespaced registry),
+                   guarded_knobs, consent_scope
+    PRESENTATION-> verbs(), envelope(obj), rc_map{core_rc -> own_rc}
+    DOCTOR      -> checks(offline) / checks(online)
+```
+核心提供、pack 不得自己實作:patrol 計時器 / 洗亂順序 / 讀取額度 / 視窗、
+dedup、style profile、prompt 渲染、queue、pacer、gate 三档、consent、persons 表、
+`trace`/`status`/`risk`/`digest`、retention、lock。
+
+已驗證存在、可直接沿用的既有縫:
+- `QueueStore(db_path)` / `Budget(db_path, identity)` / `Dedup(db_path, identity)`
+  都吃明確 db 路徑 → 每平台各自建檔零成本。
+- `Target` 已同時帶 `url` + `external_id`(雙參考)。
+- `SendResult.status="unverified"` 在 `writers.executor()` 已被轉成 `NeedsHuman`
+  → PTT「回讀失敗不得瞎重試」直接符合,不用新增機制。
+- `writers.guard()` 寫死的 FB container 前綴(`groups/ page/ profile/ pages/ other/`)
+  改由 pack 的 `container_key()` 提供(PTT = `board/<slug>`)。
+
+## 狀態與隔離
+```
+state/<platform>/{<platform>.db, queue.db, audit.jsonl, work.jsonl, .lock, selectors?(fb)}
+state/shared/{ledger.db(identities + spend 總量 + consent_index), personas/<id>.toml}
+config/<platform>/config.toml(人擁有,含註解) + local.toml(工具寫) + config/core.toml(共用層)
+data/<platform>/{presets?, words, rules-pack, references/, tests/fixtures}
+```
+- 每平台一個 DB 檔案群(沿用 fb2「部署=資料夾」);`soc status-all` 只輪讀彙整,
+  **不做跨表 JOIN**。
+- 鎖:`state/<platform>/.lock`(一輪一平台,保留 fb2 `watch` 的 rc 1 語意);
+  共用 DB 用 WAL + `busy_timeout=30s`(`Budget` 已這樣做),跨平台扣額是單條
+  atomic `INSERT` → **不加共用鎖**。
+- 排程 v1:每平台各自 `watch`(獨立行程);`soc watch-all` = 單行程輪流一轮,
+  **不起執行緒**。
+- **persona(口氣)搬到共用層**(8 個 preset 共用);`goal`、style profile、
+  dedup 留在**各平台**(各平台語域與歷史不同)。
+- 保留期、`db prune/backup/sql`、`find/log/trace` 皆 per-platform 現成能力;
+  `soc find/trace` 只做跨平台轉發。
+
+## 節流 / 額度 / 視窗(三處必須改的真實碼)
+1. `shared/pacing/budget.py`:`used_today()` 現在把所有 kind 加總比單一
+   `daily_cap`(`Limits.daily_comment_cap`,呼叫點 `pacer.py:53`)。改成
+   `caps={"push":20,"post":3,…,"total":30}`,`spends` 表**本來就有 `kind` 欄位**,
+   只是計數沒用;再加 total 檢查。`Limits.from_mapping` 對未知鍵會 `raise` →
+   新設定放 `[limits.send]` / `[limits.read]` 次表,不動既有 loader。
+2. `shared/pacing/windows.py`:`ActiveWindow` 在 `end <= start` 直接 raise,
+   且視窗外只能 `next_open()` 等待。補**跨午夜視窗** +
+   `out_of_window_action = wait | require_human`:FB 用 `wait`(08:00–23:00、
+   `weekend_rest`),PTT quiet hours 23:30→09:00 用 `require_human`。
+3. 跨平台軟上限:drain 前查共用 `Budget.remaining_today()`;不足時把該 action
+   標為 `hold(cross_day_cap)`、`waiting_for = [tz] 換日時刻`,
+   **不消耗 attempts、不 dropped**(沿用 fb2「等待不是失敗」的既有規則);
+   payload 帶 `approval_exempt`(人已 `ok`/`--approved-by`)可越過軟上限,
+   但**不得**越過平台自己的硬額度。
+
+## Gate / 同意 / 文字(合併後的單一機制)
+- gate 由 `tier|hold` 升為 **`tier | hold | block`** 三档(PTT 的站方硬規則本來
+  就需要 block:Big5 超限、板规宣告的 `[類別]` 前綴缺失、login-count 門檻、板黑名單)。
+  fb2 現有 built-in holds 與 `[[rule]]` 語意**完全保留**(`rule_hit` 記錄、
+  不得靜默覆蓋);**block 只來自 pack 貢獻的 atoms**。
+- atoms 改成 registry:核心 atoms(`draft_long / sensitive_word / first_seen_author /
+  author_notable / author_watch / container_risk_high / event_old / read_budget_low /
+  text_contains / author_contains`)+ pack atoms
+  (PTT:`big5_over_limit / board_rule_missing / board_login_gate /
+  duplicate_push_today / board_not_allowlisted / pii_pattern / confidence_low`)。
+  三档一律附全部 reasons(沿用 ptt `policy.evaluate` 收齊理由的寫法)。
+- **`autonomy.json` 不再是真相來源**(明確的公開變更):每個旋鈕變成
+  `config/ptt/config.toml` 的分層設定;`ptt policy init --preset X` 寫進 `local.toml`;
+  `policy show` 輸出同一 JSON 但附「這個值來自哪一層」;
+  `ptt policy migrate --from <path>` 一次性匯入舊 `autonomy.json` /
+  `%LOCALAPPDATA%\pi-ptt`。對照:`min_confidence_auto→confidence_low`、
+  `quiet_hours→window+require_human`、`max_push_bytes→big5_over_limit`、
+  `max_same_push_per_article_per_day→duplicate_push_today`。
+- **consent 保持 per-platform**(守的範圍就是那個平台),同時把「誰在何時同意哪個
+  hash」寫進共用 `consent_index`,讓 `soc status-all` 一眼看齊。guarded 集合由 pack
+  宣告(FB:caps/gaps/window/bindings/scope/persona/no_send;
+  PTT:pace_class/caps/board allowlist/no_send)。沒同意=該平台排練,寫入結果記
+  `no-send(dry run):<provider>:<kind>`(既有標記)。
+- 文字管線:核心留 char-based AI-tell 檢查(`humanizer.validate`,`max_chars`
+  改由各平台傳入)+ pack 提供 `measure()` 與 `limits_by_kind`
+  (PTT:push 42 Big5 bytes、title 44;FB:200 chars)。超限 = **block**
+  (站方會截你的字),與 `max_draft_len` 分開。dedup 兩套都由核心調用:
+  ngram/jaccard(防自己重複)+ sha1 同日同文重複(防同文連推)。
+- PTT ingest(第 1 段)= 讀取層(stdlib HTTP,免帳號)輪詢被追蹤板的
+  index/Atom → 正規成 canonical rows(`kind=post`,container=`board/<slug>`);
+  `replies`(自己文章下的新推文)選配、預設 **off**(要登入)。
+  PTT 不需 `notables` 訂單(v1 關閉),避免抓取階段被迫開登入工作階段。
+
+## 動詞與 rc 方言(對照表,實作照抄)
+| core rc | 語意 | `fb2` 方言 | `ptt` 方言 |
+|---|---|---|---|
+| 0 | 成功 | 0 | 0 |
+| 1 | 换策略(空結果 / 404 / 版面的確變了) | 1 | 1 |
+| 2 | 要人決定(gate hold、scope 拒發、要 credentials、2FA、跨天軟上限) | 2 | 2 |
+| 3 | 網路 / 5xx / 限流(退避) | 1(附 `backoff_hint_s`) | 3 |
+| 4 | 用法 / 引數錯 | 1 | 4 |
+| 5 | 當日讀取額度用盡(停讀,不影響發送) | 5 | 1(附 `next_action`) |
+`--dialect core` 時一律不映射。
+PTT 新增的核心迴圈動詞(對 PTT 是新增公開 API):
+`ptt step | tasks | answer | pending | ok | no | ack | scope | persona | goal`;
+既有 `index/article/search/feed/comment/post/reply/delete/mail/money/rules/whoami/
+newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留原義**:
+讀取類=pack 的 ingest 原語(不寫核心狀態);`comment … --commit` =
+`min-gap`/`immediate` 類即時入隊 + 立刻 drain;`--commit` 前仍是 preview。
+
+## 里程碑
+- **M0 核心抽出**:M0.1 純搬家+rename(package `soc`、providers 進 packs、
+  entry-points 與內建表改路徑,同時保留讀取舊 group 名的相容搜尋),59 項測試
+  必須全綠;M0.2 seam 工作(budget per-kind、window wrap、`container_key()` 外化、
+  gate 三档、`CoreResult` + dialect、config 命名空間)+ **節奏驗收改可重現**
+  (注入 `sleep_fn`/`rng` 假鐘,宣稱拆成「pacer 行為」與「抽樣分布形狀」兩條,
+  不再對 20 個實測牆鐘間隔算 CV — 取樣證據見 `docs/KNOWN-FLAKINESS.md`)。
+- **M1 PTT pack**:三段落打通(讀取 ingest → triage/gen → PyPtt writer + 回讀＝
+  `unverified`)、Big5 validator、policy → gate 規則包、PTT 方言與 rc 表、新動詞、
+  `policy migrate`、ledger 匯入。
+- **M2 Facebook pack**:browser/api providers、scope/notables/refusals、
+  consent + guarded diff、persona/goal 對接共用 persona。
+- **M3 共用層**:`ledger.db`(identities、spend 總量、consent_index)、
+  共用 personas、`soc status-all|digest|ack|consent|ledger`、
+  `approval_exempt` 的跨平台軟上限路徑。
+- **M4 擴充性驗證**:`mastodon` 骨架 pack 必須**只新增檔案、不改核心一行**通過
+  conformance(用 `git diff` 證明)。
+- **M5 文件與 skill**:`skill/core/SKILL.md`(中立 dialect + 跨平台動詞)+
+  `skill/fb2/SKILL.md`、`skill/ptt/SKILL.md`(指向同一核心,改動限於新增動詞與 rc 表);
+  PTT 的 6 份 `references/` 原樣搬進 `data/ptt/references/`,fb2 的
+  `docs/{deploy,live-check,PROTOCOL,checkpoint_decoder}.md` 搬成
+  `docs/platform-facebook.md` + `docs/PROTOCOL-CORE.md`。
+
+## 測試與驗證情境(必須全綠)
+1. 舊檢查一個都不能掉:fb2 的 59 項離線(PROTOCOL §13 那 14 組行為)+ ptt 的
+   62 個 policy 情境(改成「PTT 規則包 → gate 三档」的對照測試)。
+2. 隔離:一平台 provider 拋 `ProviderError`(或 DB 膨脹過 `max_db_mb`)→ 另一平台的
+   `step/status/trace/queue` 完全不變;兩平台 `queue.db`/`spends` 互不可見。
+3. 額度:per-kind 上限各自成立(`comment 20` 用完不影響 `post 3`)、`total 30` 會擋;
+   跨平台軟上限觸發 → 新 draft 變 `hold(cross_day_cap)` + `waiting_for` = 共用帳在
+   `[tz]` 的換日點,**attempts 不增**;帶 `approval_exempt` 的已批准項照樣發送。
+4. 視窗:跨午夜視窗可設定不 raise;`require_human` 與 `wait` 各自行為正確;
+   `weekend_rest` 不影響 PTT。
+5. pace class:`immediate` 發文立刻可執行不踩 lognormal;`min-gap` 推遵守 30 s;
+   `paced` 留言走 lognormal;`gap_audit_cv > 0.5` 對 `paced` 仍成立(`audit.jsonl`
+   逐筆記錄)。
+6. 方言:對照表逐 rc 測(含 `--dialect core` 不映射);PTT 舊有
+   `comment --commit`/`index`/`search` 輸出結構對現行 fixtures 逐欄相容
+   (金標準 = 舊 `tests/fixtures/*` + `_tmp/doctor.json`)。
+7. PTT 特有:Big5 42/44 → `block`;同板重複推 → `block`;板规前綴缺 → `block`;
+   fake session 回讀失敗 → `unverified` → `NeedsHuman`(不得重試)。
+   PTT live selftest 維持綠(本機實測過 69 項)。
+8. FB 特有:未同意=排練(`no-send(dry run)…` 標記)、guarded diff(`40 -> 400`)、
+   `revoke` 再度煞車、scope 兩段式拒發(enqueue + 點擊前)、
+   `answer` 對已答訂單冪等 rc 0。
+9. 擴充性:`mastodon` 骨架通過 conformance 且 `git diff` 顯示 `soc/core/` 沒動。
+10. 新部署免錯:`soc init` 後 `fb2 doctor`/`ptt doctor` 離線 rc 0
+    (PTT 的 `write=needs_credentials` 屬 WARN 不是 FAIL)、路徑無絕對路徑、
+    把 `state/` 整包搬到別處 `status` 不變。
+
+## 明確假設(要改要現在講)
+1. 名稱:package `soc`、scripts `fb2|ptt|soc`、groups `soc.platforms|readers|writers|notifiers`。
+2. 新樹在 `D:/social-core/`;舊兩 repo 凍結不改(以複製方式搬入;PTT 的 `.venv` 不搬,
+   由等價腳本重建;`PyPtt==2.3.19` 屬 PTT pack extra,`playwright` 屬 FB pack extra)。
+3. 狀態=部署資料夾(`state/`,可用 `SOC_HOME`/`SOC_STATE`/`--state` 覆寫);
+   一個版本期間仍尊重 `PTT_STATE_DIR`,首次執行自動從 `%LOCALAPPDATA%\pi-ptt`
+   匯入 config/autonomy/ledger(匯入動作印在 stdout 的 `warning`)。
+4. 不做 schema 移轉:舊 `fb2.db` 實測 10 表 0 rows、PTT ledger 只有開發期條目 →
+   全新狀態;只做 `ptt policy migrate` 與 `ptt ledger import`(冪等,重複匯入不重複計額)。
+5. PTT v1:`notables` 訂單預設關閉;`replies`/自己文章新推文 ingest 預設 off。
+6. 字串與文件語氣:核心註解與 SKILL.md 維持現況(英,摻中文術語),
+   分析性文件用繁體中文。
+7. `soc status-all` 與 `soc digest` 是**無狀態彙整**,不新增第二套帳。
+
+## 本輪不做
+見 `docs/DEFERRED-NEXT-ROUND.md`(D1 新平台完整功能 / D2 dashboard /
+D3 跨平台集中待辦鏡像 / D4 fb2 三項既有債 C1-C3 / D5 watchdog / D6 FTS5 /
+D7 PTT 寫入端實機驗證)。

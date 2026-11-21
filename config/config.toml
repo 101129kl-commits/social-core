@@ -1,0 +1,259 @@
+# fb2 — the only settings file. Secrets (tokens, channel ids) come from the
+# environment, never from here. Copy for a new machine; every relative path
+# resolves against this repo, so the repo can live anywhere.
+#
+# Shape of the thing:
+#   [read] / [write] bind providers PER PURPOSE. A purpose bound to a
+#   provider that cannot do it is a doctor failure, never a silent
+#   substitution — "the API can't post to groups, so we quietly used the
+#   browser instead" is exactly the bug this file is written to prevent.
+
+identity = "personal-1"
+tz = "Asia/Taipei"
+locale = "zh-TW"
+
+# One [[account]] row per logged-in account; `identity` above picks which
+# one this deployment writes as. kind = "browser" uses a persistent Chromium
+# profile under state/profiles/<id> (created by `fb2 login`); kind = "api"
+# uses a token from the environment.
+[[account]]
+id = "personal-1"
+kind = "browser"
+profile_dir = "state/profiles/personal-1"
+locale = "zh-TW"
+timezone = "Asia/Taipei"
+headless = true            # headful only for login / x-probe --headed
+channel = ""               # "chrome" to use installed Chrome instead of the bundled build
+
+# [[account]]
+# id = "page-main"
+# kind = "api"
+
+# ---------------------------------------------------------------- providers
+[read]
+feed = "browser"           # new posts in your containers
+comments = "browser"       # who is talking under a post you act on
+replies = "browser"        # replies to you / mentions of you
+profile = "browser"        # who is this person (notable research)
+
+# To run the API route instead (Page/own-Profile token), uncomment:
+# [read]
+# feed = "api"
+# comments = "api"
+# replies = "api"
+# profile = "api"
+#
+# ...or to feed the core from a file someone else fetched (the read side is
+# a real interface, not a decoration):
+# [read]
+# feed = "file_import"
+# comments = "file_import"
+# replies = "file_import"
+# profile = "file_import"
+
+# Bind one provider per write PURPOSE, and bind only what it can serve: an
+# unbound purpose means fb2 will never do that action (and if something does
+# ask, it is rc 2 with a loud message, never a silent substitution).
+# The browser writer can do: page_comment, group_comment, reply_comment,
+# group_post. It has no reaction action and no Page-post action, so those two
+# action kinds stay unbound here — `fb2 doctor` says so out loud, which is the
+# point: a binding that cannot serve its purpose must be red, not surprising
+# three weeks later.
+[write]
+comment = "browser"        # a comment on someone else's post
+reply = "browser"          # a reply under a comment (incl. replies to you)
+post = "browser"           # a new post in a group (a Page post needs api)
+
+# A Page token can comment (as the Page, not as you), react and post on its
+# own Page — but it cannot post into a group, so the honest split is:
+# [write]
+# comment = "api"          # only on Pages the token manages
+# reply = "api"
+# react = "api"
+# post = "browser"         # group posts stay with the browser
+
+# react_mix_rate is NOT wired in v2: no v1 provider is bound for it, so the
+# tool never reacts. Set [write] react (e.g. "api") and wire it in
+# fb2/flow.py if reactions become part of the pattern again.
+
+# ---------------------------------------------------------------- write mode
+# no_send is the tool-wide rehearsal switch: it patrols, gates, drafts, queues
+# and paces exactly as configured, but no provider is asked to click. It is a
+# real boolean now — it used to be read as a string, so `no_send = false` still
+# meant "do not send"; the suite covers that difference.
+#
+# It is a GUARDED knob: `fb2 config set write.no_send false` puts sends on hold
+# until you re-consent, because what it changes is what touches Facebook.
+# no_send = false
+
+# ------------------------------------------------------ who says it may send
+# This is the operator's own brake, enforced in the core and not in a prompt:
+# there is no model and no browser session behind it. `fb2 consent grant` is a
+# person agreeing to a printed list — the caps, the active window, which
+# containers it may post in, who it writes as, its goal, and which provider
+# will click. Until that record exists the deployment REHEARSES: it still
+# patrols, gates, drafts and queues (so `fb2 tasks`, `fb2 trace` and the gate
+# all behave), but nothing is clicked, and `fb2 status` says it is on a dry run
+# and why. One command turns it into a deployment that sends.
+#
+#   fb2 consent show                 the agreement, and every difference since
+#   fb2 consent grant                agree to what is printed
+#   fb2 consent revoke               put it back on rehearsal
+#   fb2 log --stream consent         the append-only ledger: who agreed, when,
+#                                    under which hash, and what changed
+#
+# The agreement is portable on purpose: paths inside the deployment are hashed
+# relative to their own folders, so copying state/ to a VM does not look like a
+# settings change.
+[consent]
+require = true           # false = this deployment opts out of the ledger
+                         # entirely; only set it if you mean it
+recheck_guarded = true   # a guarded knob moving after you agreed (caps, gaps,
+                         # the active window, weekend rest, the bindings, the
+                         # scope, the persona, the goal, no_send) puts sends
+                         # back on hold until you are shown the difference.
+                         # Non-guarded knobs — digest hour, notification
+                         # batching, retention days — never hold a send.
+
+# ---------------------------------------------------- how long anything is kept
+# state/ is the part of the deployment you copy, back up and carry to a new
+# machine, and scraped Facebook content is not a library. Pruning is
+# deliberately conservative: an old event loses its raw payload but keeps its
+# skeleton row (who said what, in which container, when), so `fb2 find` and
+# `fb2 trace e41` still work on a three-month-old thread. Drafts are deleted
+# only once settled, and audit.jsonl — the evidence your pacing claims rest on —
+# is the last thing to go.
+#
+# Nothing happens without a trace: a round runs the sweeps at most once a day,
+# writes what it removed into work.jsonl, and `fb2 db prune --dry-run` prints
+# the same numbers before you let it act. `fb2 db tables` shows what keeping it
+# costs today.
+[retention]
+events_days = 30      # 0 = keep every event's raw payload forever
+drafts_days = 90      # 0 = never delete a settled draft
+audit_days = 60       # trims state/audit.jsonl AND state/work.jsonl; 0 = never
+max_db_mb = 200       # past this a round prunes harder and `fb2 status` says
+                      # so; 0 = never prune by size
+
+[providers.api]
+version = "v23.0"                 # Graph API version to call
+# app_id = "123456789"            # needed together with app_secret (below)
+# target = "114..."               # act as this Page/Profile id if the token
+#                                 # owner is not who you write as
+# dry_run = true                  # provider-level dry run (API only; the
+#                                 # tool-wide switch is [write] no_send)
+[providers.api.secret_env]   # env var names; values never live in this file
+token = "FB_GRAPH_TOKEN"          # or FB_PAGE_TOKEN — the provider falls backapp
+app_secret = "FB_GRAPH_APP_SECRET"   # enables appsecret_proof (reduces throttling)
+
+[providers.file_import]
+file = "data/import/all.jsonl"      # or per purpose: feed/comments/replies/profile
+# encoding = "utf-8"
+
+[providers.fake]   # offline test driver; used by tests/
+# events_file = "tests/fixtures/events.jsonl"
+# replies = [{ author = "someone", text = "@me 你在哪裡", url = "https://www.facebook.com/me" }]
+# comments = { "post-1" = [{ author = "nobody", text = "hi" }] }
+# profiles = [{ name = "李安", status = "notable", evidence = "金球獎導演" }]
+# fail_read = { feed = 1 }            # first feed read fails once
+# fail = { page_comment = "needs_human" }   # or "blocked" / "permanent" / 1 (=retry once)
+# unverified = { page_comment = 1 }   # send lands but cannot be verified
+
+# ------------------------------------------------------------------ limits
+# The send side. median/floor are the human-looking gap between your own
+# sends; the pacer is the only thing that waits, anywhere in the system.
+[limits]
+median_gap_s = 1500.0      # median ~25 min between sends
+gap_sigma = 0.9            # heavy right tail: gaps must NOT be evenly spaced
+gap_floor_s = 120.0        # never faster than 2 min
+hourly_soft_cap = 12
+daily_comment_cap = 40
+active_hours = "10:00-23:00"
+weekend_rest = true        # one dead day a week is a cheap tell to kill
+react_mix_rate = 0.15      # ~15% of our actions are just a like, like a real
+#                          # person: scroller-wise, commenting on everything is
+#                          # its own tell.
+#                          # NOT wired in v2: there is no [write] react binding,
+#                          # so fb2 never reacts. Read the note under [write]
+#                          # before setting expectations from this number.
+
+# The read side: fetch VOLUME is itself a detection signal, so it is metered
+# separately from sends and its exhaustion stops the identity (exit 5).
+[read_budget]
+daily_fetch_cap = 120
+median_gap_s = 900.0
+gap_sigma = 0.7
+floor_s = 45.0
+
+# ------------------------------------------------------------------- scout
+[scout]
+patrol_median_s = 1800.0   # a container is re-read every ~30 min, randomized
+gap_sigma = 0.7
+floor_s = 300.0
+active_hours = "08:00-23:00"
+inter_fetch_s = "20-75"    # jitter BETWEEN fetches inside one patrol
+max_new_events_per_fetch = 25
+reply_limit = 25
+replies = true             # patrol replies/mentions (no scope filter there)
+ignore_authors = []        # e.g ["廣告bot"] — never stored, never triaged
+
+# -------------------------------------------------------------------- gate
+# What the deterministic pipeline refuses to send without a human.
+[gate]
+max_auto_len = 160         # longer than this => approval, no exceptions
+max_draft_len = 200        # longer than this => the pipeline rejects it outright
+hold_first_seen_author = true
+hold_notable_author = true # (also forced at the verdict: see notables)
+hold_watch_author = true
+hold_container_risk = "high"
+reply_window_h = 48.0      # older than this: the conversation moved on
+research_after_seen = 3    # an author we keep meeting but know nothing about
+                           # gets a research order (that is how the notables
+                           # table actually gets filled in normal operation)
+# words_path = "data/sensitive_words.txt"
+
+[work]
+max_send_attempts = 2      # UI attempts before needs_human (>= 2 failures means
+                           # "look before you retry", never a blind second click)
+                           # ...and attempts on a GEN order before it escalates
+stale_claim_h = 4.0        # an order nobody answered in 4h is reopened
+refusal_attempts = 3       # how many rewrite chances before escalation
+
+[notify]
+provider = "json"          # json (state-first; the agent delivers) | stdout
+max_per_min = 6
+merge_after = 4            # >= 4 queued of the same kind collapse into one
+
+[digest]
+hour = 21
+enabled = true
+
+# ------------------------------------------------------------------- rules
+# Declarative policy, in this one file: no DSL, no separate binary, no
+# daemon. Atoms (fb2/config.RULE_ATOMS):
+#   sensitive_word, author_notable, author_watch, author_unknown,
+#   first_seen_author, draft_long, container_risk_high, event_old,
+#   read_budget_low, text_contains:<x>, author_contains:<x>
+# ALL atoms in `when` must match (AND). `then` may set verdict = "skip"
+# (the only verdict a rule may force — the rest is the outside model's
+# judgement), gate = "approval", notify = true. First matching rule wins.
+
+[[rule]]
+name = "skip-pregnancy-chatter"   # an AI answering 寶寶 posts is cringe
+when = ["text_contains:寶寶"]
+then = { verdict = "skip" }
+
+[[rule]]
+name = "skip-politics-in-parenting-group"
+when = ["text_contains:投票", "author_unknown"]
+then = { verdict = "skip" }
+
+[[rule]]
+name = "notable-always-manual"    # belt and braces: the gate holds these too
+when = ["author_notable"]
+then = { gate = "approval", notify = true }
+
+[[rule]]
+name = "high-risk-container"
+when = ["container_risk_high"]
+then = { gate = "approval" }

@@ -1,0 +1,26 @@
+name,profile_url,status,category,confidence,evidence_urls,notes
+韓國瑜,,notable,politician,0.95,,"前高雄市長/前權代;高風險對象勿戰"
+馬英九,,notable,politician,0.95,,前總統
+蔡英文,,notable,politician,0.95,,前總統
+賴清德,,notable,politician,0.95,,現任總統(以公開資料為準,curator 會覆核)
+柯文哲,,notable,politician,0.9,,前總統候選人/white-coat 市長
+朱立倫,,notable,politician,0.9,,新北市長/黨主席
+侯友宜,,notable,politician,0.9,,新北市長
+陳菊,,notable,politician,0.9,,前高雄市長/任命高層
+柯建銘,,notable,politician,0.85,,立院總召
+韓國瑜辦公室,,watch,political_office,0.5,,"粉絲專頁非本人,發言由經營者代打"
+黃國昌,,notable,politician,0.9,,民眾黨主席/前法官
+王世堅,,notable,politician,0.85,,資深立委
+謝龍介,,notable,politician,0.85,,南市議員/新聞主播
+趙少康,,notable,media,0.9,,媒體人/黨副主席
+陳揮文,,public_person,media,0.85,,政論節目主持人
+周玉琴,,public_person,media,0.8,,主播(話題人物)
+溫國龍,,watch,media,0.6,,政論名嘴(需覆核)
+館長(陳之漢),,public_person,influencer,0.9,,"健身網紅/電商,言論高接觸"
+蔡康永,,public_person,celebrity,0.9,,主持人
+徐熙娣(小S),,public_person,celebrity,0.9,,主持人
+九把刀(柯景騰),,public_person,author,0.85,,作家/導演,常發政治文
+陳建州,,public_person,sports,0.85,,TSNA 執行長/前籃球員
+林昶佐(飛盧),,notable,politician,0.85,,前立委/重團主唱
+在地頭家A,,watch,local,0.4,,"範例列:把自家社團常出現的在地頭頭加進來"
+里長办公室B,,watch,local,0.4,,"範例列:非本人帳號(辦公室/後援會)用 watch"

@@ -1,0 +1,298 @@
+"""`fb2 doctor` — every precondition checked before a real account is
+bothered, plus the selector-liveness check that replaces the old ritual of
+re-probing and hand-editing selectors.toml.
+
+Offline by default (no network, no browser): config, paths, data files,
+persona, provider bindings and capabilities, secrets, scope, queue state.
+`--online` additionally starts Chromium and asks the browser provider
+whether the session actually looks logged in and whether a block banner is
+up — the two things that make a "healthy" install send nothing.
+"""
+
+from pathlib import Path
+
+import time
+
+from . import providers
+from .lock import holder
+
+
+def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
+    checks = []
+    problems, warnings, notes = [], [], []
+
+    def check(name, ok, detail="", probs=None, warns=None, notes_ok=None):
+        checks.append({"name": name, "ok": bool(ok), "detail": detail})
+        for p in probs or []:
+            problems.append(f"{name}: {p}")
+        for w in warns or []:
+            warnings.append(f"{name}: {w}")
+        for n in notes_ok or []:
+            notes.append(f"{name}: {n}")
+
+    # ---- config -----------------------------------------------------------
+    exists = Path(cfg.paths.config).exists()
+    check("config file", exists, str(cfg.paths.config),
+          [] if exists else [f"no config at {cfg.paths.config}: the repo ships "
+                             f"config/config.toml (or point --config / "
+                             f"$SOC_HOME at yours)"])
+    cp = cfg.problems()
+    check("config keys", not cp, "; ".join(cp), cp)
+    for purpose in ("feed", "comments", "replies", "profile"):
+        name = cfg.read_provider(purpose)
+        if not name:
+            problems.append(f"[read].{purpose} is not bound to a provider")
+    for kind in providers.base.KINDS_WRITE:
+        if not cfg.write_provider(kind):
+            warnings.append(f"[write] has no binding for {kind!r}")
+
+    # ---- paths / state ----------------------------------------------------
+    try:
+        cfg.paths.ensure()
+        writable = True
+        probe_path = cfg.paths.state / ".write_test"
+        probe_path.write_text("x", encoding="utf-8")
+        probe_path.unlink()
+    except OSError as e:
+        writable = False
+    check("state writable", writable, str(cfg.paths.state))
+    pid, role = holder(cfg.paths.lock)
+    check("no round is running", not pid,
+          "" if not pid else f"pid {pid} ({role}) holds {cfg.paths.lock}",
+          warns=[] if not pid else [f"a {role} round is running; concurrent "
+                                    f"rounds double the tempo"])
+
+    # ---- data files --------------------------------------------------------
+    words = cfg.read_words()
+    check("sensitive words", bool(words),
+          f"{len(words)} words from {cfg.paths.words}",
+          [] if words else [f"{cfg.paths.words} is missing or empty — the "
+                            f"gate has no sensitive-word rule"])
+    check("notables seed", cfg.paths.seed_csv.exists(), str(cfg.paths.seed_csv))
+    from . import persona
+    presets = persona.list_presets(cfg)
+    broken = [p["id"] for p in presets if p["name"] == "(unreadable)"]
+    check("presets", bool(presets), f"{len(presets)} personas available",
+          [f"preset {b} cannot be parsed" for b in broken])
+    pid, pdata, pproblems = persona.active_persona(cfg, st)
+    check("active persona", bool(pdata),
+          (f"{pid}: {persona.brief(pdata)}" if pdata else "none set — "
+           "`fb2 persona use <preset>`"), pproblems,
+          [] if pdata else ["no active persona: generation cannot start"])
+
+    # ---- selectors (offline) ----------------------------------------------
+    from soc.platforms.facebook.providers.browser import merged_selectors
+    from soc.platforms.facebook.providers.browser import selectors_default as SD
+    sel, unknown = merged_selectors(cfg.paths)
+    sproblems, snotes = SD.problems(sel)
+    # the shipped defaults deliberately leave a few selectors empty (the
+    # measured Facebook permalink composer is already there; guessing a
+    # placeholder button navigates away). Showing those as warnings made every
+    # fresh box look half-broken, so they moved to notes: `fb2 doctor
+    # --verbose` prints them, and a real drift still lands in `problems`.
+    check("browser selectors", not sproblems and not unknown,
+          "defaults" if not Path(cfg.paths.selectors).exists()
+          else "defaults + config/selectors.toml",
+          sproblems + ([f"unknown selector keys in config/selectors.toml: "
+                        f"{unknown} (typos do nothing at runtime)"]
+                       if unknown else []),
+          [], snotes)
+
+    # ---- provider bindings + capabilities ---------------------------------
+    readers = readers or None
+    if readers is None:
+        from .readers import Readers
+        try:
+            readers = Readers(cfg, st)
+        except Exception as e:
+            check("read providers", False, f"cannot build: {e}", [str(e)])
+    if readers:
+        health = {}
+        try:
+            health = readers.health(online=bool(online))
+        except Exception as e:
+            problems.append(f"read providers: health failed: {e}")
+        for name, h in health.items():
+            check(f"read:{name}", h.get("ok"),
+                  f"purposes {h.get('purposes')}", h.get("problems"))
+    from .writers import Writers
+    from .shared.queue.store import Store
+    store = pacer.store if pacer else Store(str(st.path))
+    writers = writers or Writers(cfg, st, store)
+    wh = {}
+    try:
+        wh = writers.health(online=bool(online))
+    except Exception as e:
+        problems.append(f"write providers: health failed: {e}")
+    for name, h in wh.items():
+        check(f"write:{name}", h.get("ok"),
+              f"kinds {h.get('kinds')}", h.get("problems"))
+    for name in sorted(set(list(wh) + (list(health) if readers else []))):
+        missing = cfg.missing_secrets(name)
+        if missing:
+            check(f"secrets:{name}", False,
+                  f"env vars not set: {missing}",
+                  [f"secret(s) {missing} not set for provider {name}"])
+
+    # ---- scope -------------------------------------------------------------
+    scope = st.containers(enabled_only=False)
+    enabled = [c for c in scope if c["enabled"]]
+    check("scope", bool(enabled), f"{len(scope)} container(s), {len(enabled)} "
+                                  f"enabled",
+          [] if enabled else ["no enabled container: nothing will be "
+                              "patrolled (`fb2 scope add <url>`)", ],
+          [] if scope else ["scope empty — the send guard is off until you "
+                            "add a container"])
+
+    # ---- queue / pacing ----------------------------------------------------
+    from .pacer import Pacer
+    pacer = pacer or Pacer(cfg, st, writers, store=store)
+    snap = pacer.snapshot()
+    check("pause state", True, snap["pause_reason"] or "not paused", [],
+          [f"paused: {snap['pause_reason']}"] if snap["paused"] else [])
+    check("daily cap", snap["budget_left_today"] > 0,
+          f"{snap['budget_left_today']} of {snap['daily_comment_cap']} left "
+          f"today", [],
+          [] if snap["budget_left_today"] else ["daily cap already spent"])
+    check("read budget", (readers.budget_left() if readers else 1) > 0,
+          f"{readers.budget_left() if readers else '?'} fetches left today",
+          [], [])
+    check("active window", True,
+          f"{cfg.limits.active_hours} ({cfg.tz})"
+          + (" + weekend rest" if cfg.limits.weekend_rest else ""),
+          [], [] if pacer.window.allowed(time.time())
+          else ["outside the active window now; sends are postponed, not "
+                "lost"])
+    check("queue", True, f"actions: {snap['queue'] or 'empty'}", [],
+          [f"{snap['queue'].get('needs_human', 0)} action(s) at needs_human"]
+          if snap["queue"].get("needs_human") else [])
+
+    # ---- notifier ----------------------------------------------------------
+    from . import notify
+    notifier = notify.build(cfg, st)
+    check("notifier", True, getattr(notifier, "channel", "?"),
+          notifier.check(), notify.problems(cfg, st, notifier))
+
+    for text in cfg.warnings():
+        # a provider option key the provider does not read is worth saying out
+        # loud, but a fork may have added it, so it is a warning and not a red
+        warnings.append(f"config: {text}")
+
+    # ---- consent: the switch that decides whether anything will be sent ---
+    # It is a FAILURE, not a warning, because a deployment that never sends is
+    # not doing its job — and the only way an operator finds that out is if the
+    # tool says so before the first round instead of after a week of nothing.
+    from . import consent as consent_mod
+    cs = consent_mod.state_of(cfg, st)
+    hint = f" — `{cs['command']}`" if cs["command"] else ""
+    # What has already happened under these settings, quoted in the same line as
+    # the request to agree to them: "nobody has agreed yet, and nothing has gone
+    # out" is a different ask from "nobody has agreed yet, and 214 sends have
+    # already gone out this month" — the first is a rehearsal decision, the
+    # second is ratifying a deployment that is already working, and the operator
+    # should not have to run two commands to find out which one they are making.
+    said = consent_mod.track_sentence(cfg, st)
+    if cs["dry_run"]:
+        # one problem line, not two: the track record is the reason the ask is
+        # cheap, not a second thing to fix, and a doctor that reports two
+        # problems for one action is how a punch list stops being read.
+        check("consent", False, f"{cs['why']}{hint} — {said}",
+              [f"{cs['why']} — {said}"], [])
+    else:
+        # A pending difference is only a red light when the policy you agreed to
+        # makes it stop sends. With the shipped [consent] recheck_guarded = false
+        # it stays a yellow light, because scout discovery legitimately adds and
+        # removes containers on its own, and a tool that stopped every time the
+        # group list moved would be fighting its own design.
+        pending = cs["pending"] and cs["required"] and cs["blocks_sends"]
+        soft = []
+        if cs["pending"] and cs["required"] and not pending:
+            soft.append(f"{len(cs['changed'])} setting(s) changed since you "
+                        f"agreed and sends continue anyway — read them with "
+                        f"`fb2 consent show`, then decide ("
+                        f"`fb2 consent grant`, or turn on [consent] "
+                        f"recheck_guarded to make changes wait for you)")
+        if not cs["required"]:
+            soft.append("the ledger is off ([consent] require = false): "
+                        "settings can change with nobody agreeing to them")
+        check("consent", not pending,
+              (f"agreed {cs['agreed_hash']} on {cs['granted_day']} — {said}"
+               + (f" | {len(cs['changed'])} change(s) pending" if cs["pending"]
+                  else ""))
+              if cs["granted"] else "in force (ledger off)",
+              [f"settings changed since you agreed; sends are held until you "
+               f"accept the difference (`fb2 consent show`, then `fb2 consent "
+               f"grant`)"] if pending else [], soft)
+    # ---- retention: a state directory that only grows --------------------
+    from . import upkeep as upkeep_mod
+    forced, size = upkeep_mod.over_budget(cfg)
+    check("state size", not forced,
+          f"{size / 1048576:.1f} MiB of "
+          f"{cfg.retention.get('max_db_mb')} MiB allowed "
+          f"(raw payload {cfg.retention.get('events_days')}d, logs "
+          f"{cfg.retention.get('audit_days')}d; 0 = keep forever)",
+          [f"over [retention] max_db_mb: `fb2 db prune --dry-run` shows what "
+           f"would go"] if forced else [],
+          [])
+
+    # ---- what a person still has to do, in the order that unblocks them ---
+    setup_items = _setup_report(problems)
+    ok = not problems
+    return {"ok": ok, "online": bool(online), "checks": checks,
+            "problems": problems, "warnings": warnings, "notes": notes,
+            "setup": setup_items,
+            "asks": [item["command"] for item in setup_items],
+            "identity": cfg.identity,
+            "read_bindings": {p: cfg.read_provider(p) for p in
+                              ("feed", "comments", "replies", "profile")},
+            "write_bindings": {k: cfg.write_provider(k) for k in
+                               providers.base.KINDS_WRITE}}
+
+
+# The order is not decoration. `login` has to come before anything that reads,
+# a persona before anything can be generated, scope before the send guard means
+# anything, and consent LAST because consenting to a half-configured deployment
+# is how people end up agreeing without reading.
+ASK_RULES = (
+    ("login", "log in the account this deployment writes as",
+     "fb2 login", ("no browser profile", "run `fb2 login`",
+                   "no logged-in profile")),
+    ("persona", "pick who the tool writes as",
+     "fb2 persona use <preset>   (see: fb2 persona list)",
+     ("no active persona", "persona:")),
+    ("scope", "add the containers it may act on — until you do, the send "
+              "guard is off and it will act anywhere",
+     "fb2 scope add <url>", ("no enabled container", "scope empty",
+                             "scope:")),
+    ("consent", "read what it would do and agree to it; until then the "
+                "deployment rehearses and nothing is clicked",
+     "fb2 consent show   # then fb2 consent grant", ("consent:", "consent ")),
+    ("binding", "a purpose is bound to a provider that cannot serve it; either "
+                "re-bind it or accept that action kind as unavailable",
+     "fb2 config explain write.post   # or fb2 config set write.post <provider>",
+     ("cannot do",)),
+    ("secrets", "a provider needs an environment variable that is not set",
+     "set it in .env (see .env.example)", ("secret(", "env vars not set")),
+    ("words", "the sensitive-word list is missing, so the gate has no teeth",
+     "fb2 doctor --verbose   # data/sensitive_words.txt ships with the repo",
+     ("sensitive words",)),
+)
+
+
+def _setup_report(problems):
+    """Turn a list of red lights into a numbered punch list.
+
+    A fresh deployment used to print 4 FAIL and 7 WARN with no order, which
+    left the operator (or the agent) to guess which of them blocked real work.
+    Each item here carries the command that clears it, and the list is in the
+    order that actually unblocks the next one.
+    """
+    out = []
+    for name, why, command, needles in ASK_RULES:
+        hits = [p for p in problems
+                if any(n in p.lower() for n in needles)]
+        if not hits:
+            continue
+        out.append({"id": name, "why": why, "command": command,
+                    "evidence": hits[:3]})
+    return out

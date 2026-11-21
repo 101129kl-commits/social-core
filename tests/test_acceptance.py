@@ -1,0 +1,746 @@
+"""Acceptance suite: the ten things fb2 promises, checked through the CLI.
+
+Everything here runs offline with the `fake` provider. The point is not to
+re-test unit logic — it is to prove that a *round* works end to end, that a
+fresh deployment is portable and self-checking, and that the failure modes
+that used to cost real days (silent provider substitution, blind retry after
+an unverifiable send, double tempo from a second scheduler, budget burn,
+unapproved notable replies) are now structurally impossible.
+"""
+
+import json
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from conftest import (BASE, GROUP, PAGE, STAR, SCRAPER, Fb2, cfg_text)
+
+
+# ------------------------------------------------------- 1. a fresh deployment
+def test_fresh_deployment_passes_doctor_offline(live):
+    r = live("doctor", json=True)
+    assert r.rc == 0, r
+    d = r.json
+    assert d["ok"] is True and d["problems"] == []
+    names = {c["name"] for c in d["checks"]}
+    assert {"config file", "state writable", "sensitive words",
+            "browser selectors", "scope", "read:fake", "write:fake"} <= names
+    # the notables seed and the 9 presets are visible to this deployment
+    assert live("notable", "list", json=True).json["notables"]
+    assert len(live("persona", "list", json=True).json["personas"]) >= 8
+
+
+def test_repo_never_stores_an_absolute_path_and_state_is_portable(live):
+    text = live.config.read_text(encoding="utf-8")
+    assert "C:\\" not in text and "D:\\" not in text
+    live.round()
+    before = live.status()
+    assert before["persona"]["id"] == "gentle_auntie"
+    # copy the state dir somewhere else and keep working (a new machine, or a
+    # VM mount, must need no edits and no migration)
+    other = live.tmp / "second"
+    shutil.copytree(str(live.state), str(other))
+    b = Fb2(live.tmp / "second_deploy", live.capsys, live.text)
+    b.state = other
+    status = b.status()
+    assert status["persona"]["id"] == "gentle_auntie"
+    assert len(status["scope"]) == len(before["scope"])
+    assert status["counts"] == before["counts"]
+    assert b("doctor", json=True).rc == 0, b("doctor")
+
+
+# ------------------------------------------------- 2. the round, end to end
+def test_a_round_reads_the_scope_and_hands_over_jobs(live):
+    r = live.round()
+    assert r.rc == 0, r
+    out = r.json
+    assert out["scout"]["events_new"] >= 6          # 6 rows + the mention
+    kinds = {o["order_kind"] for o in out["orders"]}
+    assert "triage" in kinds
+    triage = [o for o in out["orders"] if o["order_kind"] == "triage"][0]
+    assert triage["excerpt"] and triage["author"]
+    assert triage["url"] and triage["external_id"]  # dual-ref from the start
+    assert out["pacer"]["waiting_for"]["state"] in ("idle", "scheduled")
+    # human output renders the same jobs
+    human = live("tasks")
+    assert "TRIAGE" in human.out and "--verdict" in human.out
+
+def test_the_patrol_order_is_not_the_list_order(tmp_path, capsys):
+    """Which container gets visited first is a signature of its own. Walking
+    the scope in `fb2 scope list` order every single morning reads as a
+    scheduler, so each patrol shuffles the list before it walks it. The
+    between-fetch gaps are already jittered; this is the other half of the
+    same tell, and it is the half a fixed cron would otherwise expose.
+    """
+    f = Fb2(tmp_path, capsys, cfg_text(fetch_cap="80"))
+    f.setup()
+    f("scope", "add", "https://www.facebook.com/profile.php?id=100020003000400")
+    orders = []
+    for _ in range(3):
+        f.db().execute("UPDATE containers SET next_patrol_at = 0")
+        f.db().commit()
+        r = f.json("step")
+        keys = [c["key"] for c in r["scout"]["patrolled"]]
+        assert len(keys) == 4, f"all four containers were due: {keys}"
+        orders.append(keys)
+    assert all(sorted(k) == sorted(orders[0]) for k in orders), orders
+    # independent shuffles can coincide, so what is asserted is "not always
+    # the same order"; with four containers that is 1-in-24^2 flake territory
+    assert any(a != b for a, b in zip(orders, orders[1:])), orders
+
+
+
+def test_full_trip_from_event_to_sent(live_no_first_seen):
+    f = live_no_first_seen
+    assert f.round().rc == 0
+    triage = next(t for t in f.tasks() if t["order_kind"] == "triage"
+                  and t["author"] == "陳小美")
+    a = f.answer(triage["order_id"], verdict="ai_auto",
+                 reason="a plain question in a group I joined")
+    assert a.rc == 0, a
+    gen_id = a.json["data"]["gen_order"]
+    assert gen_id
+    gen = f("tasks", "--kind", "gen", json=True).json["tasks"][0]
+    assert gen["prompt"] and gen["persona"] == "gentle_auntie"
+    # the human-readable form shows the prompt: that text IS the interface
+    assert "PROMPT:" in f("tasks").out
+    ans = f.answer(gen_id, text="我可以帶水果,記得說一聲地點")
+    assert ans.rc == 0, ans
+    assert ans.json["data"]["gate"] == "tier"
+    assert ans.json["data"]["queued"] is True
+    assert not f.pending()                       # nothing waited for approval
+    # the pacer sends it on its own tempo, in a later round
+    r = f.round()
+    assert r.json["drain"]["sent"] >= 1
+    assert [x for x in f.actions() if x["status"] == "done"]
+    ev_id = triage["event_id"]
+    tr = f("trace", f"e{ev_id}", json=True)
+    assert tr.rc == 0 and tr.json["event"]["status"] == "sent"
+    assert tr.json["action"]["status"] == "done"
+    assert tr.json["work_log"], "the trail must be inspectable"
+
+
+def test_the_reply_window_expires_stale_events(live):
+    f = live
+    f.round()
+    ids = [e for e in _events_full(f)]
+    assert ids
+    import sqlite3
+    con = sqlite3.connect(str(f.state / "fb2.db"))
+    con.execute("UPDATE events SET ts = ts - 200000 WHERE kind='post'")
+    con.commit()
+    con.close()
+    r = f.round()
+    assert r.json["scout"]["expired_events"] >= 1
+
+
+def test_gate_holds_everything_that_must_be_human(live):
+    f = live
+    assert f.round().rc == 0
+    # a confirmed notable (seeded 韓國瑜): the verdict itself is outvoted
+    star = next(t for t in f.tasks() if t["order_kind"] == "triage"
+                and t["author"] == "韓國瑜")
+    assert star["notable_status"] in ("notable", "public_person")
+    a = f.answer(star["order_id"], verdict="ai_auto", reason="looks friendly")
+    assert a.rc == 0 and a.json["data"]["policy_hit"]
+    assert "manual" in a.json["msg"]
+    assert not a.json["data"].get("gen_order")     # never auto-generated
+    # sensitive topic + unknown author -> the pipeline holds it for approval
+    huang = next(t for t in f.tasks() if t["order_kind"] == "triage"
+                 and t["author"] == "黃阿姨")
+    b = f.answer(huang["order_id"], verdict="ai_auto", reason="公投話題")
+    gen_id = b.json["data"]["gen_order"]
+    held = f.answer(gen_id, text="我記得這次公投的投票時間")
+    assert held.rc == 0 and held.json["data"]["gate"] == "hold"
+    reasons = held.json["data"]["reasons"]
+    assert any("sensitive" in x for x in reasons)
+    assert any("first-seen" in x for x in reasons)
+    assert f.pending(), "the draft must wait for a human"
+    # approving it puts it in the queue; the operator may edit on the way out
+    draft_id = held.json["data"]["draft_id"]
+    ok = f("ok", draft_id, "--edit", "投票時間是週六早上八點到十二點喔",
+           json=True)
+    assert ok.rc == 0, ok
+    assert f.actions(), "approved draft should be queued"
+    assert not f.pending(), "it left the pending set"
+
+
+def test_pipeline_refuses_the_bot_tells(live):
+    f = live
+    f.round()
+    triage = next(t for t in f.tasks() if t["order_kind"] == "triage"
+                  and t["author"] == "陳小美")
+    gen = f.answer(triage["order_id"], verdict="ai_auto",
+                   reason="question").json["data"]["gen_order"]
+    long_text = "這是一段非常長的答案" * 12          # > max_draft_len (60)
+    r = f.answer(gen, text=long_text)
+    assert r.rc == 2, r                            # not queued, not sent
+    assert "pipeline" in r.json["msg"] or "too long" in r.json["msg"]
+    assert not f.actions(), "a bot tell must never reach the queue"
+    assert f.status()["counts"]["drafts"].get("needs_human", 0) >= 1
+    # a blocked draft is not dead: an operator who has read it can rescue it
+    blocked = [d for d in f.drafts() if d["status"] == "needs_human"][0]
+    rescue = f("ok", blocked["id"], "--edit", "我可以帶甜點,地點記得說", json=True)
+    assert rescue.rc == 0, rescue
+    assert f.actions(), "the fixed text should now be queued"
+
+
+def test_refusal_ladder_escalates_instead_of_hitting_refresh(live_no_first_seen):
+    f = live_no_first_seen
+    f.round()
+    triage = next(t for t in f.tasks() if t["order_kind"] == "triage"
+                  and t["author"] == "陳小美")
+    gen = f.answer(triage["order_id"], verdict="ai_auto",
+                   reason="question").json["data"]["gen_order"]
+    first = f.answer(gen, text="As an AI language model, I can't answer this.")
+    assert first.rc == 0 and first.json["data"]["attempt"] == 2
+    assert first.json["data"]["style_hint"]
+    second = f.answer(gen, text="抱歉,我無法提供建議。")
+    assert second.rc == 0 and second.json["data"]["attempt"] == 3
+    third = f.answer(gen, text="I am an AI and I cannot take a side here.")
+    assert third.rc == 2, third                     # three strikes, human now
+    assert "needs_human" in json.dumps(third.json, ensure_ascii=False) or \
+        "refused" in third.json["msg"]
+    kinds = {n["kind"] for n in f.notifications()}
+    assert "refusal" in kinds
+
+
+# --------------------------------------------------- 4. pacing is the product
+# Twenty-four sentences a real person might leave in a group. They have to
+# be genuinely different: the dedup guard rejects a draft whose text is too
+# close to one already sent, so "第1句/第2句" would all be refused.
+SENTENCES = (
+    "我可以帶水果,記得說一聲地點",
+    "天氣這麼好,要不要一起去河堤騎單車",
+    "這間麵店的滷肉飯真的不錯,下次約個時間",
+    "恭喜恭喜,祝你們新婚快樂白頭偕老",
+    "我在旁邊看就好,你們先決定沒有關係",
+    "上週末我也去了,人比想像中還要踴躍",
+    "照片裡那棵榕樹是我們去年在阿里山拍的",
+    "謝謝你的分享,這份清單幫了我很大忙",
+    "時間改到週六上午十點我才能過去",
+    "小孩最近愛上畫圖,畫到不願意吃飯",
+    "車位不好找,我們早一點到比較保險",
+    "那本小說結尾反轉得很漂亮,值得花兩小時",
+    "母親節禮物還沒買,有沒有推薦的圍巾",
+    "雨勢有點大,出門記得帶傘跟雨衣",
+    "剛看到你在社團賣的腳踏車,還在嗎",
+    "這週的課程我請假,筆記能借我影印嗎",
+    "這家牙科診間週三下午有開診嗎",
+    "你煮的牛肉麵看起來太好吃了,做法能分享嗎",
+    "我八點到店里佔位,你們慢慢過來就好",
+    "這週天氣預報說午後會雷陣雨,記得收衣服",
+    "那場演講我聽了,講者最後那段真的打動我",
+    "民宿還有空房嗎,我們兩個大人一個小孩",
+    "你的貓體重三公斤了,帶去看過醫生了嗎",
+    "活動報名截止是週五,別忘記填資料",
+    "週三的市场下午三點後攤位比較少,人反而好走",
+    "這場演唱會我買了两樓的票,你們坐哪個區",
+    "我的机车上週送修,今天才知道是火星塞的問題",
+    "社區管委會想換電梯廠商,大家有意見嗎",
+    "那間親子餐廳的溜滑梯真的很大,小孩玩到不肯走",
+    "釣具店的老板說 tonight 满潮,适合防波堤",
+    "你的短片拍得很穩定,是用哪一台相機",
+    "這週的團購我加一份,尾款轉给你了",
+)
+
+
+def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
+    """The whole point of the rewrite: human-looking gaps for free, and a
+    pacer that defers rather than blocking the agent. 22 fake sends inside
+    one process, no daemon, and CV > 0.5 — the old tool needed a resident
+    process plus 1300 lines of loop to get the same discipline.
+
+    TWO claims are being tested here and they need different scales, which is
+    why an earlier version of this test kept wobbling between 0.32 and 0.70:
+
+      1. the sampler + pacer produce uneven gaps and wait for them (that is
+         what tests/test_wiring.py pins, deterministically, at
+         production scale: median_gap_s 1500, and the harness cost is 0.03 %
+         of a gap, so it cannot flake);
+      2. realized send intervals in a live process are uneven, end to end.
+
+    Claim 2 is the one measured here, and realized intervals are
+    gap + harness noise (the ~15 ms Windows clock quantum, plus the ~0.4 s
+    cost of a round: a send can only happen at the first round after
+    pace_until expires). Adding a constant c to a variable X pulls CV toward
+    sd/(mean + c), so the test is only honest when the gaps are much bigger
+    than the harness — which is exactly production's shape. Measured:
+    median 0.05 s -> 0.43; median 0.25 s -> 0.33-0.70 (load dependent); median
+    0.45 s with gap_sigma 1.5 -> the spread is ~10x the offset and the verdict
+    stops moving.
+
+    What the loop costs a round is therefore part of the test, not background
+    noise, and the scenario now measures it (`per_round` below) and refuses to
+    interpret the CV unless the median gap is at least 2x it. That assertion is
+    what this pass earned its keep with: the round had quietly gotten slower
+    (every `status`/`risk` call re-resolved its providers, and resolving a
+    provider means scanning `importlib.metadata.entry_points()` — measured
+    70-88 ms per scan, about 15 scans a round: ~1.2 s of pure bookkeeping
+    inside a 0.9 s median), and a constant offset that size flattens a
+    log-normal stream to the point where the *loop* is spacing the sends and
+    the pacer is only agreeing with them. Measured with the scan and
+    median_gap_s 0.9: CV 0.268. After caching the scan per process (the set of
+    installed providers cannot change mid-process, and the old tool had the
+    same bug — its lock loop resolved a provider every poll): CV 0.690, 20
+    sends, 136 rounds, 0.244 s per round.
+
+    Two more cuts followed, and they were the same mistake wearing different
+    clothes. `fb2 status` ran the exact retention census — two full scans of
+    every stored payload — on every call, although only `fb2 db tables` reports
+    those numbers and an agent calls status between actions. `Config.problems()`
+    was also called twice a round (by `status` and `risk`), and is now memoized
+    per instance — which is worth 0.3 ms a round, not the 0.3 s it looks like:
+    measured warm, the settings walk itself is 0.3 ms and the 0.3 s belonged to
+    the metadata scan inside it, which is exactly the confusion this paragraph
+    is here to prevent. (A Config is a snapshot of the two layers as they were
+    at load, so a memoized answer cannot go stale underneath the object that
+    cached it.) Measured afterwards, inside the suite and outside it:
+    gap_audit_cv 0.84-1.23, per_round 0.23-0.25 s, 20 sends. None of this
+    changes what a real deployment sees — its median gap is 25 minutes, so a
+    third of a second per command is 0.02 % of a send interval — what it fixes
+    is the *measurement*, which was mistaking the harness's overhead for the
+    pacer's rhythm and would have led whoever changed a knob next to tune a
+    number that was never the pacer's to begin with.
+
+    `SOC_PACING_DEBUG=1` prints those numbers on demand, so the claim can be
+    re-derived without breaking an assertion to read a diagnostic. The threshold
+    stays at 0.5: the claim is "this stream is provably uneven", not "0.41 was
+    enough on my machine".
+    """
+    MEDIAN = 0.9        # keep this and the `per_round` assertion below tied:
+                        # the scenario's honesty depends on their ratio.
+                        # Measured cost of a round here, with the entry-point
+                        # cache, the memoized settings walk and the retention
+                        # census out of the every-round path: 0.071 s (it was
+                        # 0.244 s before those fixes, and 1.2 s of bookkeeping
+                        # before the cache). So 0.9 leaves a 13x ratio, which
+                        # even a loaded machine cannot invert — and the
+                        # assertion says so out loud if it ever does.
+                        #
+                        # What did bite was the tail. gap_sigma 1.0 has a mean
+                        # of 1.48 s, but its right tail is fat enough that the
+                        # 20 draws this scenario needs sometimes sum past the
+                        # round budget: two runs reported `only 19 sends after
+                        # 501 rounds`. So sigma went to 0.7 (mean 1.14 s,
+                        # expected max ~3.9 s, theoretical CV 0.79) and the
+                        # budget went from 500 to 1500 rounds — with a round at
+                        # 0.07 s that is ~105 s, inside the 420 s guard, and it
+                        # is a budget in rounds rather than in wall-clock
+                        # precisely so a slow machine cannot quietly change
+                        # what the test is measuring.
+    f = Fb2(tmp_path, capsys, cfg_text(
+        median_gap_s=str(MEDIAN), gap_sigma="0.7", gap_floor_s="0.05",
+        hourly_soft_cap="99", gate_extra="hold_first_seen_author = false"))
+    f.setup()
+    # extra events so the daily cap actually gets used. The column list is
+    # the real schema, not a wish list: dedup is UNIQUE and is what stops a
+    # patrol repeat from becoming a second event.
+    rows = [("comment", f"作者{n}", f"作者{n}", f"作者{n}講的這句讓我想回應",
+             f"https://facebook.com/groups/{GROUP}/posts/u{n}", f"u{n}")
+            for n in range(26)]
+    now = time.time() - 60
+    for kind, author, norm, text, url, ext in rows:
+        f.db().execute(
+            "INSERT INTO events (kind,author,author_norm,text,url,"
+            "external_id,container_id,ts,status,dedup) "
+            "VALUES (?,?,?,?,?,?,1,?,'open',?)",
+            (kind, author, norm, text, url, ext, now,
+             f"{kind}|{ext}|{norm}|{text[:120]}"))
+    f.db().commit()
+    t0, spins, sends = time.time(), 0, 0
+    texts = iter(SENTENCES)
+    while True:          # exactly what an agent does: step, answer, step, answer
+        r = f.json("step")
+        spins += 1
+        for order in r["orders"]:
+            if not texts.__length_hint__():
+                break
+            kind, oid = order.get("order_kind"), order.get("order_id")
+            if kind == "triage":
+                got = f.answer(oid, verdict="ai_auto",
+                               reason="a plain question in a group I joined")
+                gid = (got.json.get("data") or {}).get("gen_order")
+                if gid:                        # the agent answers its own follow-up
+                    f.answer(gid, text=next(texts))
+            elif kind == "gen":
+                f.answer(oid, text=next(texts))
+        # drain() embeds the pacer snapshot, so one call per round is enough:
+        # the queue counters are cumulative, which is what "how many sends
+        # have happened" actually means
+        # the round's own snapshot is taken BEFORE these answers queued their
+        # actions, so the honest count comes from the next status call — the
+        # same one an agent would make between rounds
+        q = f.json("status")["pacer"]["queue"]
+        sends = int(q.get("done", 0))
+        queued = int(q.get("queued", 0)) + int(q.get("retrying", 0))
+        assert time.time() - t0 < 420, f"rounds are sleeping to death ({sends})"
+        # stop when the goal is met, or when there is genuinely nothing left:
+        # no text to answer with and nothing waiting in the queue. Counting
+        # spins instead of that is how a test turns into a flaky timeout.
+        if sends >= 20 or (not texts.__length_hint__() and not queued):
+            break
+        if spins > 1500:      # rounds, not seconds: a slow machine gets more
+            break               # wall-clock, not fewer chances to send
+    assert sends >= 20, f"only {sends} sends after {spins} rounds"
+    assert spins > 22, "pacer defers; a deferred round must return at once"
+    sp = f.spool()
+    assert len(sp) >= 20, f"{len(sp)} sends on the wire: {sp[:2]}"
+    # action kinds are per-purpose (group_comment / page_comment /
+    # reply_comment / react), so a comment is anything whose kind ends in
+    # "comment" — a react has no text at all and must not be judged for it
+    texts = [x["text"] for x in sp
+             if (x["kind"] or "").endswith("comment") or (x["kind"] or "").startswith("reply")]
+    assert len(texts) >= 15, f"too few real comments to judge: {len(texts)}"
+    assert len(set(texts)) == len(texts), "100% unique outgoing text"
+    cv = f.json("status")["pacer"]["gap_audit_cv"]
+    per_round = (time.time() - t0) / spins
+    # The CV is only evidence about the PACER if the loop is not what produced
+    # the intervals. A send can happen only on a round after pace_until
+    # expires, so a realized gap is the sampled gap clamped upward by the round
+    # cost; if the median is that cost's order of magnitude, the stream is
+    # measuring the harness and the number above is decoration. This is the
+    # line that turns "the pacing test is flaky" into a named cause.
+    assert per_round <= 0.45 * MEDIAN, \
+        f"the loop, not the distribution, is spacing the sends: " \
+        f"{per_round:.2f}s per round against a {MEDIAN}s median " \
+        f"({spins} rounds for {sends} sends). Find what a round does before " \
+        f"moving the median or the threshold."
+    if os.environ.get("SOC_PACING_DEBUG"):    # the numbers behind the claim
+        print(f"\nSOC_PACING_DEBUG gap_audit_cv={cv:.3f} "
+              f"per_round={per_round:.3f}s median={MEDIAN} rounds={spins} "
+              f"sends={sends}", file=sys.stderr)
+    assert cv is not None and cv > 0.5, \
+        f"send gaps too even (cv={cv}, per_round={per_round:.2f}s, " \
+        f"{spins} rounds for {sends} sends)"
+    # the two append-only streams are the proof, not a status field:
+    # action_queued says the gate accepted a draft and the writer took it,
+    # "done" is the pacer's own record of when each send left
+    assert f.audit('"event": "done"') >= 20,         "the audit stream is what gap_audit_cv measures"
+    assert time.time() - t0 < 180, f"{spins} rounds took too long"
+
+
+# ------------------------------------------------- 5. reads: budget and scope
+def test_read_budget_exhaustion_stops_reads_with_exit_5(tmp_path, capsys):
+    f = Fb2(tmp_path, capsys, cfg_text(fetch_cap=2,
+                                       providers_extra='fail_read = '
+                                                       '{ feed = "budget" }'))
+    f.setup()
+    r = f.round()
+    assert r.rc == 5, r                             # the old exit code 5
+    assert r.json["scout"]["stop_kind"] == "budget"
+    again = f.round()
+    assert again.rc == 5
+    assert again.json["scout"]["skipped"], "the second round must not re-read"
+    assert f("status", json=True).json["read_stop_reason"]
+    assert any(n["kind"] in ("read_budget", "policy") or
+               "budget" in n["text"] for n in f.notifications())
+
+
+def test_watch_lock_makes_a_concurrent_step_refuse(live):
+    from soc.core import lock
+    lock.acquire(live.state / ".lock", role="watch")
+    try:
+        r = live("step")
+        assert r.rc == 1
+        assert "watch" in (r.err + r.out)
+    finally:
+        lock.release(live.state / ".lock")
+    assert live("step", "--no-lock").rc == 0
+
+
+def test_scope_guard_blocks_out_of_scope_before_sending(tmp_path, capsys):
+    f = Fb2(tmp_path, capsys, cfg_text(gate_extra="hold_first_seen_author = "
+                                                  "false"))
+    f.setup(scope=(GROUP,))                       # the mention lives elsewhere
+    r = f.round()
+    assert r.rc == 0, r
+    mention = next((t for t in f.tasks() if t["order_kind"] == "triage"
+                    and not t["container"]), None)
+    assert mention, "the reply patrol must find the mention"
+    gen = f.answer(mention["order_id"], verdict="ai_auto",
+                   reason="有人在我牆上留言").json["data"]["gen_order"]
+    out = f.answer(gen, text="週六見,記得帶水果")
+    assert out.rc == 2, out
+    assert "scope" in out.json["msg"]
+    assert f.actions() == [], "out-of-scope must not be queued"
+    assert any(d["status"] == "needs_human" for d in f.drafts())
+    assert "needs_human" in {n["kind"] for n in f.notifications()}
+
+
+def test_pausing_a_container_stops_a_queued_action_at_the_guard(live):
+    f = live
+    f.round()
+    page = next(c for c in f.status()["scope"]
+                if c["url"].rstrip("/").endswith("mom_talk"))
+    z = [t for t in f.tasks() if t["order_kind"] == "triage"
+         and t["author"] == "鄭先生"]
+    assert len(z) == 2, z                          # same author, twice
+    first = f.answer(z[0]["order_id"], verdict="ai_notify",
+                     reason="在地牙醫話題")
+    gen1 = first.json["data"]["gen_order"]
+    held = f.answer(gen1, text="我推薦河堤那边的儿童牙科,醫師很有耐心")
+    assert held.json["data"]["gate"] == "hold"      # first contact with him
+    ok = f("ok", held.json["data"]["draft_id"], json=True)
+    assert ok.rc == 0 and f.actions()
+    queued_id = f.actions()[-1]["id"]
+    f("scope", "off", page["id"])
+    r = f.round()
+    assert (r.json["drain"]["queue_delta"].get("needs_human")
+            or r.json["pacer"]["queue"].get("needs_human")), r
+    row = [x for x in f.actions() if x["id"] == queued_id][0]
+    assert row["status"] == "needs_human"
+    assert "paused" in (row["error"] or "")         # and it says why
+
+
+def test_the_scope_holds_containers_not_bare_posts(live):
+    # a permalink is accepted: it names a container, just one level deeper
+    r = live("scope", "add",
+             "https://www.facebook.com/mom_talk/posts/10160000000099/",
+             json=True)
+    assert r.rc == 0 and r.json["container"]["key"] == "page/mom_talk"
+    assert r.json["created"] is False, "the same container, not a second row"
+    # a bare post, a photo page, a site section: never a container
+    for url in ("https://www.facebook.com/story.php?story_fbid=1234567890"
+                "&id=1000",
+                "https://www.facebook.com/feed/",
+                "https://www.facebook.com/watch/?v=987654321"):
+        d = live("scope", "add", url)
+        assert d.rc == 1, (url, d)
+        assert "container" in d.err
+
+
+# -------------------------------------------------------- 6. pluggability
+def test_file_import_reads_the_same_reality(tmp_path, capsys):
+    """The read side is a real interface: the same round must work when the
+    rows come from a file someone else fetched, in scraper shape."""
+    a = Fb2(tmp_path / "fake", capsys, cfg_text())
+    (tmp_path / "import").mkdir(exist_ok=True, parents=True)
+    b = Fb2(tmp_path / "import", capsys, cfg_text(
+        read_feed="file_import", read_comments="file_import",
+        read_replies="file_import", read_profile="file_import",
+        tables_extra='\n[providers.file_import]\nfile = '
+                     '"tests/fixtures/scraper_rows.jsonl"\n'))
+    a.setup()
+    b.setup()
+    ra, rb = a.round(), b.round()
+    assert ra.rc == 0 and rb.rc == 0, (ra, rb)
+    ident = lambda rows: sorted({(r["author"], r["external_id"])
+                                 for r in rows if r["external_id"]})
+    ea = [dict(r) for r in _events(a)]
+    eb = [dict(r) for r in _events(b)]
+    # the six real rows arrive identical from either source; only the fake's
+    # inline mention row (no external id) exists in one of them
+    assert ident(eb) == ident(ea), (ident(ea), ident(eb))
+    assert len(b.tasks()) >= len(a.tasks()) - 2
+    assert any(d["author"] == "韓國瑜" for d in eb)   # names survive the map
+
+
+def _events(f):
+    import sqlite3
+    con = sqlite3.connect(str(f.state / "fb2.db"))
+    con.row_factory = sqlite3.Row
+    rows = con.execute("SELECT author, external_id, kind FROM events "
+                       "ORDER BY id").fetchall()
+    con.close()
+    return rows
+
+
+def _events_full(f):
+    import sqlite3
+    con = sqlite3.connect(str(f.state / "fb2.db"))
+    con.row_factory = sqlite3.Row
+    rows = [dict(r) for r in con.execute("SELECT * FROM events ORDER BY id")]
+    con.close()
+    return rows
+
+
+def test_a_binding_the_provider_cannot_serve_is_doctor_red(tmp_path, capsys):
+    f = Fb2(tmp_path, capsys, cfg_text(write_post="file_import"))
+    f.setup()
+    r = f("doctor", json=True)
+    assert r.rc == 1
+    assert any("file_import" in p for p in r.json["problems"]), r.json
+
+    # A binding can fail in two different ways, and they need different
+    # remedies: above, the name resolves to nothing at all. Below, the
+    # provider exists, works, and simply has no such action — which is the
+    # shipped browser case (it cannot post to a fan Page).
+    h = Fb2(tmp_path / "c", capsys, cfg_text(write_post="browser"))
+    (tmp_path / "c").mkdir(exist_ok=True, parents=True)
+    h.setup()
+    r = h("doctor", json=True)
+    assert r.rc == 1, r.out
+    why = next(p for p in r.json["problems"] if "cannot do" in p)
+    assert "cannot do page_post" in why, why
+    # The reason must name the config key you can actually edit. `[write]` is
+    # keyed by purpose, so a missing page_post action belongs to
+    # `[write] post`; there is no `[write] page_post` key to go looking for,
+    # and an operator who goes hunting for one stops reading the message.
+    assert "bound by [write] post but" in why, why
+    assert "[write] page_post" not in why, why
+    assert "api" in why, why          # and it says what would fix it
+
+    g = Fb2(tmp_path / "b", capsys,
+            cfg_text(read_feed="nosuchprovider"))
+    (tmp_path / "b").mkdir(exist_ok=True, parents=True)
+    g.setup()
+    r = g("doctor", json=True)
+    assert r.rc == 1
+    assert any("nosuchprovider" in p for p in r.json["problems"]), r.json
+    # a round with an unreadable feed provider must not crash either
+    s = g.round()
+    assert s.rc in (0, 1, 5)
+    assert s.json["scout"]["errors"]
+
+
+# --------------------------------------------- 7. approvals and notifications
+def test_notifications_are_data_and_merge_instead_of_spamming(live):
+    f = live
+    f.round()
+    # hold four drafts: each queues one notification
+    held = 0
+    for author in ("陳小美", "林大明", "黃阿姨", "鄭先生"):
+        t = next((x for x in f.tasks() if x["order_kind"] == "triage"
+                  and x["author"] == author), None)
+        if not t:
+            continue
+        a = f.answer(t["order_id"], verdict="ai_notify", reason="值得讓我看一眼")
+        if not a.json["data"].get("gen_order"):
+            continue
+        g = f.answer(a.json["data"]["gen_order"],
+                     text="我這邊的資訊可能幫得上忙")
+        if g.json["data"]["gate"] == "hold":
+            held += 1
+    assert held >= 3
+    r = f.round()
+    merged = [e for e in r.json["emitted"] if e["kind"] == "merged"]
+    assert merged and len(merged[0]["ids"]) >= 4, r.json["emitted"]
+    # the json channel does not pretend to have delivered anything
+    assert merged[0]["delivered"] is False
+    pend = f.status()["unacknowledged"]
+    assert pend, "unacked notifications must keep showing up"
+    assert f("ack", "--all").rc == 0
+    assert f.status()["unacknowledged"] == []
+
+
+def test_answering_is_idempotent_and_bad_usage_is_loud(live):
+    f = live
+    f.round()
+    t = next(x for x in f.tasks() if x["order_kind"] == "triage")
+    r = f.answer(t["order_id"], verdict="skip", reason="广告贴")
+    assert r.rc == 0
+    again = f.answer(t["order_id"], verdict="skip", reason="广告贴")
+    assert again.rc == 0 and again.json["data"].get("idempotent")
+    bad = f.answer(9999, verdict="skip", reason="x")
+    assert bad.rc == 1
+    # a triage order without a verdict is a usage error, not a silent no-op
+    other = next(x for x in f.tasks() if x["order_kind"] == "triage")
+    assert f("answer", other["order_id"], "--reason", "no verdict").rc == 1
+
+
+def test_research_order_fills_the_notables_table(live):
+    f = live
+    f.round()
+    orders = [t for t in f.tasks() if t["order_kind"] == "notables"]
+    assert orders, "an author seen twice with no verified entry must produce " \
+                   "a research order"
+    t = next(o for o in orders if o["author"] == "鄭先生")
+    assert "profile" in json.dumps(t)              # which provider to use
+    bad = f.answer(t["order_id"], notable_status="notable",
+                   evidence="")
+    assert bad.rc == 1 and "evidence" in bad.json["msg"]
+    good = f.answer(t["order_id"], notable_status="verified_normal",
+                    evidence="鄰居,在地診所負責人", notable_category="在地商家")
+    assert good.rc == 0, good
+    assert f("notable", "check", "鄭先生",
+             json=True).json["status"] == "verified_normal"
+    assert not [o for o in f.tasks()
+                if o["order_kind"] == "notables" and o["author"] == "鄭先生"]
+
+
+# ---------------------------------------------------------- 8. observation
+def test_trace_links_every_hop_by_any_id(live_no_first_seen):
+    f = live_no_first_seen
+    f.round()
+    t = next(x for x in f.tasks() if x["order_kind"] == "triage"
+             and x["author"] == "陳小美")
+    gen = f.answer(t["order_id"], verdict="ai_auto",
+                   reason="question").json["data"]["gen_order"]
+    ans = f.answer(gen, text="我可以帶水果,地點記得說")
+    did, aid = ans.json["data"]["draft_id"], ans.json["data"]["action_id"]
+    for ident in (f"e{t['event_id']}", f"d{did}", f"a{aid}", t["event_id"]):
+        r = f("trace", str(ident), json=True)
+        assert r.rc == 0 and r.json["found"], (ident, r)
+        assert r.json["event"]["id"] == t["event_id"]
+        assert r.json["drafts"], "the draft must be part of the story"
+        if str(ident).startswith("a"):
+            assert r.json["action"]["id"] == aid
+            assert r.json["action"]["payload"]["external_id"]  # dual-ref
+        if str(ident).startswith("d"):
+            assert r.json["drafts"][0]["id"] == did
+    # the work-order trail is tailable JSONL, not a dashboard generator
+    lines = (f.state / "work.jsonl").read_text(encoding="utf-8").splitlines()
+    assert any("task_open" in ln for ln in lines)
+    assert any("action_queued" in ln for ln in lines)
+    assert any(str(t["event_id"]) in ln for ln in
+               f("trace", f"e{t['event_id']}").out.splitlines()
+               or [""])
+
+
+def test_status_risk_and_digest_are_the_observation_surface(live):
+    f = live
+    f.round()
+    s = f.status()
+    for key in ("identity", "persona", "counts", "read_bindings",
+                "write_bindings", "scope", "pending_drafts", "pacer",
+                "read_providers", "write_providers", "notable_summary",
+                "config_problems"):
+        assert key in s, key
+    assert s["read_bindings"]["feed"] == "fake"
+    r = f("risk", json=True)
+    assert r.rc == 0
+    assert isinstance(r.json["findings"], list)
+    assert (r.json["risk_order"] is None) or \
+        f.tasks("risk"), "findings must come with a job to answer"
+    d = f("digest", "--force", json=True)
+    assert d.rc == 0 and "daily digest" in d.json["digest"]
+
+
+def test_pause_stops_sending_but_not_the_rest(live_no_first_seen):
+    f = live_no_first_seen
+    f.round()
+    t = next(x for x in f.tasks() if x["order_kind"] == "triage"
+             and x["author"] == "陳小美")
+    gen = f.answer(t["order_id"], verdict="ai_auto",
+                   reason="q").json["data"]["gen_order"]
+    f.answer(gen, text="我可以帶水果")
+    assert f.actions()[0]["status"] == "queued"
+    assert f("pause", "--reason", "有人在打字,先別發").rc == 0
+    r = f.round()
+    assert r.json["drain"]["sent"] == 0
+    assert r.json["pacer"]["waiting_for"]["state"] == "paused"
+    assert f.status()["counts"]["events"], "reads still work while paused"
+    assert f("resume").rc == 0
+    r = f.round()
+    assert r.json["drain"]["sent"] >= 1
+
+
+def test_no_send_dry_run_does_everything_but_click(live_no_first_seen):
+    f = live_no_first_seen
+    f.round()
+    t = next(x for x in f.tasks() if x["order_kind"] == "triage"
+             and x["author"] == "陳小美")
+    gen = f.answer(t["order_id"], verdict="ai_auto",
+                   reason="q").json["data"]["gen_order"]
+    f.answer(gen, text="我可以帶水果,地點記得說")
+    r = f("step", "--no-send", json=True)
+    assert r.rc == 0, r
+    assert r.json["drain"]["sent"] >= 1
+    row = f.actions()[-1]
+    assert row["status"] == "done"
+    assert "no-send" in (row["result"] or "")

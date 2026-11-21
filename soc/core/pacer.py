@@ -1,0 +1,230 @@
+"""One queue, one pacer, one tempo — the pacing/anti-detection layer.
+
+fb-tools spread this across three places: the shared queue+daemon inside
+each route CLI (its own queue.db, its own daemon), plus fbarmy's `sync`
+reading the route's DB back, plus two prose warnings ("daemon and drain
+must not run at the same time"). Here it is one object with one SQLite
+queue and one clock:
+
+  * log-normal gaps (median/sigma/floor) between *actual* sends,
+  * daily comment cap + hourly soft cap (a spend budget),
+  * active-hours window and optional weekend rest — an action outside the
+    window is postponed (never a blocking wait: a round that blocks for
+    six hours is a round that never returns),
+  * identity-level cooldown on a rate/abuse signal: the tool stops calling
+    while limited, because research says pushing more only delays recovery,
+  * pause/resume with a reason,
+  * an append-only audit trail, and `audit_cv()` — the acceptance metric
+    for "your gaps actually look human" (CV > 0.5 over >= 20 sends).
+
+Sends go through soc.core.writers.Writers.executor, which never sleeps: the
+provider does one action now, and *when* is decided here.
+"""
+
+import time
+
+from . import humanize, notify
+from .shared.audit import AuditLog, intervals_cv
+from .shared.pacing.budget import Budget
+from .shared.pacing.config import Limits
+from .shared.pacing.lognormal import LogNormalInterval
+from .shared.pacing.windows import ActiveWindow
+from .shared.queue.runner import Runner
+from .shared.queue.store import Store
+from .util import day_str, jread
+
+SENT_STATES = {"done": "sent", "needs_human": "needs_human",
+               "dropped": "failed"}
+
+
+class Pacer:
+    def __init__(self, cfg, st, writers=None, store=None, sleep_fn=time.sleep):
+        self.cfg = cfg
+        self.st = st
+        self.identity = cfg.identity
+        self.writers = writers
+        self.store = store or Store(str(st.path))
+        self.audit = AuditLog(str(cfg.paths.audit_log))
+        self.limits: Limits = cfg.limits
+        self.sampler = LogNormalInterval(
+            float(self.limits.median_gap_s), float(self.limits.gap_sigma),
+            floor_s=float(self.limits.gap_floor_s))
+        self.budget = Budget(str(st.path), self.identity,
+                             daily_cap=int(self.limits.daily_comment_cap),
+                             hourly_soft_cap=int(self.limits.hourly_soft_cap),
+                             day_fn=lambda ts: day_str(ts, cfg.tz))
+        self.window = ActiveWindow(hours=self.limits.active_hours,
+                                   tz=cfg.tz,
+                                   weekend_rest=bool(
+                                       self.limits.weekend_rest))
+        self.max_attempts = int(cfg.work.get("max_send_attempts", 2) or 2)
+        self._runner = None
+
+    # ---------------------------------------------------------------- wiring
+    def build_runner(self):
+        if self._runner is None:
+            if self.writers is None:
+                raise RuntimeError("Pacer needs a Writers instance")
+            self._runner = Runner(
+                self.store, self.identity, self.writers.executor,
+                audit=self.audit, sampler=self.sampler, budget=self.budget,
+                window=self.window, max_attempts=self.max_attempts)
+        return self._runner
+
+    # ----------------------------------------------------------------- drain
+    def drain(self, max_actions=None):
+        """Send whatever is due *now*. Never blocks: outside-window actions
+        are postponed to the next open, and the round reports what it is
+        waiting for so `fb2 watch` can sleep sensibly."""
+        runner = self.build_runner()
+        before = self.store.counts(self.identity)
+        sent = 0
+        passes = 0
+        while passes < 12:
+            passes += 1
+            if max_actions is not None and sent >= int(max_actions):
+                break
+            if not runner.run_once():
+                break
+            sent += 1
+        after = self.store.counts(self.identity)
+        delta = {k: after.get(k, 0) - before.get(k, 0)
+                 for k in set(before) | set(after)}
+        out = {"sent": sent, "queue_delta": {k: v for k, v in delta.items()
+                                             if v}}
+        out.update(self.snapshot())
+        out["waiting_for"] = self.waiting()
+        return out
+
+    def _pending(self, limit=50):
+        return self.store.list_actions(self.identity, ["queued", "retrying"],
+                                       limit)
+
+    def waiting(self):
+        now = time.time()
+        if self.store.is_paused(self.identity):
+            return {"state": "paused", "reason": self.pause_reason(),
+                    "until": 0}
+        cd = self.store.cooldown_until(self.identity)
+        if cd:
+            return {"state": "cooldown", "until": cd,
+                    "reason": self.store.cooldown_reason(self.identity),
+                    "wait_s": int(max(0, cd - now))}
+        pace = self.store.pace_until(self.identity)
+        if pace:
+            return {"state": "gap", "until": pace,
+                    "wait_s": int(max(0, pace - now))}
+        pend = self._pending()
+        if not pend:
+            return {"state": "idle", "until": 0}
+        if not self.window.allowed(now):
+            return {"state": "outside_active_hours",
+                    "until": self.window.next_open(now),
+                    "wait_s": int(max(0, self.window.next_open(now) - now))}
+        if self.budget.remaining_today(now) <= 0:
+            return {"state": "daily_cap_reached",
+                    "until": self.window.next_open(now)}
+        due = min(a.scheduled_for for a in pend)
+        if due > now:
+            return {"state": "scheduled", "until": due,
+                    "wait_s": int(max(0, due - now))}
+        return {"state": "stuck", "until": due}
+
+    # ------------------------------------------------------------------ sync
+    def sync(self):
+        """Fold queue outcomes back into drafts and events (same DB — one
+        query, no cross-project queue.db peeking). Sent texts enter the
+        near-duplicate memory only once the send really succeeded."""
+        counts = {"sent": 0, "needs_human": 0, "failed": 0, "waiting": 0}
+        for d in self.st.drafts_for_sync():
+            a = self.st.action_status(d["action_id"])
+            if not a:
+                self.st.set_draft(d["id"], None,
+                                  note="action row vanished from the queue")
+                continue
+            status = a["status"]
+            if status in ("queued", "retrying", "scheduled", "running"):
+                counts["waiting"] += 1
+                continue
+            mapped = SENT_STATES.get(status)
+            if not mapped:
+                continue
+            payload = a["payload"]
+            if isinstance(payload, str):
+                payload = jread(payload, {})
+            sent_text = payload.get("text") or d["text"]
+            if mapped == "sent":
+                mem = humanize.memory(self.st.path, self.identity)
+                mem.record(sent_text)
+            self.st.set_draft(d["id"], mapped,
+                              note=(a["error"] or a["result"] or "")[:300])
+            if d["event_id"]:
+                self.st.set_event(d["event_id"],
+                                  "sent" if mapped == "sent"
+                                  else ("needs_human" if mapped ==
+                                        "needs_human" else "drafted"))
+            counts[mapped] = counts.get(mapped, 0) + 1
+            if mapped == "sent":
+                if int(d["notify"] or 0):
+                    notify.queue(
+                        self.st, "sent",
+                        f"Sent to {payload.get('container') or d['url'] or d['event_id']}: "
+                        f"{sent_text[:80]}", d["event_id"])
+            else:
+                ev = self.st.event(d["event_id"] or 0) or {}
+                why = a["error"] or status
+                notify.queue(
+                    self.st, mapped,
+                    f"Draft #{d['id']} ({d['gate']}) "
+                    f"{mapped}: {why} — event #{d['event_id']} "
+                    f"{(ev.get('author') or '')[:30]}", d["event_id"])
+        return counts
+
+    # ------------------------------------------------------------- control
+    def pause(self, reason=""):
+        self.store.pause(self.identity, reason or "paused by operator")
+
+    def resume(self):
+        self.store.resume(self.identity)
+
+    def cooldown(self, seconds, reason=""):
+        self.store.set_cooldown(self.identity, time.time() + float(seconds),
+                                reason)
+
+    def pause_reason(self):
+        return str(self.store._meta_get(f"{self.identity}:paused") or "")
+
+    # ------------------------------------------------------------ reporting
+    def audit_cv(self):
+        try:
+            cv = intervals_cv(str(cfg_path(self.cfg, "audit_log")))
+        except Exception:
+            cv = None
+        return cv
+
+    def snapshot(self):
+        now = time.time()
+        cd = self.store.cooldown_until(self.identity)
+        pace = self.store.pace_until(self.identity)
+        L = self.limits
+        return {
+            "identity": self.identity,
+            "paused": self.store.is_paused(self.identity),
+            "pause_reason": self.pause_reason(),
+            "cooldown_until": cd or 0,
+            "cooldown_reason": self.store.cooldown_reason(self.identity),
+            "pace_until": pace or 0,
+            "in_active_hours": bool(self.window.allowed(now)),
+            "active_hours": L.active_hours,
+            "weekend_rest": bool(L.weekend_rest),
+            "budget_left_today": int(self.budget.remaining_today(now)),
+            "daily_comment_cap": int(L.daily_comment_cap),
+            "hourly_soft_cap": int(L.hourly_soft_cap),
+            "median_gap_s": float(L.median_gap_s),
+            "queue": self.store.counts(self.identity),
+            "gap_audit_cv": self.audit_cv(),
+        }
+
+
+def cfg_path(cfg, which):
+    return getattr(cfg.paths, which)

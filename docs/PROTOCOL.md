@@ -1,0 +1,371 @@
+# fb2 protocol — the contract between the core and the brain
+
+Version 2.0. One distribution, one SQLite, one queue, one pacer. The rule that
+explains the rest: **fb2 contains no model.** Every judgement arrives from
+outside as an answer to a work order; every action leaves through the paced
+queue. If a behaviour looks magical, it is either the gate or the pacer, and
+both are deterministic code you can read.
+
+## 1. The round
+
+`fb2 step` performs, in this order, holding `state/.lock` for the whole round:
+
+1. **patrol** (`scout`): read each in-scope container when its own patrol timer
+   is due, normalize rows to canonical events, open a `triage` order per new
+   event. Timers are lognormal per container, plus a jittered delay between
+   fetches inside one patrol, plus an active-hours window — so the account does
+   not look like it runs on a cron hour.
+2. **reconcile**: any open event with no work order gets one. A patrol that
+   died mid-round, or an imported row, must not sit there unread forever.
+3. **expire**: events older than `[gate] reply_window_h` close themselves,
+   along with their open orders.
+4. **drain**: the pacer sends whatever is due — at most one action per gap
+   sample, and it *defers* rather than sleeping: when nothing is due, the
+   round returns immediately and tells you when the next send is (`waiting_for`).
+5. **sync**: queue results fold back into drafts and events (`sent`, `failed`,
+   `needs_human`), and only a *successful* send writes to the dedup memory.
+6. **findings + digest**: the risk officer lists what looks wrong (data only —
+   it never lowers a cap or resumes on its own) and opens a `risk` job, which
+   is how a finding reaches you. The digest reaches you a different way: once a
+   day at `[digest] hour` it rides inside the round's own `digest` field, and
+   `fb2 digest` prints it again on demand. It is not a job and nothing will
+   ever ask you to answer it, so an agent that waits for a job never tells the
+   user anything that day.
+7. **emit**: notifications are printed/handed over; they stay `pending` until
+   someone `fb2 ack`s them.
+8. **orders**: the open jobs, with their prompts, are the round's payload.
+
+`watch` = the same round in a loop. There is no daemon, no second scheduler and
+no "should this be a cron job?" debate: the pacer's state lives in the queue
+database, so a new process picking up `step` continues the same tempo.
+
+## 2. Verbs
+
+Twenty-eight top-level verbs (`fb2 --help`), plus sub-commands under
+`scope`/`persona`/`goal`/`notable`/`db`/`config`/`consent`; the old tool's 64
+subcommands collapsed into these. The daily loop uses five of them.
+Any verb that is not on the hot path or the setup list below is a cold verb:
+if an agent finds itself reaching for it every round, the abstraction is wrong.
+
+Daily hot path (five or fewer per round):
+
+| verb | what it does |
+|---|---|
+| `step [--json] [--no-scout] [--no-drain] [--max N] [--no-lock]` | one round |
+| `tasks [--kind K] [--limit N]` | the open work orders |
+| `answer <id> --verdict V --text T --reason R [--notable-status S --evidence E]` | the only way the brain talks to the core |
+| `pending` / `ok <draft> [--edit]` / `no <draft> --reason` | approvals, as data |
+| `ack [ids…] [--all]` | confirm you delivered the notifications |
+
+Observation: `status`, `trace <id>`, `risk`, `digest`, `pause`, `resume`.
+Setup: `init`, `doctor [--online]`, `login`, `x-probe <url>`, `scope add|list|on|off|risk`,
+`persona list|use|show|new|style`, `goal set|show`,
+`notable check|upsert|list|seed|delete|merge|export|import|suggest` —
+`upsert` refuses a verdict without `--evidence`, `merge` folds two display
+names of the same person into one surviving record, `delete` releases the
+safety net so their next event may auto-send again, `export`/`import` carry the
+table between deployments with the evidence intact (an import refuses a row
+whose status was typed wrong instead of storing a guess as a verdict), and
+`suggest` counts and quotes the authors who keep showing up — whether one of
+them is a public figure stays the user's decision, so a suggestion is never
+applied by itself.
+
+Operator (cold verbs, used *between* rounds rather than inside one): `find
+<text|url>` (what was seen — events, our own drafts, what went out; a url
+searches back to the event it belongs to), `log` (the append-only streams as
+data; `--events` prints the vocabulary so nobody has to guess event names),
+`db tables|prune|vacuum|backup|sql`, `config show|set|unset|explain|diff`,
+`consent show|grant|revoke|history`, `onboard`. They are cold on purpose: they
+report and change the deployment, they do not run the round.
+Everything accepts `--json`; every verb accepts the deployment flags
+`--config/--state/--data/--no-send`. The *flags* of the cold verbs live in
+`fb2 <verb> --help`, and that is the contract: this document pins the hot
+path, the setup verbs and the semantics, not two dozen one-off flags. Two of
+them matter anyway: `step --watch --cycles N` stops after N rounds and
+`--cycle-cap S` caps one wait (default 900 s) so a stalled watch cannot sleep
+the day away.
+
+### 2a. The settings layer
+
+`config/config.toml` is the commented, human-owned file and `config/local.toml`
+sits beside it holding only what the tool's own verbs have set. `tomllib` is
+read-only, so a verb that "edited the config" would have rewritten the file and
+taken the explanations with it; layering (local > config > built-in defaults,
+tables merged key by key) keeps both, and deleting `local.toml` is safe — every
+setting falls back. `fb2 config explain <key>` answers the four questions that
+used to need a code read: what the knob does, which module reads it, which
+layer supplies the value you are looking at, and whether changing it will need
+your agreement again. `fb2 config set` refuses a key that does not exist
+(naming the one you probably meant) or a value of the wrong type, and a knob
+that is documented but not wired says so out loud — a dial attached to nothing
+is worse than no dial. `fb2/knobs.py` is the single registry those answers come
+from, so the shipped file, `fb2 doctor`, `config explain` and the consent
+fingerprint cannot drift into four different stories.
+
+### 2b. Consent: who says it may be clicked
+
+`[consent] require = true` is the operator's brake, enforced in the core and
+not in a prompt: there is no model and no browser session behind it, and `fb2
+consent grant` is a person agreeing to a printed list. Until that record
+exists the deployment **rehearses** — patrol, gate, draft, queue and pacing all
+run, the queue drains, and each action's result records
+`no-send(dry run):<provider>:<kind>`, the same marker `--no-send` has always
+written, so one rule covers both. `step`, `status` and `doctor` each say the
+deployment is on a dry run and why, and `risk` lists it as a finding: an agent
+cannot mistake a rehearsal for work that went out, and cannot miss why nothing
+went out.
+
+`fb2 consent show` prints the agreement and, when a guarded setting moved after
+it was made, the difference as
+
+```
+limits.daily_comment_cap: 40 -> 400   GUARDED   how many replies may go out per day
+```
+
+rather than "settings changed — agree again?". Guarded means the knob decides
+what may be sent, or where: caps, gaps, the active window, weekend rest, the
+bindings, the scope, the persona, the goal, `no_send` itself, and the consent
+policy. Non-guarded knobs — the digest hour, notification batching, retention
+days — never hold a send, because a ledger that cries wolf gets waved through
+and then stops meaning anything.
+
+`fb2 consent revoke` puts it back on rehearsal, with a note and a timestamp.
+`state/consent.jsonl` is the paper trail of who agreed to what, when, and under
+which hash, and `fb2 log --stream consent` reads it like any other stream.
+Paths inside the deployment are hashed relative to their own folders, so
+copying `state/` to another machine is a move, not a settings change, and does
+not put the sends on hold by accident.
+
+### 2c. How long anything is kept
+
+`state/` only grows unless `[retention]` says otherwise, so a round runs the
+sweeps at most once a day (on the day `[tz]` says it is), writes what it
+removed into `work.jsonl`, and `fb2 status` reports the size against
+`[retention] max_db_mb`. Pruning is deliberately conservative: an event older
+than `events_days` loses its raw payload but keeps its skeleton row — who, in
+which container, when, what text — so `fb2 find` and `fb2 trace e<id>` still
+work months later; drafts are deleted only once settled; and `audit.jsonl`,
+the stream `gap_audit_cv` is computed from and the evidence a pacing claim
+rests on, is trimmed last. `fb2 db tables` sizes it, `fb2 db prune --dry-run`
+shows the bill before you accept it, and `fb2 db sql` is read-only by guard: a
+statement must start with SELECT / WITH / PRAGMA, one statement at a time, and
+`PRAGMA x = y` is refused because it writes. `fb2 db backup <file>` is a door
+out, not a promise back in: restoring a deployment means copying the folder,
+logins, personas and the consent ledger included.
+
+## 3. Exit codes
+
+| rc | meaning | what the caller does |
+|---|---|---|
+| 0 | fine | continue |
+| 1 | config/precondition failure, or the lock is held by another round | fix it; do not retry blindly |
+| 2 | NEEDS_HUMAN (a gate hold, a scope refusal, a provider that stopped) | tell a human, stop retrying that object |
+| 5 | today's read budget is spent | stop reading today; sends are unaffected |
+
+`answer` on an already-answered order is idempotent: rc 0 with the same data,
+never a second draft. A bad verb or flag dies loudly with rc 1 and one line.
+
+## 4. Work orders
+
+`triage` → `gen` is the pipeline; `notables` and `risk` are side jobs.
+At most one open order per `(kind, event_id)`; answering closes it. A `no`
+(rejected draft) reopens the `gen` order with the operator's reason as the
+rewrite instruction and bumps `attempt`; after `[work] max_send_attempts` UI
+failures the object goes `dropped` rather than refreshing forever.
+Refusals (`fb2/refusals.py`) detect the "我是 AI/機器人" family of replies in
+English and Chinese and escalate the ladder instead of resending the same text.
+
+Payloads carry `order_id`, `order_kind`, `answer_with`, and for `gen` the
+rendered `prompt`, `persona`, `goal`, `notable_status`. Regenerated live at read
+time, so `fb2 persona use` changes what the next answer sees without touching
+history.
+
+## 5. Rows, dual references, and providers
+
+Every read provider returns canonical rows:
+`kind, author, text, url, external_id, container, person_url, ts, time_label,
+marker, respond_to, raw`, where `kind ∈ post|comment|reply_to_self|
+notification|person`.
+
+**Dual reference**: a row carries *both* `url` and `external_id`. A browser
+writer needs the URL; an API writer needs the ID. A provider that cannot act on
+what a row gives it must say so — it does not get to quietly pick the other
+one. `container` collapses deep permalinks to the container
+(`groups/<gid>`, `page/<handle>`, `profile/<id>`, `pages/<id>`, `other/<section>`,
+`home`); bare utility pages (`story.php`, `photo.php`) are deliberately *not*
+containers.
+
+Bindings are per purpose, never global:
+
+```toml
+[read]   feed = "browser"   comments = "browser"   replies = "browser"   profile = "browser"
+[write]  comment = "browser"  reply = "browser"  post = "api"  react = "browser"
+```
+
+Providers are Python entry-points (`fb2.readers`, `fb2.writers`,
+`fb2.notifiers`); built-ins are `browser`, `api`, `file_import`, `fake`
+(readers) and `browser`, `api`, `fake` (writers). **No silent fallback**: a
+purpose bound to a provider that cannot serve it is a `doctor` failure, because
+an unnoticed substitution shows up later as "why did half the replies stop?"
+
+## 6. Gate
+
+`evaluate()` returns a tier: `tier` (auto-send), `hold` (wait for `fb2 ok`), or
+`block`. Rules are `[[rule]]` tables in `config.toml` over these atoms:
+`draft_long, author_contains, author_unknown, first_seen_author,
+sensitive_word, text_contains, read_budget_low, event_old, author_watch,
+author_notable, container_risk_high`. Built-in holds that no rule can cancel:
+over `[gate] max_auto_len`, a confirmed `notable`, a first-seen author under
+`[gate] hold_first_seen_author`, and an author already `watch`ed.
+A `notable` can never be auto-replied, whatever a model predicted.
+
+## 7. Pacer
+
+One queue, one pacer, one identity. Gaps are lognormal
+(`[limits] median_gap_s`, `gap_sigma`, `gap_floor_s`), inside `[limits]
+active_hours`, with `hourly_soft_cap` and `daily_comment_cap`, a cooldown on
+`Blocked`, and `weekend_rest`. Acceptance metric: `gap_audit_cv` — the
+coefficient of variation of the gaps in `state/audit.jsonl`. Below 0.5 means
+the sends are suspiciously even (a machine pattern) and `risk` says so.
+Nothing in a provider's `send()` sleeps; tempo is decided before the click.
+
+Every day boundary and every wall-clock hour is computed in `[tz]`, never in
+the machine's zone: `active_hours`, the `hourly_soft_cap`/`daily_comment_cap`
+windows, the read budget's day and its stop-flag reset, and `[digest] hour`
+plus its once-per-day key. That is a deployment requirement, not a nicety: the
+box moves (see `docs/deploy.md`) and cloud boxes run UTC, so caps rolling on
+the host clock while the send window rolls on `[tz]` splits one operator day
+across two counter-days — the allowance refills mid-window, the digest fires
+five hours early, and `status` counts a day the pacer is not spending.
+
+Three rules that keep the tempo from becoming its own tell: the wake-up
+when the active window opens is scattered over the first half hour
+(`10:00:01` every single day was a clock pattern of its own), the patrol
+walks the scope in a **shuffled** order (a fixed first container reads as
+a scheduler fingerprint), and **waiting is not a failure** — being
+deferred by the window, the budget or a `Blocked` cooldown does not
+consume a retry attempt. That last one matters more than it looks: with
+`[work] max_send_attempts = 2`, an implementation that counted deferrals
+used to delete a draft queued on Friday because the weekend rest closed
+the window twice.
+
+`--no-send` is a real dry run: patrol, judge, gate, queue and pace exactly as
+usual, but the executor records `no-send(...)` instead of clicking.
+
+## 8. Scope
+
+The guard is enforced twice: at enqueue (a draft for an out-of-scope container
+never enters the queue) and again before the click (a container paused or
+removed in the meantime stops the queued action as `needs_human`). Refusal is
+rc 2, and the object is neither queued nor dropped — it waits for an operator.
+Patrolling replies/mentions is *not* container-filtered (someone can mention you
+anywhere); only sending is guarded.
+
+## 9. Approvals and notifications are data
+
+A held draft is a row, not a chat message. `fb2 pending` lists what waits;
+`ok`/`no` act on it whenever a human decides, hours later if needed.
+Notifications live in `state/fb2.db` until `ack`: an agent that goes offline
+misses nothing, and ≥`[notify] merge_after` pending items collapse into one
+line so a backlog arrives as a summary, not a wall. Delivery channel is the
+agent's business — the core ships `json` and `stdout` notifiers only.
+
+## 10. Observation replaces the dashboards
+
+`status --json` is the surface (bindings, budgets, queue counts, holds,
+provider health, gaps CV, config problems); `trace e123|d123|a123` answers
+"who decided that, and why" by joining event → orders → draft → action →
+notifications plus the tail of `state/work.jsonl` and `state/audit.jsonl`.
+`risk --json` lists findings without acting. `digest` is today's summary.
+A dashboard is just a renderer of `status`; it does not get its own loop.
+
+## 11. Selectors and drift
+
+Default selectors ship inside the provider (`selectors_default.py`, versioned
+with the code), and `config/selectors.toml` is the only override file.
+`fb2 doctor` compares the two and reports unknown override keys as typos, so a
+DOM change is found by measurement (`fb2 x-probe <url>`, `doctor --online`)
+rather than by a human editing a CSS string at 2am and hoping.
+
+Facebook's own walls are detected in one place: `actions/base.navigate()`,
+which every read and every write passes through, calls
+`driver/session.guard_page()`. A **security checkpoint** becomes an
+identity-level 24 h cooldown (`Blocked`), because the session is being
+questioned, not this one action: the queued object goes back to waiting
+and retries by itself after `fb2 resume` instead of being dropped. A
+**temporary block banner** is the same shape with a shorter wait. A
+**login wall** is `NeedsHuman`, because waiting does not fix a
+logged-out profile — a human has to run `fb2 login`.
+
+The **reason** is stored with the cooldown
+(`fb2/shared/queue/store.py:cooldown_reason`) and reaches
+`status`/`risk`/`digest`. That is the only way a block banner and a
+checkpoint read as the two different instructions they are; without it
+every cooldown looks like "you sent too fast".
+
+## 12. Deployment invariants
+
+No absolute paths in code or config: the repo locates itself, and
+`FB2_HOME`/`--config`/`--state`/`--data` override. Fresh install = `fb2 init`;
+there is no migration from the old `army.db` on purpose — state that has to be
+converted is state that gets silently mangled. `state/` is disposable: copy the
+directory to move the whole deployment, delete it to start over.
+`fb2 doctor` is offline by default (`--online` is the only thing that starts
+Chromium). One identity per deployment; two accounts mean two `FB2_HOME`s, not
+two rows in one queue.
+
+## 13. What `tests/` guards (the acceptance list, as behaviour)
+
+1. A fresh deployment passes `fb2 doctor` offline, with no absolute paths stored.
+2. Copying `state/` to another directory yields the same `status` — the
+   deployment is a folder, not a machine.
+3. `step` → `answer triage` → `answer gen` → gate `tier` → queue → fake send →
+   `sent`; `trace` links event → draft → action and quotes the work-log lines.
+4. The gate holds what must stay human: long draft, sensitive word, first-seen
+   author, confirmed notable, high-risk container; `ok --edit` changes the text.
+5. Refusals escalate the ladder (`我是 AI` → different instruction) rather than
+   resending the same sentence.
+6. ≥20 sends in one process, all text unique, `gap_audit_cv > 0.5`, and rounds
+   *return* instead of sleeping (deferral, not blocking).
+7. Read budget exhaustion stops reads and exits rc 5; sends are unaffected.
+8. `watch` holds the lock: a concurrent `step` refuses with rc 1.
+9. An out-of-scope container is refused at enqueue and again before the click
+   (rc 2; the object is neither queued nor dropped). A `scope off` mid-flight
+   turns the queued action into `needs_human`.
+10. Providers are interchangeable: the same fixture reality through `fake` and
+    `file_import` produces the same events; a purpose bound to a provider that
+    cannot serve it is a `doctor` failure, and `answer` on a closed order is
+    idempotent.
+
+11. Tempo is not a signature of its own: patrol order varies between
+   rounds, the first wake-up of the day is scattered, and deferring
+   costs an action nothing (tests/test_wiring.py).
+
+12. Consent: with no record the deployment rehearses and clicks nothing; one
+    grant releases the same pipeline; a guarded change (`40 -> 400`) puts it
+    back on hold until the difference has been shown and accepted; a knob that
+    cannot change what gets sent never holds a send; `revoke` stops sending
+    again with a note, and the ledger records every one of those transitions
+    (tests/test_consent.py).
+13. `fb2 onboard` applies the collected answers in one idempotent call, keeps
+    the rehearsal switch separate from the agreement, and ends by reporting
+    what is still waiting instead of leaving the agent to invent the question
+    (tests/test_consent.py).
+14. The cold verbs answer what a dashboard used to draw: `find` announces a
+    filter it could not apply instead of quietly ignoring it, and points at a
+    command that works; `log` reads the streams as data, oldest first, keeping
+    a line it cannot parse; `db` sizes the file, prunes the payload while
+    keeping the thread traceable, refuses to write through the SQL door, and
+    writes a backup that opens; `config` catches an invented key and a wrong
+    type, honours the local layer in the next round, never rewrites the
+    commented file, and admits which knobs are not wired; `notable`
+    export/import round-trips the evidence and refuses an invented status,
+    while `suggest` counts without deciding (tests/test_ops.py).
+
+Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
+notifications reappearing until `ack --all`, >=4 notifications merging into one,
+and `--no-send` leaving the pipeline otherwise identical. And the order a
+deployment gets fixed in: `fb2 doctor` does not only list failures, it prints
+the punch list — login, persona, scope, consent, binding gaps — each with the
+command that clears it, because "4 FAIL / 7 WARN" with no order is what sent
+the last operator looking in the wrong place.

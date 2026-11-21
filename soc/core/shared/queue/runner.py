@@ -1,0 +1,134 @@
+"""Drain runner: pulls due actions from the queue, applies pacing/budget/
+window, calls the project's executor, and maps failures onto the status
+machine (research §4: on limits, STOP calling; continuing increases call
+count and delays recovery)."""
+
+import random
+import time
+
+from .store import (DONE, DROPPED, NEEDS_HUMAN, RETRYING, RUNNING)
+
+
+class RetryLater(Exception):
+    def __init__(self, delay_s, message=""):
+        super().__init__(message or f"retry in {delay_s:.0f}s")
+        self.delay_s = float(delay_s)
+
+
+class Blocked(Exception):
+    """Identity-level cooldown: nothing may run until until_ts."""
+
+    def __init__(self, until_ts, message=""):
+        super().__init__(message or f"blocked until {until_ts}")
+        self.until_ts = float(until_ts)
+
+
+class NeedsHuman(Exception):
+    pass
+
+
+class Permanent(Exception):
+    pass
+
+
+class Runner:
+    def __init__(self, store, identity, executor, *, audit, sampler=None,
+                 budget=None, window=None, max_attempts=3, rng=None,
+                 now_fn=time.time):
+        self.store = store
+        self.identity = identity
+        self.executor = executor
+        self.audit = audit
+        self.sampler = sampler
+        self.budget = budget
+        self.window = window
+        self.max_attempts = max_attempts
+        # separate rng for scheduling noise: the pacing sampler must stay
+        # reproducible on its own seed, window jitter must not steal it
+        self.rng = rng or random.Random()
+        self._now = now_fn
+
+    def _log(self, event, action, **kw):
+        self.audit.write({"event": event, "id": action.id,
+                          "kind": action.kind, "identity": self.identity,
+                          **kw})
+
+    def run_once(self):
+        """Process at most one due action. True if an action was attempted."""
+        now = self._now()
+        st = self.store
+        ident = self.identity
+        if st.is_paused(ident):
+            return False
+        cd = st.cooldown_until(ident)
+        if cd and now < cd:
+            return False
+        pace = st.pace_until(ident)
+        if pace and now < pace:
+            return False
+        action = st.due(ident, now)
+        if action is None:
+            return False
+
+        if self.window and not self.window.allowed(now):
+            # next_open + 1 second would land the first send of the day at
+            # 10:00:01 sharp, every day, forever — a clockwork tell of its
+            # own. A person who opens the app at 10:00 does not post at
+            # 10:00:01; scatter the wake-up over the first half hour.
+            open_at = self.window.next_open(now)
+            # bump_attempt=False: waiting for the window is not a failure.
+            # With max_send_attempts = 2, a draft queued on Friday would be
+            # DELETED by the weekend rest, not carried to Monday.
+            st.reschedule(action.id, open_at + self.rng.uniform(60, 1800),
+                          "outside active window", bump_attempt=False)
+            return False
+        if self.budget and not self.budget.try_consume(now, action.kind):
+            until = (self.window.next_open(now) if self.window
+                     else now + 3600.0)
+            st.reschedule(action.id, max(until, now + 900.0)
+                          + self.rng.uniform(0, 600),
+                          "budget exhausted", bump_attempt=False)
+            return False
+
+        st.set_status(action.id, RUNNING)
+        try:
+            result = self.executor(action)
+        except RetryLater as e:
+            self._retry(action, e, e.delay_s)
+        except Blocked as e:
+            # an identity-level pause is an ENVIRONMENT condition, not a
+            # failure of this action. Burning a retry attempt on it means
+            # "FB said slow down for four hours" deletes a draft that would
+            # otherwise have gone out by itself after `fb2 resume`. Same for a
+            # security checkpoint: park the account, keep the work.
+            until = max(e.until_ts, self._now() + 60.0)
+            st.set_cooldown(self.identity, until, str(e))
+            st.reschedule(action.id, until, str(e), bump_attempt=False)
+            self._log("cooldown", action,
+                      until_s=round(until - self._now()), error=str(e))
+        except NeedsHuman as e:
+            st.needs_human(action.id, str(e))
+            self._log("needs_human", action, error=str(e))
+        except Permanent as e:
+            st.drop(action.id, str(e))
+            self._log("dropped", action, error=str(e))
+        except Exception as e:  # unexpected: back off, keep attempts
+            self._retry(action, e, 300.0)
+        else:
+            st.finish(action.id, result)
+            self._log("done", action, result=str(result))
+            if self.sampler:
+                self.store.set_pace_until(self.identity,
+                                          self._now() + self.sampler.sample())
+            return True
+        return False
+
+    def _retry(self, action, exc, delay):
+        attempts = action.attempts + 1
+        if attempts >= self.max_attempts:
+            self.store.drop(action.id, f"max attempts reached: {exc}")
+            self._log("dropped", action, error=f"max attempts: {exc}")
+        else:
+            self.store.reschedule(action.id, self._now() + delay, str(exc))
+            self._log("retry", action, delay_s=round(delay, 1),
+                      error=str(exc))

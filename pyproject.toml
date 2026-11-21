@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "social-core"
+version = "3.0.0.dev0"
+description = "Platform-neutral engagement core: paced queues, gates, consent and work orders, with the intelligence outside the tool; platform packs add ingest and publishing"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+  "requests>=2.28",   # the Graph API provider (facebook pack)
+]
+
+# Optional extras pull each platform's heavyweight dependency, so a PTT-only
+# deployment never downloads Chromium and a Facebook-only one never installs
+# PyPtt. `playwright` is imported lazily by the browser provider, and
+# `doctor` still runs offline before any of this is installed.
+[project.optional-dependencies]
+facebook = ["playwright>=1.40"]
+ptt = ["PyPtt==2.3.19"]
+test = ["pytest>=7"]
+
+# One console script per platform voice (docs/PLAN-v3.md): `fb2` keeps the
+# 28 verbs and rc 0/1/2/5, `ptt` keeps its 21 subcommands and rc 0/1/2/3/4,
+# `soc` reads the shared cross-platform ledger. `ptt`/`soc` appear when their
+# milestones land (M1/M3); declaring them now would break `pip install -e .`.
+[project.scripts]
+fb2 = "soc.core.cli:main"
+
+# A pack registers one name in "soc.platforms"; a third party can also add a
+# reader/writer to an existing platform by registering in the same groups the
+# built-ins use, with no core edit. No silent fallback: a binding that cannot
+# serve its purpose is a red `doctor` line.
+[project.entry-points."soc.platforms"]
+facebook = "soc.platforms.facebook:Pack"
+fake = "soc.platforms.fake:Pack"
+
+[project.entry-points."soc.readers"]
+fake = "soc.platforms.fake.providers:FakeReader"
+file_import = "soc.platforms.fake.file_import:FileImportReader"
+browser = "soc.platforms.facebook.providers.browser:BrowserReader"
+api = "soc.platforms.facebook.providers.api:ApiReader"
+
+[project.entry-points."soc.writers"]
+fake = "soc.platforms.fake.providers:FakeWriter"
+browser = "soc.platforms.facebook.providers.browser:BrowserWriter"
+api = "soc.platforms.facebook.providers.api:ApiWriter"
+
+[project.entry-points."soc.notifiers"]
+json = "soc.core.notify:JsonNotifier"
+stdout = "soc.core.notify:StdoutNotifier"
+
+[tool.setuptools.packages.find]
+include = ["soc*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# tests import soc straight from the repo (an editable install also works,
+# but the suite must run with nothing installed at all)
+pythonpath = ["."]

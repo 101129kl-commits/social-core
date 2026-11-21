@@ -1,0 +1,37 @@
+# social-core — 平台中立核心 + 三段式平台 pack（开发中）
+
+把 `D:/fb-tools-2`（fb2 v2.0.0）与 `D:/ptt-skill`（PTT skill 0.1.0）拆成
+**一个确定性核心**加 **N 個平台 pack**。每個平台只負責三件事:
+**① 抓內容 → ② 用 work order 準備回覆(大脑在工具外面)→ ③ 透過排程佇列傳回平台**。
+
+- 實作契約:`docs/PLAN-v3.md`（decision-complete;範圍外的东西在
+  `docs/DEFERRED-NEXT-ROUND.md`）
+- 繼承下來的行為契約:`docs/PROTOCOL.md`（fb2 的 8 步一輪、28 動詞、rc 0/1/2/5）
+- 舊的兩顆樹(`D:/fb-tools-2`、`D:/ptt-skill`)依計畫**凍結不改**,只当參考。
+
+## 目前進度（`python -c "import soc.platforms as p; print(p.MILESTONES['M0.1'])"`）
+| 里程碑 | 內容 | 狀態 |
+|---|---|---|
+| M0.1 | fb2 引擎搬進 `soc/core`、providers 進 packs、import/entry-points 改路徑 | **完成**（59/59 連兩跑全綠；全樹 byte-compile 通過；`soc.core doctor` 離線可跑、rc=1 與舊樹同因:未部署）|
+| M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | 待做 |
+| M1 | PTT pack（抓取 → triage/gen → PyPtt 寫入 + 回讀驗證） | 待做 |
+| M2 | Facebook pack（providers/scope/notables/consent/persona） | 待做 |
+| M3 | 共用層(identities、consent 索引、跨平台當日軟上限) | 待做 |
+| M4 | `mastodon` 骨架 pack 用 conformance 證明「新增平台不動核心」 | 待做 |
+| M5 | SKILL.md 與文件 | 待做 |
+
+## 跑測試
+```bash
+python -m pytest -q            # 59 項離線檢查（自 fb2 原封搬來,只改模組路徑）
+python -m soc.core doctor --json   # 免安裝、離線:缺什麼列什麼（含可執行順序的 punch list）
+SOC_PACING_DEBUG=1 python -m pytest -q -s tests/test_acceptance.py::test_send_gaps_are_uneven_and_nothing_blocks
+```
+
+> `gap_audit_cv > 0.5` 這條是 **inherit 的擲硬幣**（舊樹 n=8 過 4/8、
+> 新樹 n=8 過 7/8,取值區間幾乎重疊）。教學與 M0.2 的改法見
+> `docs/KNOWN-FLAKINESS.md`;**不要**為了變綠去放寬門檻。
+
+## 隔離模型（已定,勿動）
+每平台 `state/<platform>/`(自己的 DB / queue / 節奏 / gate 規則 / 同意紀錄)
+＋ `state/shared/`(identity 登記、同意索引、當日跨平台發送總量=軟上限)。
+跨平台總量是「第二個 `Budget` 實例指向共用 DB」,不是新抽象。
