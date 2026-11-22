@@ -13,7 +13,7 @@
 | 里程碑 | 內容 | 狀態 |
 |---|---|---|
 | M0.1 | fb2 引擎搬進 `soc/core`、providers 進 packs、import/entry-points 改路徑 | **完成**（59/59 連兩跑全綠；全樹 byte-compile 通過；`soc.core doctor` 離線可跑、rc=1 與舊樹同因:未部署）|
-| M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | **部分完成**:① per-kind 額度 + 平台總量、② 跨午夜視窗 + `out_of_window_action`、③ 容器文法整包搬到 pack(`soc/core/packs.py` + `[platform] id`)已做;順帶把 registry 的 `choices` 變成會擋、並修了 registry/驗證/同意/CLI 四份清單不同步的洞;④⑤⑥⑦ 待做 |
+| M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | **部分完成**:① per-kind 額度 + 平台總量、② 跨午夜視窗 + `out_of_window_action`、③ 容器文法整包搬到 pack(`soc/core/packs.py` + `[platform] id`)、④ 閘門 `tier|hold|block` + 原子註冊表(`soc/core/atoms.py`,平台規則改由 pack 宣告)已做;順帶把 registry 的 `choices` 變成會擋、修了四份清單不同步的洞、以及兩個「靜音的規則」(見 `docs/PLAN-v3.md`);⑤⑥⑦ 待做 |
 | M1 | PTT pack（抓取 → triage/gen → PyPtt 寫入 + 回讀驗證） | 待做 |
 | M2 | Facebook pack（providers/scope/notables/consent/persona） | 待做 |
 | M3 | 共用層(identities、consent 索引、跨平台當日軟上限) | 待做 |
@@ -22,14 +22,17 @@
 
 ## 跑測試
 ```bash
-python -m pytest -q            # 59 項離線檢查（自 fb2 原封搬來,只改模組路徑）
+python -m pytest -q            # 92 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档)
 python -m soc.core doctor --json   # 免安裝、離線:缺什麼列什麼（含可執行順序的 punch list）
 SOC_PACING_DEBUG=1 python -m pytest -q -s tests/test_acceptance.py::test_send_gaps_are_uneven_and_nothing_blocks
 ```
 
-> `gap_audit_cv > 0.5` 這條是 **inherit 的擲硬幣**（舊樹 n=8 過 4/8、
-> 新樹 n=8 過 7/8,取值區間幾乎重疊）。教學與 M0.2 的改法見
-> `docs/KNOWN-FLAKINESS.md`;**不要**為了變綠去放寬門檻。
+> `gap_audit_cv > 0.5` 這條是 **inherit 的擲硬幣**(舊樹 n=8 過 4/8、
+> 新樹 n=8 過 7/8,取值區間幾乎重疊)。④ 之後 n=12 過 7/12,同機同鐘點另用乾淨
+> worktree 測 ③ 的基線 n=12 過 11/12——差異在這點樣本裡還不能當結論(兩邊失败值都
+> 卡在 0.44~0.49),但方向與 ④ 新增的工作一致:每次 answer/approve 現在多問平台兩次,
+> 輪次內的變慢會讓抽樣間隔看起來較均勻。教學與 M0.2 的改法見 `docs/KNOWN-FLAKINESS.md`;
+> **不要**為了變綠去放寬門檻。
 
 ## 隔離模型（已定,勿動）
 每平台 `state/<platform>/`(自己的 DB / queue / 節奏 / gate 規則 / 同意紀錄)

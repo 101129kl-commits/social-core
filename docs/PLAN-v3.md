@@ -94,6 +94,53 @@ dedup、style profile、prompt 渲染、queue、pacer、gate 三档、consent、
   裡不得出現 FB 容器文法、core 不得 import 平台模組 —— 兩者都用「(檔, token) → 理由與
   負責的里程碑」白名單把債寫成看得見的清單,白名單若有任何一條不再對應到碼就紅,免得
   變成舒適的謊)。
+  **本輪已實作(④,2026-07-29)**:閘門從 `tier|hold` 變成 `tier|hold|block`,而第三個
+  答案只從 pack 來。新增 `soc/core/atoms.py` 作為閘門原子的唯一註冊表(名字、能否答
+  `block`、給寫手的修法);`gate.RULE_ATOMS` 那份自維護清單刪掉,`[[rule]] when` 與診斷
+  一律問註冊表——兩份真相會漂,而这里漂了就是一個規則永不開火。pack 用 `text_limits()`
+  (依**動作品種**的字元/位元組上限)與 `gate_atoms()`(宣告式或預期式)把自己的物理寫成
+  原子;pack 原子一律加前綴 `<platform>.<id>`,所以 pack 永遠改不了核心的原子。
+  語意分工寫死:`hold` 是操作者的煞車,`[[rule]] then.gate="tier"` 能取消;`block` 是站方的
+  物理,規則取消不了——規則命中時閘門照樣問一次平台,`reasons` 多一行「[[rule]] xxx asked
+  for tier; the platform refuses this text...」(命中仍是命中,只是偏好贏不了量測);
+  只有人能 `ok --force` 並留原因,除非 `[gate] allow_block_override = false`(新增的
+  guarded 旋鈕:它決定最後一句話由誰講,不能創造或刪除規則——規則住在 pack)。
+  `block` 不丢答案也不花 attempt:草稿存 `needs_human` + `gate=block`、事件標
+  `decision=platform_block`、通知另一種 kind(`platform_block`,不跟 `pipeline`/`pending`
+  混)、回 `rc 2` 帶具體修法與三個選項、mirror 記 `draft_blocked`;因為不進佇列,所以不燒
+  attempt、不標記帳號、不會被當成已回覆——這是 `block` 存在的經濟理由。
+  三個新表面:`pending` 改成列出「所有還在等人回答的草稿」(管線拒絕、送出層拒絕、站方拒絕
+  都算,附 `blocked`/`block_atoms`/`block_fix` 與對應動詞——從不丢答案的系統還是可能因為沒列
+  出來而丢一條)、`status.gate` 快照(tiers 各自什麼意思、在用哪些原子、哪些能答 block、平台
+  宣告了哪些上限、哪些核心煞車被開關關掉)、`doctor` 新增 `gate atoms` 檢查(共 22 項)。
+  兩個設計上的「為什麼」:**approve 時再問一次平台**(人的 `--edit` 讓一秒前的判斷過期,而
+  `ok` 的下一步就是真的要按的那一次);**reject 把量測帶回寫手**——操作者的 `--reason` 與
+  站方的數字一起進 `work_orders.style_hint` 和 payload 的 `rewrite_hint`,也就是 agent 在
+  `tasks --json` 裡讀到的那段話;只說「改寫」等於叫寫手再猜一次,2026-08-02 那次 42 位元組
+  的事故就是靠「大致符合」矇過關的。
+  **④ 抓到兩個靜音的規則**(比崩潰更貴:它照樣跑,只是往反方向):
+  (a) `then.gate = "approval"`(旧 README 的寫法)過去既不是 `auto` 也不是 `approval`,
+  落到「照閘門判斷」的預設 → 操作者要人工,機器卻自動發。修法是在 `Rule.__post_init__`
+  做同義詞歸一(`approval`→`hold`、`auto`→`tier`、`pending`/`wait`/`queue`/`send` 同理),
+  而 `block` 或自己編的 `maybe` 變成 config 問題,不是擲硬幣;(b) 規則引用打錯字的原子
+  過去只是永不命中,現在是配置問題(`Config.problems()` 改問 `atoms.problems(cfg)`;
+  `RULE_ATOMS` 那份清單就是會跟 `gate.evaluate()` 漂的第二真相,已刪)。
+  另補兩條防線:檢查跑不起來(缺編碼、原子抛例外、條件查不了)一律算 `hold` 且只往嚴的方向改,
+  絕不定成綠燈;pack 的 atom 若載入不了,pack 在載入時就被拒(`PackError`)而不是送到一半才炸。
+  同程序内雨套部署不會混到别家規則:atom 依 pack 前綴隔離、`packs.bind()` 時才註冊,
+  `atoms.active_pack_id()` 會把還沒 resolve 的 pack 拉進來,免得 surfaces 因為「pack 還沒載」
+  就謊報「這裡沒有規則」。
+  Facebook 目前 `text_limits()` 回 `{}` 是**決定**不是漏:FB 的註解/貼文上限遠高於
+  `max_draft_len`,永遠不會觸發的上限只會佔據 `status`、誤導 agent,並让人以為長度是 FB
+  真正會咬人的地方(它的拒絕在送出時的 provider/回讀層)。`doctor` 那一行因此明確說
+  「這個部署永遠不會有 block」。離線可測的 `block` 由 fake pack 的 `text_limits()` 提供,
+  測試需要更緊的數字時自己註冊一顆 strict pack(不拿 26 個字去假裝那是 FB 的限制)。
+  驗證:`tests/test_gate_block.py`(16 項,全程離線、假寫入器):三档只從 pack 來、
+  `block` 不花 attempt、規則不能取消站方、`--force` 之後在 trace/pending/通知三處都看得见
+  而且佇列仍由 pacer 決定何時出門、approve 會擋下即将出门的那段文字並回 `rc 2`、reject 重開的
+  單子帶者数字與操作者原因、`pending` 列出所有等人在等的草稿、`allow_block_override=false`
+  讓站方規則變成絕對、byte 上限用站方用的單位量(big5 42 byte → 砍 4 個中文字)、檢查跑不了
+  =hold、載入不了的 atom 讓 pack 出局、`config explain` 講清楚誰有最後一句話。
 
 ## 狀態與隔離
 ```

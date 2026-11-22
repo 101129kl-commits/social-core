@@ -202,6 +202,26 @@ TABLE = {
         "hold_container_risk": k(NAME, "containers at or above this risk level "
                                        "hold the draft", True, GATE_MOD,
                                  "", ("none", "normal", "high")),
+        "allow_block_override": k(BOOL, "when the platform says this text cannot "
+                                        "be sent as written — a push over its "
+                                        "Big5 byte limit, a reply missing a "
+                                        "board's required [類別] prefix — may a "
+                                        "human still force that one send with "
+                                        "`fb2 ok --force`? true = yes, and the "
+                                        "override is written on the draft, quoted "
+                                        "in the notification and mirrored into "
+                                        "the log, so `fb2 trace d<id>` can show a "
+                                        "fortnight later who overruled which "
+                                        "rule; false = the site's rule is absolute "
+                                        "here and even a human has to change the "
+                                        "text. Guarded because it decides what may "
+                                        "go out at all. Note what it cannot do: it "
+                                        "does not create or remove a platform "
+                                        "rule — those live in the pack, which is "
+                                        "the only thing that knows them; this knob "
+                                        "only says who gets the last word about "
+                                        "one",
+                                  True, GATE_MOD),
         "reply_window_h": k(FLOAT, "an event older than this expires: replying "
                                    "two days late is its own bot tell", True,
                             GATE_MOD, "hours"),

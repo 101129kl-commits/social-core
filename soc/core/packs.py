@@ -66,7 +66,14 @@ DEFAULT_ID = "facebook"
 REQUIRED_STRS = ("id", "display_name")
 REQUIRED_CALLABLES = ("container_key", "container_prefixes",
                       "classify_container")
-OPTIONAL_CALLABLES = ("permalink_ids", "container_samples")
+OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
+                      # M0.2 ④: a platform's hard rules. `text_limits` is a table
+                      # (limits are data: `status`, `doctor` and an agent's work
+                      # order can all show a table, none of them can show a
+                      # closure); `gate_atoms` is for the rules that are not a
+                      # size limit — a board that requires a [類別] prefix, a
+                      # login-count gate — declared as checks the pack owns.
+                      "text_limits", "gate_atoms")
 
 
 class PackError(Exception):
@@ -86,6 +93,25 @@ _ORIGIN = {}         # id -> "built-in" | "entry-point" | "in-process", so
 _RESOLVED = {}       # id -> validated manifest
 _BOUND = {"id": DEFAULT_ID, "source": "default"}
 _LAW_NOTE = {}       # id -> what the load-time law check found, for doctor
+
+
+def _atom_clear(pid):
+    """Atoms are derived from a resolved pack, so dropping a pack must drop its
+    checks — a stale platform rule would otherwise keep refusing text for a site
+    this deployment no longer talks to."""
+    try:
+        from . import atoms
+        atoms.clear_pack(pid)
+    except Exception:
+        pass
+
+
+def _atom_reset():
+    try:
+        from . import atoms
+        atoms.reset()
+    except Exception:
+        pass
 
 
 def _import_spec(spec):
@@ -120,6 +146,7 @@ def register(pack_id, manifest, replace=False):
     _ORIGIN[pid] = "in-process"
     _RESOLVED.pop(pid, None)
     _LAW_NOTE.pop(pid, None)
+    _atom_clear(pid)
     return pid
 
 
@@ -128,6 +155,7 @@ def unregister(pack_id):
     _DYNAMIC.pop(pid, None)
     _RESOLVED.pop(pid, None)
     _LAW_NOTE.pop(pid, None)
+    _atom_clear(pid)
     return pid
 
 
@@ -181,6 +209,7 @@ def reset():
     _KNOWN, _RESOLVED, _LAW_NOTE = None, {}, {}
     _DYNAMIC.clear()
     _ORIGIN.clear()
+    _atom_reset()
     for pid in BUILTIN:
         _ORIGIN[pid] = "built-in"
     _BOUND["id"], _BOUND["source"] = DEFAULT_ID, "default"
@@ -326,6 +355,16 @@ def _validate(pid, m):
     else:
         _LAW_NOTE[pid] = ("pack ships no container_samples(), so the "
                           "idempotence law is checked only on the probe key")
+    # M0.2 ④: the pack's atoms are registered as part of loading, so a pack with
+    # a malformed check cannot be used at all — a platform rule that fails to
+    # load must not read as a platform rule that was satisfied.
+    try:
+        from . import atoms
+        atoms.clear_pack(pid)
+        atoms.register_pack(pid, m)
+    except Exception as e:
+        raise PackError(f"pack {pid!r} ships gate atoms that cannot be loaded: "
+                        f"{e}") from e
     return m
 
 
@@ -396,3 +435,32 @@ def describe(cfg=None):
     detail["known"] = sorted(known())
     detail["origin"] = origin(pid)
     return detail
+
+
+def atoms_note():
+    """A sentence about what the active pack can say 'no' about. Asked by `status`
+    and `doctor`, because the interesting question about a platform pack is not
+    only whether it can name its containers — it is whether it has any way at all
+    to say "the site will refuse this text", which is the difference between a
+    draft that is refused up front and an attempt that is thrown away at submit
+    time against a live account. A pack that declares neither hook is not broken
+    (fb2 got along on core holds plus its rules engine); it just has no third
+    answer, and the operator should be able to see that instead of discovering it
+    the first time the platform says no to us."""
+    pid = active_id()
+    try:
+        from . import atoms
+        rows = [a for a in atoms.described() if a["owner"] == f"pack:{pid}"]
+    except Exception as e:
+        return f"atoms could not be read ({e})"
+    blocks = [a["id"] for a in rows if a["tier"] == "block"]
+    holds = [a["id"] for a in rows if a["tier"] == "hold"]
+    if not rows:
+        return (f"pack {pid} contributes no gate atoms: nothing here can ever "
+                f"answer 'block', so a text the site would refuse burns a send "
+                f"attempt and marks the account instead of being stopped up "
+                f"front — the pack author decides which of its rules are "
+                f"physics; declare text_limits() or gate_atoms() to say so")
+    return (f"pack {pid} contributes {len(rows)} atom(s): "
+            f"{len(blocks)} block ({', '.join(blocks) or 'none'}), "
+            f"{len(holds)} hold ({', '.join(holds) or 'none'})")

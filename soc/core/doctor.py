@@ -13,7 +13,7 @@ from pathlib import Path
 
 import time
 
-from . import packs, providers
+from . import atoms, packs, providers
 from .lock import holder
 
 
@@ -78,7 +78,7 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
                     f"written in another pack's grammar and switching "
                     f"`[platform] id` does not translate them, so every one of "
                     f"them has quietly stopped matching a target: go back with "
-                    f"`fb2 config set platform id <the old one>`, or run this "
+                    f"`fb2 config set platform.id <the old one>`, or run this "
                     f"platform in its own state directory (M0.3) instead of "
                     f"reusing this one")
             elif dead:
@@ -89,6 +89,50 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
                     f"{'...' if len(dead) > 3 else ''}): they can never match a "
                     f"target, so they look like permission and behave like "
                     f"nothing. Re-add them in this platform's vocabulary")
+
+    # ---- the gate's atoms (M0.2 ④) ----------------------------------------
+    # Who is allowed to say "no", and how final that no is, stopped being an
+    # if-chain inside the gate and became a registry with owners. Two facts a
+    # config diff cannot show are worth stopping a deployment over. One: which
+    # checks a knob has switched off — a hold that a boolean turned off reads,
+    # from `pending`, exactly like a hold that did not match, which is the same
+    # class of bug this repo keeps meeting (the cap table, the config-problem
+    # lists, the consent snapshot). Two: whether this platform can answer `block`
+    # at all. The second is a warning and not a failure, deliberately: fb2 spent a
+    # year on core holds plus its own rules and is not broken, it simply has no
+    # third answer, and will meet the platform's real rules one thrown-away
+    # attempt at a time against a live account instead of in a JSON payload. That
+    # is the pack author's call — which of its rules are physics and which are the
+    # humanizer's problem — but the author has to make it, because an undeclared
+    # rule is a rule that only exists in somebody's prose.
+    at = atoms.described(cfg)
+    bad, atom_warns = atoms.problems(cfg)
+    off = [a["id"] for a in at if not a["enabled"]]
+    blocks = [a["id"] for a in at if a["tier"] == "block"]
+    pack_owned = [a for a in at if a["owner"].startswith("pack:")]
+    lim = atoms.limits_report()
+    lim_txt = ", ".join(("%s=%s bytes in %s" % (k, v["max_bytes"], v["encoding"])
+                         if v.get("max_bytes") else
+                         "%s=%s characters" % (k, v.get("max_chars")))
+                        for k, v in lim.items()) or "none declared"
+    no_atoms_warn = [] if (pack_owned or not pd["ok"]) else [
+        f"pack {pd['id']} declares no gate_atoms() and no text_limits(), so "
+        f"nothing in this deployment can ever answer 'block': a draft the site "
+        f"would refuse at submit time burns a send attempt and marks the account "
+        f"instead of being stopped up front. Which of this platform's rules are "
+        f"physics and which are the humanizer's problem is the pack author's "
+        f"call, but it has to be made: an undeclared rule only exists in "
+        f"somebody's prose, and prose is how a byte limit ends up being "
+        f"self-reported as '大致符合'"]
+    check("gate atoms", not bad,
+          "tiers: tier / hold / block; %d atom(s): %d core, %d from pack %s; "
+          "%d can answer block (%s); platform text limits: %s; %s" % (
+              len(at), len(at) - len(pack_owned), len(pack_owned),
+              packs.active_id(), len(blocks), ", ".join(blocks) or "none",
+              lim_txt,
+              (f"{len(off)} core hold(s) switched off by a knob: "
+               f"{', '.join(off)}") if off else "no core hold is switched off"),
+          probs=bad, warns=atom_warns + no_atoms_warn)
     for purpose in ("feed", "comments", "replies", "profile"):
         name = cfg.read_provider(purpose)
         if not name:

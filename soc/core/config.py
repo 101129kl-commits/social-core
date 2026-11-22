@@ -34,6 +34,9 @@ DEFAULT_SCOUT = {"patrol_median_s": 1800.0, "gap_sigma": 0.7, "floor_s": 300.0,
 DEFAULT_GATE = {"max_auto_len": 160, "hold_first_seen_author": True,
                 "hold_notable_author": True, "hold_watch_author": True,
                 "hold_container_risk": "high", "max_draft_len": 200,
+                # M0.2 ④: may a human force one send past a platform's own rule?
+                # The rule comes from the pack; this says who gets the last word.
+                "allow_block_override": True,
                 "reply_window_h": 48.0, "words_path": "",
                 "research_after_seen": 3}
 
@@ -53,10 +56,13 @@ DEFAULT_CONSENT = {"require": True, "recheck_guarded": True}
 DEFAULT_RETENTION = {"events_days": 30, "drafts_days": 90, "audit_days": 60,
                      "max_db_mb": 200.0}
 
-RULE_ATOMS = {"sensitive_word", "author_notable", "author_watch", "author_unknown",
-              "first_seen_author", "draft_long", "container_risk_high",
-              "event_old", "read_budget_low", "text_contains",
-              "author_contains"}
+# Which atoms a `[[rule]] when` list may name was a constant here. It is not any
+# more (M0.2 ④): the registry in soc/core/atoms.py is the table that knows, and it
+# has to be the table, because a pack must be able to add its platform's own atoms
+# (`ptt.big5_over_limit`) to the list a rule may name — a constant sitting in the
+# config module could never have known what a pack would ship. Ask
+# `soc.core.atoms.known_ids()`, or read them out of `fb2 status --json` ->
+# gate.atoms, or `fb2 doctor` -> the `gate atoms` line.
 
 
 def load_dotenv(path=None):
@@ -144,6 +150,7 @@ def _deep_merge(base, over):
 
 @dataclass
 class Rule:
+    """A `[[rule]]` row: conditions, and what to do when they all match."""
     when: list
     then: dict
     name: str = ""
@@ -151,6 +158,28 @@ class Rule:
     def __post_init__(self):
         if not self.name:
             self.name = "+".join(self.when)
+        gate = self.then.get("gate")
+        if isinstance(gate, str):
+            key = gate.strip().lower()
+            self.then["gate"] = GATE_SYNONYMS.get(key, key)
+
+
+# The rule vocabulary, normalised once, at load. `approval` is the word a person
+# reaches for first — it is what `fb2 pending` calls the state a held draft is in
+# — and the shipped config.toml has always used it, while the gate recognised only
+# the string "hold" and treated everything else as tier. So
+# `then = { gate = "approval" }` meant auto-send (M0.2 ④ found this while writing a
+# test about what a rule may and may not overrule). Of the two directions a mistake
+# like this can go, that is the expensive one: an operator who asked for approval
+# got an answer sent anyway, overruled by a string.
+#
+# The synonyms exist so that a reasonable word cannot be wrong. What they do not do
+# is let an unreadable value fall through to tier in silence: `Config.problems()`
+# now refuses a `then.gate` that is neither tier nor hold, and names the canonical
+# spelling.
+GATE_SYNONYMS = {"approval": "hold", "pending": "hold", "await_human": "hold",
+                 "wait": "hold", "auto": "tier", "queue": "tier", "send": "tier"}
+GATE_ACTIONS = ("tier", "hold")
 
 
 @dataclass
@@ -305,6 +334,7 @@ class Config:
         memo = getattr(self, "_problems_memo", None)
         if memo is not None:
             self._knob_warnings = memo[1]
+            self._atom_warnings = memo[2] if len(memo) > 2 else []
             return list(memo[0])
         from . import knobs
         bad, warns = knobs.problems(self)
@@ -326,25 +356,65 @@ class Config:
             bad.append("[digest] hour must be 0-23")
         if self.gate["max_auto_len"] <= 0:
             bad.append("[gate] max_auto_len must be > 0")
+        # Which atoms a `[[rule]] when` may name is the registry's answer now, not
+        # a constant in this file (M0.2 ④). The set used to live here as well as in
+        # the gate — a fourth copy of a fact that already had one home, which is this
+        # repo's most reliable way to invent a bug — and the moment a pack could
+        # contribute `ptt.big5_over_limit`, this constant would have started calling a
+        # rule that works a typo. So the check goes through the same table that
+        # answers, and a rule naming something nothing can evaluate is reported as a
+        # config problem instead of simply never firing: "the rule does not match" and
+        # "the rule could never have matched" look identical from `pending`, and only
+        # one of them is a policy decision somebody made on purpose.
+        from . import atoms
+        atom_bad, atom_warns = atoms.problems(self)
+        bad += atom_bad
+        self._atom_warnings = atom_warns
         for r in self.rules:
-            ghost = [w for w in r.when if w.split(":")[0] not in RULE_ATOMS]
-            if ghost:
-                bad.append(f"[[rule]] {r.name}: unknown when {ghost} "
-                           f"(atoms: {sorted(RULE_ATOMS)})")
+            if "gate" in r.then:
+                g = str(r.then["gate"] or "").strip().lower()
+                if g == "block":
+                    bad.append(
+                        "[[rule]] " + r.name + ': then.gate = "block" is not '
+                        "something a rule can do. `block` is the platform "
+                        "refusing this text as written — a claim about the site, "
+                        "not an operator's preference — and only the pack can "
+                        "make that claim (text_limits() / gate_atoms(), see "
+                        "soc/core/atoms.py). What you probably mean: "
+                        'gate = "hold" (a human decides). The other reading is '
+                        "worse: a rule that says block is a rule that does "
+                        "nothing, which is how a policy gets believed and never "
+                        "applied")
+                elif g not in GATE_ACTIONS:
+                    bad.append(
+                        "[[rule]] " + r.name + ": then.gate = " + repr(g) +
+                        " is not one of " + " / ".join(GATE_ACTIONS) +
+                        " (the synonyms this file normalises on load: "
+                        "approval|pending|wait -> hold, auto|queue|send -> tier). "
+                        "Before this was checked an unrecognised value fell "
+                        "through to tier, so an operator who wrote \"approval\" "
+                        "got an auto-send — the wrong direction to be wrong in, "
+                        "and silent either way")
             ghost_then = [k for k in r.then
                           if k not in ("gate", "notify", "verdict")]
             if ghost_then:
                 bad.append(f"[[rule]] {r.name}: unknown then "
                            f"{ghost_then} (gate|notify|verdict)")
-        self._problems_memo = (list(bad), warns)
+        self._problems_memo = (list(bad), warns, atom_warns)
         return list(bad)
 
     def warnings(self):
         """Soft config findings: a provider option key the provider does not
         read is worth saying out loud, but a third-party provider may have
-        added options of its own, so it is not a failure."""
-        self.problems()                        # fills _knob_warnings
-        return list(getattr(self, "_knob_warnings", []))
+        added options of its own, so it is not a failure. The same is true of a
+        platform text limit written in a codec this Python cannot encode with:
+        the limit still gets enforced, the long way round — a human holding the
+        draft, because the atom that would have measured it answered "I cannot
+        tell" rather than guessing (M0.2 ④).
+        """
+        self.problems()          # fills _knob_warnings and _atom_warnings
+        return (list(getattr(self, "_knob_warnings", [])) +
+                list(getattr(self, "_atom_warnings", [])))
 
 
 def load(config=None, state=None, data=None, env=True):

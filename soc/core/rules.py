@@ -37,6 +37,13 @@ class Ctx:
     reply_window_h: float = 48.0
     max_auto_len: int = 160
     extra: dict = field(default_factory=dict)
+    # M0.2 ④: the write kind this draft would become (`comment`, `group_post`, or
+    # a pack's own kind such as a PTT `push`). A platform's text limit is a
+    # property of the *act*, not of the stranger's post — 42 Big5 bytes belongs
+    # to a push, not to the article it answers — so an atom has to know which act
+    # this is. "" means not decided yet, which is why a pack's limit table needs
+    # a `default` key (soc/core/atoms.py).
+    action_kind: str = ""
 
 
 def sensitive_hits(words, event, draft_text):
@@ -49,42 +56,66 @@ def sensitive_hits(words, event, draft_text):
 
 
 def atom_hit(atom, ctx):
-    name, _, arg = atom.partition(":")
-    arg = arg.strip().lower()
-    ev = ctx.event or {}
-    if name == "sensitive_word":
-        return bool(ctx.sensitive_hits)
-    if name == "author_notable":
-        return ctx.notable_status in ("notable", "public_person")
-    if name == "author_watch":
-        return ctx.notable_status == "watch"
-    if name == "author_unknown":
-        return ctx.notable_status in ("", "unknown")
-    if name == "first_seen_author":
-        return ctx.first_seen_author
-    if name == "draft_long":
-        return len(ctx.draft_text or "") > ctx.max_auto_len
-    if name == "container_risk_high":
-        return (ctx.container or {}).get("risk") == "high"
-    if name == "event_old":
-        ts = float(ev.get("ts") or 0)
-        return bool(ts) and (time() - ts) > ctx.reply_window_h * 3600
-    if name == "read_budget_low":
-        return ctx.read_budget_left < 25
-    if name == "text_contains":
-        return bool(arg) and arg in str(ev.get("text") or "").lower()
-    if name == "author_contains":
-        return bool(arg) and arg in str(ev.get("author") or "").lower()
-    raise ValueError(f"unknown rule atom {atom!r}")
+    """One atom from a `[[rule]] when` list, answered by the registry in
+    soc/core/atoms.py rather than by ifs written here. Two things that used to be
+    implicit inside this function are now stated once, where everyone can see
+    them:
+
+      one implementation per check. `status` and `doctor` list the atoms a rule
+      may name, and they read the same table that answers, so the list can never
+      turn into a second opinion — four lists that must agree is this repo's most
+      productive source of bugs (M0.2 ②'s cap table, ③'s config-problem lists).
+      And a pack's atoms become rule conditions for free: `ptt.big5_over_limit`
+      is something a `[[rule]]` may name the moment the PTT pack exists, with no
+      change at all to the rule engine.
+
+      an unknown name raises instead of answering False. A rule naming a typo used
+      to simply never fire, which in a system whose whole promise is that a policy
+      override is never silent is the worst failure mode available: it reads as a
+      policy that is applied. `atoms.problems()` reports that as a config problem
+      now, so it surfaces before the first live evening instead of as an absence.
+    """
+    from . import atoms
+    try:
+        return atoms.check(atom, ctx)
+    except atoms.AtomUnknown:
+        raise ValueError(
+            f"unknown rule atom {atom!r} — nothing in this deployment can "
+            f"evaluate it. What may be named: "
+            f"{', '.join(sorted(atoms.known_ids()))}. A rule naming an atom "
+            f"nobody has never fires, which is not the same thing as a rule "
+            f"that does not match.") from None
+    except atoms.AtomError as e:
+        raise ValueError(str(e)) from None
 
 
 def evaluate(rules, ctx):
     """-> (rule_name, then_dict) for the first fully matching rule, else
-    ("", {}) meaning "fall through to the built-in gate defaults"."""
+    ("", {}) meaning "fall through to the built-in gate defaults".
+
+    An atom that cannot answer *here* — this Python lacks the codec a platform's
+    byte limit is written in, or an atom crashed on this particular text — does
+    not let a rule cancel the operator's holds: it is recorded on `ctx.extra` and
+    the rule counts as unmatched. Reading a check that never ran as a match would
+    open a gate on the strength of a test that did not happen. The gate re-runs
+    the atoms itself, and there the same fact becomes a hold a human is told
+    about, which is the only place an unavailable check should ever end up.
+    """
     for rule in rules or []:
-        try:
-            if all(atom_hit(a, ctx) for a in rule.when):
-                return rule.name or rule.when[0], dict(rule.then)
-        except ValueError:
-            raise
+        matched = True
+        for a in rule.when:
+            try:
+                if not atom_hit(a, ctx):
+                    matched = False
+                    break
+            except ValueError as e:
+                msg = str(e)
+                if "cannot evaluate" in msg or "raised" in msg:
+                    ctx.extra.setdefault("atom_unavailable", []).append(
+                        f"{a}: {msg}")
+                    matched = False
+                    break
+                raise
+        if matched:
+            return rule.name or rule.when[0], dict(rule.then)
     return "", {}

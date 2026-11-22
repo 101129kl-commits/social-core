@@ -506,7 +506,74 @@ def answer_gen(st, cfg, writers, order, text, reason=""):
                  {"draft_id": did, "reasons": prepared.reasons,
                   "cleaned": prepared.text})
 
-    res = gate_mod.evaluate(st, cfg, event, prepared.text, container)
+    # The write kind is resolved before the gate runs, and the same value is
+    # reused for the enqueue below. That is not tidiness: a platform's text limit
+    # is a property of the act (42 Big5 bytes belongs to a push, not to the
+    # article it answers), so the act the gate judged has to be the act we
+    # perform. Computing it twice would be two opinions about one send.
+    kind = _kind_for(event, container)
+    res = gate_mod.evaluate(st, cfg, event, prepared.text, container,
+                            action_kind=kind)
+    if res.gate == "block":
+        # The site will refuse this text as written. fb2 has always made its
+        # refusals talkative and never discarded an event, and this path is the
+        # same shape as the pipeline refusal just above it on purpose: rc 2, a
+        # draft a human can rewrite or force, an event that stays visible, a
+        # notification that says what to do about it, and the log mirroring the
+        # decision. What changed is only who said no: the text pipeline judges
+        # "would this read as a bot?", the platform judges "would this be
+        # accepted at all?", and until M0.2 ④ the second question had nowhere to
+        # be asked, which is how a byte limit ended up living in a sensitive-word
+        # list and in an agent's prose.
+        #
+        # It is also, at this point, the write we get for free: one SQLite row
+        # instead of a browser start, a file upload, a read-back, and a real
+        # attempt against an account that has been pushing a board for three
+        # weeks. The 2026-08-02 incident in ptt-skill's ledger — twelve pushes
+        # accepted at preview and rejected on submit with `code 4`, one of them
+        # already counted in that day's budget, one of them leaving the user with
+        # neither the old text nor the new — is what that difference costs, and
+        # it is the reason a refusal here is worth having even though it looks
+        # like the system failing to do something.
+        fix = " / ".join(gate_mod.blocked_fixes(res.reasons)) \
+            or "; ".join(res.reasons)
+        did = st.add_draft(event["id"], prepared.text, "block", res.reasons,
+                           notify=True, status="needs_human",
+                           author=event.get("author") or "",
+                           url=event.get("url") or "")
+        st.set_event(event["id"], status="needs_human",
+                     decision="platform_block",
+                     reason="; ".join(res.reasons)[:300])
+        st.answer_order(order["id"], result="blocked by platform rule: "
+                        + ", ".join(res.block_atoms)[:200])
+        notify.queue(st, "platform_block",
+                     f"Draft #{did} for event #{event['id']} is refused by "
+                     f"{', '.join(res.block_atoms)}: {fix} — the text is what "
+                     f"has to change, not the situation, and there are three "
+                     f"ways to change it: `fb2 no {did} --reason \"too long "
+                     f"for this platform\"` sends it back to the writer with "
+                     f"the measurement; `fb2 ok {did} --edit \"...\"` rewrites "
+                     f"it yourself (it goes back through the pipeline and the "
+                     f"platform's own check); or `fb2 ok {did} --force` if you "
+                     f"know better than the site this time — that one is "
+                     f"allowed unless [gate] allow_block_override = false, and "
+                     f"is recorded on the draft either way", event["id"])
+        mirror(cfg, "draft_blocked", draft_id=did, event_id=event["id"],
+               block_atoms=res.block_atoms, reasons=res.reasons,
+               rule_hit=res.rule_hit)
+        return R(False, 2,
+                 "the platform will not take this text as written: " + fix +
+                 f" — the text is the problem, not the situation. `fb2 no {did} "
+                 f"--reason \"over the platform's limit\"` reopens this job so "
+                 f"the writer can try again with the measurement in hand; "
+                 f"`fb2 ok {did} --edit \"...\"` fixes it yourself; "
+                 f"`fb2 ok {did} --force` sends it anyway if you know better "
+                 f"than the site this time",
+                 {"draft_id": did, "gate": "block",
+                  "block_atoms": res.block_atoms, "reasons": res.reasons,
+                  "rule_hit": res.rule_hit,
+                  "fix": fix, "cleaned": prepared.text,
+                  "retry": f"fb2 no {did} --reason \"...\""})
     status_map = {"ai_auto": "triaged", "ai_notify": "triaged"}
     st.set_event(event["id"], status=status_map.get(event.get("decision")
                                                     or "", "drafted"),
@@ -539,7 +606,7 @@ def answer_gen(st, cfg, writers, order, text, reason=""):
                     container=(container or {}).get("key") or "",
                     marker=" ".join((event.get("text") or "").split())[:40])
     try:
-        aid = writers.enqueue(kind=_kind_for(event, container),
+        aid = writers.enqueue(kind=kind,
                               text=prepared.text, target=target,
                               event_id=event["id"], draft_id=did)
     except NeedsHuman as e:
@@ -595,16 +662,72 @@ def approve(st, cfg, writers, draft_id, edit=None, force=False):
                            + "; ".join(prepared.reasons)
                            + " (fb2 ok --edit ... --force to override)",
                  {"reasons": prepared.reasons, "cleaned": prepared.text})
+
+    # M0.2 ④: the platform gets asked again, of the text that is actually about
+    # to leave. A human `--edit` can reintroduce a byte-count violation exactly as
+    # easily as it can reintroduce a pipeline blocker — the old code re-ran the
+    # pipeline for that reason and stopped there, which left the other half of
+    # "the site will not take this" unasked at the one moment it mattered: after
+    # this line the text goes into the queue, and the next thing that happens is a
+    # real submit against a live account. That is where the 2026-08-02 incident
+    # lives (twelve pushes accepted at preview, rejected on submit with `code 4`,
+    # one of them already counted in that day's budget), and it is why a refusal
+    # here costs an opinion rather than an attempt.
+    kind = _kind_for(event, container)
+    blocks, cant = gate_mod.platform_findings(st, cfg, event, prepared.text,
+                                              container, kind)
+    forced_past = [b["atom"] for b in blocks]
+    if blocks:
+        fix = " / ".join(str(b.get("fix") or b["atom"]) for b in blocks)
+        if not force:
+            return R(False, 2,
+                     "the platform will not take this text as written: " + fix
+                     + f" (fb2 ok {draft_id} --edit \"...\" to change the text, "
+                     f"or --force if you know better than the site this time)",
+                     {"block_atoms": forced_past, "fix": fix,
+                      "cleaned": prepared.text})
+        if not bool(cfg.gate.get("allow_block_override", True)):
+            return R(False, 2,
+                     "the platform will not take this text as written: " + fix
+                     + " — and this deployment has [gate] "
+                       "allow_block_override = false, so even a human has to "
+                       f"change the text: fb2 ok {draft_id} --edit \"...\". What "
+                       "that knob means: fb2 config explain "
+                       "gate.allow_block_override",
+                     {"block_atoms": forced_past, "fix": fix,
+                      "cleaned": prepared.text,
+                      "hint": "fb2 config explain gate.allow_block_override"})
+    note = []
     if edit is not None:
-        st.set_draft(draft_id, None, text=prepared.text,
-                     note="edited by human at approval")
+        note.append("edited by human at approval")
+    if forced_past:
+        # `--force` is the operator's escape hatch, and the one thing that makes
+        # it survivable is that it leaves a trace a `trace d<id>` can show a
+        # fortnight later: which rule was overruled, and that it was overruled.
+        # The platform still gets the last word about whether the send worked —
+        # an accepted send and a successful send are different claims.
+        note.append("forced past " + ",".join(forced_past) + " by operator")
+    if note:
+        st.set_draft(draft_id, None,
+                     **({"text": prepared.text} if edit is not None else {}),
+                     note="; ".join(note))
+    if cant and not blocks:
+        # an atom that could not run (this Python lacks the codec a limit is
+        # written in) held the draft at draft time; a human approving it is the
+        # right answer to that, but the note has to say that the platform's own
+        # check did not get the last word, or the next reader will assume the text
+        # was measured.
+        st.set_draft(draft_id, None,
+                     note="platform check could not run (" +
+                          "; ".join(cant)[:180] + ") — a human decided in its "
+                          "place")
     target = Target(url=event.get("url") or d.get("url") or "",
                     external_id=event.get("external_id") or "",
                     container=(container or {}).get("key") or "",
                     marker=" ".join((event.get("text")
                                      or "").split())[:40])
     try:
-        aid = writers.enqueue(kind=_kind_for(event, container),
+        aid = writers.enqueue(kind=kind,
                               text=prepared.text, target=target,
                               event_id=d["event_id"], draft_id=draft_id)
     except NeedsHuman as e:
@@ -617,11 +740,12 @@ def approve(st, cfg, writers, draft_id, edit=None, force=False):
     st.set_event(d["event_id"], status="drafted") if d["event_id"] else None
     st.close_orders_for_event(d["event_id"] or 0, "gen",
                               result="approved by human")
+    forced_tag = f" (forced past {', '.join(forced_past)})" if forced_past else ""
     notify.queue(st, "approved",
-                 f"Draft {draft_id} approved (action {aid}): "
+                 f"Draft {draft_id} approved{forced_tag} (action {aid}): "
                  f"{prepared.text[:120]}", d["event_id"])
     mirror(cfg, "draft_approved", draft_id=draft_id, action_id=aid,
-           edited=edit is not None)
+           edited=edit is not None, forced_past=forced_past)
     return R(True, 0, f"draft {draft_id} approved -> action {aid}",
              {"action_id": aid, "text": prepared.text})
 
@@ -639,23 +763,37 @@ def reject(st, cfg, draft_id, reason=""):
     st.set_draft(draft_id, "rejected", note=reason or "rejected")
     st.set_event(d["event_id"], status="rejected") if d["event_id"] else None
     reopened = None
+    hint = refusals.REWRITE_HINT
+    # The operator's reason has to reach the writer, not only the human who typed
+    # it. Until now `fb2 no <id> --reason "..."` produced a notification, an audit
+    # line and a note on the draft, while the reopened job asked for "a completely
+    # different sentence" without ever saying what was wrong — so the writer
+    # guessed, which is precisely how a byte limit gets satisfied by luck. For a
+    # platform refusal the measurement is already sitting in the draft's reasons,
+    # so it is carried here rather than retyped: rule, number, and what to trim.
+    # The general case (an operator's own reason) rides along for the same reason.
+    carried = [c for c in (f"使用者的話:{reason}" if reason else "",
+                           *[f"平台的規則:{f}" for f in
+                             gate_mod.blocked_fixes(d["reasons"])]
+                           ) if c]
+    if carried:
+        hint = refusals.REWRITE_HINT + " " + " ".join(carried)
     row = st.latest_order(d["event_id"] or 0, "gen")
     if row:
         st.reopen_order(row["id"],
                         dict(row.get("payload") or {},
-                             rejected_from=draft_id),
-                        int(row.get("attempt") or 1) + 1,
-                        refusals.REWRITE_HINT)
+                             rejected_from=draft_id,
+                             **({"operator_reason": reason} if reason else {})),
+                        int(row.get("attempt") or 1) + 1, hint)
         reopened = row["id"]
         mirror(cfg, "task_reopen", order_id=reopened, kind="gen",
                event_id=d["event_id"],
                attempt=int(row.get("attempt") or 1) + 1,
-               style_hint=refusals.REWRITE_HINT)
+               style_hint=hint)
     if not reopened and d["event_id"]:
         reopened, _c = open_gen(st, cfg, st.event(d["event_id"]) or {},
                                 verdict="ai_notify")
-        st.reopen_order(reopened, {"rejected_from": draft_id}, 1,
-                        refusals.REWRITE_HINT)
+        st.reopen_order(reopened, {"rejected_from": draft_id}, 1, hint)
     notify.queue(st, "rejected",
                  f"Draft {draft_id} rejected"
                  + (f": {reason}" if reason else "")

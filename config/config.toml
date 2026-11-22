@@ -268,6 +268,13 @@ hold_first_seen_author = true
 hold_notable_author = true # (also forced at the verdict: see notables)
 hold_watch_author = true
 hold_container_risk = "high"
+# ④: when the platform itself refuses a text (a pack's `block` atom), `fb2 ok
+# --force` can still push it, and it is written down everywhere a human can read
+# it later. Set this to false when the site's refusal is final — which is a
+# decision about who has the last word, not a way to un-declare the rule: the rule
+# lives in the pack (`text_limits()` / `gate_atoms()`), and no knob here can create
+# or remove it. `fb2 config explain gate.allow_block_override`.
+allow_block_override = true
 reply_window_h = 48.0      # older than this: the conversation moved on
 research_after_seen = 3    # an author we keep meeting but know nothing about
                            # gets a research order (that is how the notables

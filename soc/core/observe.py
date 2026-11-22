@@ -14,12 +14,56 @@ import re as _re
 import time
 from pathlib import Path
 
-from . import config as cfg_mod, consent as consent_mod, flow, humanize
-from . import notables, notify, packs, persona, upkeep
+from . import atoms, config as cfg_mod, consent as consent_mod, flow, gate as gate_mod
+from . import humanize, notables, notify, packs, persona, upkeep
 from .util import human_ts, jread
 
 
 # ------------------------------------------------------------------- status
+def gate_snapshot(cfg):
+    """The gate as a set of rules with owners, not as a verdict.
+
+    `fb2 pending` shows what happened to one draft; this shows the policy that
+    produced it, and it is the only place several questions get answered together:
+    what the three tiers mean here, which checks exist (core's and this platform's),
+    which of them a knob has switched off, and what the site itself refuses. It is
+    also where an agent reads the platform's numbers from — an agent told to write
+    a push that fits 42 Big5 bytes should be able to look that up in a JSON
+    payload rather than trust a paragraph of prose it was handed at the start of
+    the day, because prose is how the 2026-08-02 incident got re-told as "大致符合".
+
+    `atoms_off` is the list this file keeps having to learn about: a check a knob
+    switched off reads, from `pending`, exactly like a check that did not match.
+    It goes on every round for the same reason `rule_hit` travels on the draft — an
+    override nobody can see is an override nobody chose.
+    """
+    at = atoms.described(cfg)
+    bad, warns = atoms.problems(cfg)
+    return {
+        "tiers": ["tier", "hold", "block"],
+        "tiers_mean": {
+            "tier": "we send it and tell you afterwards; the queue and the pacer "
+                    "decide when",
+            "hold": "an operator's brake: a human decides, and a [[rule]] with "
+                    'gate = "tier" may cancel it',
+            "block": "the platform's own rule: the site would refuse this text as "
+                     "written, so no rule can cancel it and only different text "
+                     "(or one logged --force) can",
+        },
+        "allow_block_override": bool(cfg.gate.get("allow_block_override", True)),
+        "atoms": at,
+        "atoms_off": [a["id"] for a in at if not a["enabled"]],
+        "pack_atoms": packs.atoms_note(),
+        # can this deployment ever say `block`? only if its pack said so, and the
+        # answer is worth having in front of whoever is wondering why every refusal
+        # here reads as a mood instead of a measurement.
+        "block_possible": any(a["tier"] == "block" for a in at),
+        "text_limits": atoms.limits_report(),
+        "problems": bad,
+        "warnings": warns,
+    }
+
+
 def status(cfg, st, readers=None, writers=None, pacer=None):
     out = {
         "identity": cfg.identity,
@@ -50,6 +94,7 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
                        c["last_error"]}
                   for c in st.containers(enabled_only=False)],
         "pending_drafts": pending_payload(st),
+        "gate": gate_snapshot(cfg),
         "unacknowledged": notify.pending_payload(st, limit=20),
         "db": {},
         "consent": {},
@@ -102,12 +147,43 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
 
 
 def pending_payload(st, limit=30):
-    return [{"draft_id": d["id"], "event_id": d["event_id"],
-             "author": d["author"] or "", "url": d["url"] or "",
-             "text": d["text"], "reasons": (d["reasons"] or "").split("; "),
-             "waiting_s": st.pending_waiting_s(d["id"]),
-             "gate": d["gate"]}
-            for d in st.drafts_with_events("pending", limit=limit)]
+    """Drafts that are waiting for a human — whichever of the reasons put them
+    there (M0.2 ④).
+
+    `pending` used to mean only "the gate held it" (status = pending). It has
+    always been true that a draft the text pipeline refused, or that the send
+    layer refused, is also waiting for a human — `approve` has accepted both
+    statuses for exactly that reason — and now the platform refusing the text as
+    written is a third way in. Listing only one of them is how a system that never
+    discards an answer still goes quiet: a person who opens `pending`, sees
+    nothing, and concludes that nothing needs them is right about the verb and
+    wrong about the world. So the verb now lists the set its name already
+    described, and every row says who stopped it and what would satisfy them.
+    """
+    rows, seen = [], set()
+    for status in ("pending", "needs_human"):
+        for d in st.drafts_with_events(status, limit=limit):
+            if d["id"] in seen:
+                continue
+            seen.add(d["id"])
+            reasons = (d["reasons"] or "").split("; ")
+            rows.append({"draft_id": d["id"], "event_id": d["event_id"],
+                         "author": d["author"] or "", "url": d["url"] or "",
+                         "text": d["text"], "reasons": reasons,
+                         "waiting_s": st.pending_waiting_s(d["id"]),
+                         "gate": d["gate"], "status": d["status"],
+                         "note": d["note"] or "",
+                         # a `block` reason is the platform talking, not an
+                         # operator's brake: a rule cannot cancel it, and what
+                         # would satisfy it is different text — so the row carries
+                         # the fix instead of making a human dig it out of a reason
+                         # string that was written for a different kind of no.
+                         "blocked": gate_mod.is_blocked(reasons),
+                         "block_atoms": gate_mod.blocked_atoms(reasons),
+                         "block_fix": " / ".join(
+                             gate_mod.blocked_fixes(reasons))})
+    rows.sort(key=lambda r: -r["waiting_s"])
+    return rows[:int(limit)]
 
 
 # -------------------------------------------------------------------- trace

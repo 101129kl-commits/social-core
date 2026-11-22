@@ -101,3 +101,24 @@ class Pack:
     @staticmethod
     def container_samples():
         return CONTAINER_SAMPLES
+
+
+def text_limits():
+    """The fixture platform declares a text limit. What it is for is worth saying
+    out loud, because it looks like realism and isn't: the fake platform has no
+    site behind it, so nothing here would ever refuse a draft on its own.
+
+    It exists for the same reason the fake providers exist — **the block tier has
+    to be testable offline**. `block` is a tier only a pack can create, so without
+    a pack that declares a limit here, every assertion about "a refusal never
+    discards the event" and "a forced send leaves a trace" would have to be
+    written against PTT, which the suite cannot touch at all (an account, and a
+    human standing at a 2FA prompt). Same argument as the fake writer: a platform
+    you cannot simulate is a platform whose rules you can only test in the field.
+
+    The number sits far above anything the harness ever drafts — `[gate]
+    max_draft_len` is 60 there — so this cannot interrupt an existing test by
+    accident. A test that wants a block sets its own pack with its own limit; that
+    is what the 42-Big5-byte case in tests/test_gate_block.py does.
+    """
+    return {"default": {"max_chars": 1000}}

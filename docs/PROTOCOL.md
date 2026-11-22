@@ -224,14 +224,72 @@ an unnoticed substitution shows up later as "why did half the replies stop?"
 
 ## 6. Gate
 
-`evaluate()` returns a tier: `tier` (auto-send), `hold` (wait for `fb2 ok`), or
-`block`. Rules are `[[rule]]` tables in `config.toml` over these atoms:
-`draft_long, author_contains, author_unknown, first_seen_author,
-sensitive_word, text_contains, read_budget_low, event_old, author_watch,
-author_notable, container_risk_high`. Built-in holds that no rule can cancel:
-over `[gate] max_auto_len`, a confirmed `notable`, a first-seen author under
-`[gate] hold_first_seen_author`, and an author already `watch`ed.
-A `notable` can never be auto-replied, whatever a model predicted.
+`evaluate()` answers one of three things, and they are not three strengths of the
+same knob — they are three different questions asked of three different parties:
+
+| answer | whose answer | what happens |
+|---|---|---|
+| `tier` | the operator's preference: this one may go out on its own | queued, after-the-fact notification |
+| `hold` | the operator's brake: I want to see it first | `pending`, then `ok`/`no` |
+| `block` | **the site's physics**: it will not take this text as written | draft saved `needs_human` with `gate=block`, event stays (`decision=platform_block`), a notification of its own, `rc 2` back to the writer — and **no queue entry**, so no attempt, no risk mark, no send |
+
+Atoms are where this vocabulary lives — `soc/core/atoms.py`, the only place that
+knows it. Every gate condition is a registered atom (name, whether it can answer
+`block`, and the fix a writer can act on). `[[rule]] when = [...]` may name only a
+registered atom; a typo is now a config problem (`status`/`doctor` say so, `config
+set` refuses) instead of a rule that silently never fires. Two parameterised atoms
+carry custom text: `text_contains:<fragment>`, `author_contains:<fragment>`.
+
+Built-in holds that no rule can cancel: over `[gate] max_auto_len`, a confirmed
+`notable`, a first-seen author under `[gate] hold_first_seen_author`, and an author
+already `watch`ed. A `notable` can never be auto-replied, whatever a model
+predicted.
+
+**A rule may cancel the operator's brake. It cannot cancel the site.** `[[rule]]` is
+an operator preference, and a preference can lift its own brake (`then.gate =
+"tier"` sends a `hold` anyway) but not a measurement. On a rule hit the gate still
+asks the active pack once, and the reasons gain a line — *"[[rule]] <name> asked for
+`tier`; the platform refuses this text as written, and a rule cannot cancel that"* —
+so the hit stays on the record while the site's answer wins. Rules can never
+contribute a `block`: they cannot make physics.
+
+**`block` comes from the pack, never from the core.** A platform pack declares its
+own rules with `text_limits()` (per action kind: characters or bytes) and
+`gate_atoms()` (declarative or a predicate). Generated limit atoms are named
+`<platform>.over_<kind>_limit`, and pack atoms are always namespaced — a pack can
+never redefine a core atom, or one platform would edit another one's gate. The core
+never guesses a platform's physics: Facebook declares no text limits (its real limits
+are far above `max_draft_len`, so a limit that could never fire would be noise that
+occupies `status` and misleads an agent), which is why `doctor`'s `gate atoms` check
+says plainly that nothing in this deployment can currently answer `block`.
+
+**A check that cannot run is never a green light.** A missing codec (an east-asian
+byte count needs one), an atom that raises, or a condition the ctx cannot answer
+becomes a `hold` that says so, and platform findings move a verdict in the strict
+*direction only*. This is the rule that keeps a policy from quietly ceasing to be
+checkable: a hole in a limit is where a 42-byte surprise lives.
+
+**A human may force, with a reason.** `fb2 ok <id> --force` overrides a `block`
+unless `[gate] allow_block_override = false`, and it is written everywhere a person
+reads later: `drafts.note` (`forced past <atom> by operator`), the `ok` payload
+(`forced_past`, plus the trim measurement), the notification, `pending`, and `trace`.
+That knob is about who gets the last word, not about whether the rule exists — no
+knob can create or remove a pack's rule.
+
+**The platform is asked twice**: once before an answer lands, and once again right
+before the text a human has just approved or edited goes out (after the humanizer
+has rewritten it). The second ask is not ceremony: the `--edit` that turns 26
+characters into 42 invalidates the previous judgement one second old, and the next
+thing `ok` does is schedule a real send attempt.
+
+**Words that used to mean the opposite.** `then.gate` accepts `tier` and `hold` —
+or the synonyms an operator naturally reaches for, normalized on the way in
+(`approval`→`hold`, `auto`→`tier`, `pending`/`wait`/`queue`/`send` likewise). A
+shipped-style `gate = "approval"` used to be read as *neither*, which fell through
+to the default of "as the gate decided": the operator asked for a human and the tool
+called it auto-send. Writing `block` there, or inventing `maybe`, is now a config
+problem rather than a coin flip. A rule whose spelling was legal but meant the
+opposite is the expensive kind of bug: it works, quietly, in the wrong direction.
 
 ## 7. Pacer
 
@@ -326,20 +384,53 @@ out why nothing moved — survives to say so.
 ## 9. Approvals and notifications are data
 
 A held draft is a row, not a chat message. `fb2 pending` lists what waits;
-`ok`/`no` act on it whenever a human decides, hours later if needed.
+`ok`/`no` act on it whenever a human decides, hours later if needed. `pending` is
+everything awaiting a human, not merely rows with `status="pending"`: pipeline
+refusals, send-layer refusals and platform blocks are all listed (with `blocked`,
+`block_atoms`, `block_fix`), each row saying which verb answers it and how. A system
+that promises never to discard an answer can still lose one by not listing it — which
+is why ④ changed the listing rather than adding a new state.
+
 Notifications live in `state/fb2.db` until `ack`: an agent that goes offline
 misses nothing, and ≥`[notify] merge_after` pending items collapse into one
 line so a backlog arrives as a summary, not a wall. Delivery channel is the
-agent's business — the core ships `json` and `stdout` notifiers only.
+agent's business — the core ships `json` and `stdout` notifiers only. Three kinds
+of refusal keep their own name in that table, because they mean different things to
+whoever reads the digest: `pipeline` (our own pipeline said no), `pending` (the gate
+is nervous), `platform_block` (the site will not take this text as written).
+
+Rejecting (`fb2 no <id> --reason ...`) marks the event `skipped`, writes the audit
+row, and **reopens the writer job that made the text** (`gen`, `status=open`) rather
+than stacking a second order. From ④ the reopened order carries the measurement, not
+just a hint: the operator's reason and the platform's fix (which rule, which number,
+how much to cut) go into `work_orders.style_hint` **and** into the payload's
+`rewrite_hint`, which is the text an agent reads from `tasks --json`. `fb2 no
+--reason` is worth typing precisely because a reopened job that only says "write it
+differently" sends the writer back to guessing — and guessing is how a 42-byte limit
+ended up being self-reported as 大致符合.
 
 ## 10. Observation replaces the dashboards
 
 `status --json` is the surface (bindings, budgets, queue counts, holds,
-provider health, gaps CV, config problems); `trace e123|d123|a123` answers
+provider health, gaps CV, config problems, the platform pack in force, and a
+`gate` snapshot: which tiers exist and what each one means, which atoms are in
+force and which of them can answer `block`, what text limits the active platform
+declared, which core holds the operator switched off, and any atom problem found
+in the rules). `trace e123|d123|a123` answers
 "who decided that, and why" by joining event → orders → draft → action →
-notifications plus the tail of `state/work.jsonl` and `state/audit.jsonl`.
+notifications plus the tail of `state/work.jsonl` and `state/audit.jsonl` — a
+platform block is visible there as `draft_blocked` with the atoms that spoke.
 `risk --json` lists findings without acting. `digest` is today's summary.
 A dashboard is just a renderer of `status`; it does not get its own loop.
+
+`doctor` runs 22 checks, two of them new since the split: `platform pack` (which
+pack is in force, who chose it, the container-law result, what it could switch to,
+and whether existing scope rows still mean what that pack thinks — §5) and
+`gate atoms` (§6). The `gate atoms` line states its four facts plainly: which atoms
+are in force, which can answer `block`, what text limits the platform declared, and
+which core holds are switched off. A pack that declares neither `text_limits()` nor
+`gate_atoms()` is named, with the consequence spelled out — a refusal that arrives
+late costs a send attempt and a risk mark instead of stopping the text.
 
 ## 11. Selectors and drift
 
@@ -423,6 +514,21 @@ two rows in one queue.
     commented file, and admits which knobs are not wired; `notable`
     export/import round-trips the evidence and refuses an invented status,
     while `suggest` counts without deciding (tests/test_ops.py).
+
+15. The layers that used to leak into each other: a cap can belong to one action
+    kind while the platform's day is still the thing that stops it, and the number
+    shown distinguishes the two (`left` vs `own_left`); a quiet window may wrap past
+    midnight and the operator chooses whether that holds work to the morning or hands
+    it to a human; the container grammar is answered by the pack, so one target keeps
+    its identity under one pack and splits in two under another, and a pack that
+    cannot answer the container questions is refused at load rather than halfway
+    through a send; the gate has three answers and only a pack can give the third,
+    a `block` costs no send attempt, a rule cannot cancel the site, an approval is
+    asked again of the text that is about to leave, everything awaiting a human is
+    listed by `pending`, a rejection carries the measurement back to the writer, and
+    a check that cannot run is a hold and never a green light
+    (tests/test_pacing_layers.py, tests/test_platform_packs.py,
+    tests/test_gate_block.py).
 
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,

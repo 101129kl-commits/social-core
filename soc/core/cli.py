@@ -94,14 +94,42 @@ def cmd_answer(app, a):
 
 def cmd_pending(app, a):
     rows = observe.pending_payload(app.st)
+    force_ok = bool(app.cfg.gate.get("allow_block_override", True))
     lines = []
     for p in rows:
+        # One header line, then who stopped it, then what to do about it. The
+        # `status` is printed because the set this verb lists is wider than "the
+        # gate held it" now: a draft the text pipeline refused, or the send layer,
+        # or the platform itself, is one identical job for whoever has to act (M0.2
+        # ④), and a verb that lists only part of that set is how a system that never
+        # loses an answer still gets blamed for losing one.
         lines += [f"#{p['draft_id']} ({p['waiting_s'] // 3600}h, "
-                  f"{'gate: ' + ', '.join(p['reasons'])}) {p['text']}",
-                  f"    author {p['author'] or '?'} · {p['url'] or ''}",
-                  f"    -> fb2 ok {p['draft_id']} [--edit \"...\"] or "
-                  f"fb2 no {p['draft_id']} --reason \"...\"",
-                  f"    -> fb2 trace d{p['draft_id']} for the whole story"]
+                  f"{p['status']}) {p['text']}",
+                  f"    author {p['author'] or '?'} · {p['url'] or ''}"]
+        if p.get("blocked"):
+            # the platform, not an operator's brake: no `[[rule]]` cancels this and
+            # what satisfies it is different text, so the row says which check spoke
+            # and what it asked for instead of making a human read a reason string
+            # that was written for a different kind of no.
+            lines += [f"    ! the platform refuses this text as written: "
+                      f"{', '.join(p['block_atoms'])}",
+                      f"      what it wants: {p['block_fix']}",
+                      f"    -> fb2 ok {p['draft_id']} --edit \"...\" to rewrite "
+                      f"it yourself (back through the pipeline and this check), "
+                      f"or fb2 no {p['draft_id']} --reason \"...\" to send the "
+                      f"job back to the writer with the measurement in hand"]
+            if force_ok:
+                lines.append(f"      ... or fb2 ok {p['draft_id']} --force if "
+                             f"you know better than the site this time "
+                             f"(recorded; [gate] allow_block_override = false "
+                             f"turns that off)")
+        else:
+            lines += [f"    gate: {', '.join(p['reasons']) or '(none given)'}",
+                      f"    -> fb2 ok {p['draft_id']} [--edit \"...\"] or "
+                      f"fb2 no {p['draft_id']} --reason \"...\""]
+        if p.get("note"):
+            lines.append(f"    note: {p['note']}")
+        lines.append(f"    -> fb2 trace d{p['draft_id']} for the whole story")
     _show(a, {"pending": rows},
           *(lines or ["(nothing waiting for approval)"]))
     return 0
@@ -340,7 +368,17 @@ def build_parser():
                            "through the pipeline)"}),),
       (("--force", {"action": "store_true", "help": "approve even though a "
                                                     "risk finding says "
-                                                    "don't"}),))
+                                                    "don't — or even though the "
+                                                    "platform itself refuses the "
+                                                    "text as written (M0.2 ④); "
+                                                    "the override is recorded on "
+                                                    "the draft and in the "
+                                                    "notification, and a "
+                                                    "deployment can make the "
+                                                    "site's rule absolute with "
+                                                    "[gate] "
+                                                    "allow_block_override = "
+                                                    "false"}),))
     v("no", cmd_no, "reject a draft (reopens the gen order with your reason "
       "as the rewrite instruction)",
       (("draft_id", {"type": int}),), (("--reason", {}),))
