@@ -54,6 +54,37 @@ channel = ""               # "chrome" to use installed Chrome instead of the bun
 [platform]
 id = "facebook"
 
+# ---------------------------------------------------------------- output voice
+# ⑤: the core answers in one language (what happened, plus a reason code from one
+# closed table), but the *shape* of an answer and the number an automated caller
+# branches on are per platform — `fb2 status` and `ptt run status` are the same
+# operation described in two contracts that do not agree about rc 3, rc 4, or rc 5.
+# `fb2` is what this tool has always printed; `ptt` is the envelope PTT's skill
+# files define; `core` is the neutral shape for a caller watching several platforms
+# at once (it carries `reason_code`, a structured `next_action`, and the core rc
+# without translation). Empty means "speak whatever accent the platform pack above
+# declares", which is the point: switching `[platform] id` switches the voice with
+# it, so a PTT deployment answering in fb2's numbers would be the same leak ③
+# closed for containers, one layer up. The mapping itself is one table
+# (`soc/core/dialect.py`), and `fb2 status --json` prints it.
+#
+# A mistyped name here does not brick the deployment: the next usable voice
+# answers, `status` reports the bad value under config_problems (and exits 1, being
+# a precondition failure), `doctor`'s `output voice` check fails, and a
+# `--dialect quack` typed at the command line is refused outright because the
+# person who typed it is standing right there. `config set output.dialect <voice>`
+# is refused with the list, and `config explain output.dialect` says what choosing
+# one changes — only the shape and the number, never what leaves the machine, which
+# is why it is not a guarded knob and why agreeing to the settings again is not
+# required to change it.
+[output]
+dialect = ""               # "" = follow the platform pack; else fb2|ptt|core
+# 換 `[platform] id` 會連口音一起換(PTT pack 自報 `voice = "ptt"`),也就是
+# 同一個指令的 exit 數字與 payload 形状會一起變 —— 這是 ⑤ 的設計,不是副作用:
+# 平台的 contract 由 pack 說。既有工具要留舊形状就在這裡寫一行 `dialect = "fb2"`;
+# `fb2 status` 會印出現在是哪種口音、誰決定的,`fb2 config explain output.dialect`
+# 說明改它只改變答案的形状,不改變會不會發東西。
+
 # ---------------------------------------------------------------- providers
 [read]
 feed = "browser"           # new posts in your containers

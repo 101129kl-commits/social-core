@@ -22,19 +22,27 @@ import argparse
 import json
 import sys
 
-from . import __version__, flow, notify, observe, packs, verbs_data, verbs_setup
+from . import (__version__, dialect, flow, notify, observe, packs, result,
+               verbs_data, verbs_setup)
+from .config import ConfigError
 from .lock import LockHeld
-from .step import App
+from .step import App, round_result
 from .util import die, trunc
 
 
-def _show(a, obj, *lines):
-    """Every verb speaks both: --json for an agent, prose for a human."""
-    if getattr(a, "json", False):
-        print(json.dumps(obj, ensure_ascii=False, indent=1, default=str))
-    else:
-        for ln in lines:
-            print(ln)
+_show = dialect.show
+# One printer for the whole CLI: `cli._show`, `verbs_setup._show` and
+# `dialect.show` are the same object, and `tests/test_core_result.py` asserts it.
+# The shape decision belongs to the voice in force (`dialect.payload_for`), not to
+# the verb and not to this file — 28 verbs cannot each learn another `if`, and the
+# three copies that existed before ⑤ had already begun to answer "what does
+# --json mean?" in two different ways.
+#
+# A verb that prints a domain payload of its own (`status`, `pending`, a finished
+# round) passes `res=` — the result it is about to return — so that a wrapping
+# voice's envelope agrees with the exit code the same run produces. That
+# disagreement used to be real: `status --json` printed a healthy-looking body and
+# then exited 1, because the print and the number were two separate decisions.
 
 
 # ------------------------------------------------------------- the daily loop
@@ -46,9 +54,13 @@ def cmd_step(app, a):
                         max_actions=a.max, json_out=a.json)
     finally:
         app.release()
-    # exit 5 = read budget gone (the old fb-personal exit code): the caller
-    # must stop patrolling today, not retry the round.
-    return 5 if (out.get("scout") or {}).get("stop_kind") == "budget" else 0
+    # ⑤: the number is no longer picked here. `step.round_result()` reads that
+    # nested field once, for the printer and for the exit code together, and the
+    # dialect table turns the core answer into 5 for fb2 or into rc 1 plus a
+    # `next_action` for PTT. Renaming a scout field used to be able to turn rc 5
+    # into a silent rc 0 from here; now it has to pass through one function and
+    # one table, both of which are tested.
+    return round_result(out)
 
 
 def cmd_watch(app, a):
@@ -79,8 +91,12 @@ def cmd_answer(app, a):
         extra = f" (gen order #{data['gen_order']})"
     elif data.get("order_id"):
         extra = f" (order #{data['order_id']})"
-    _show(a, {"ok": r.ok, "rc": r.rc, "msg": r.msg, "data": data},
-          f"{'' if r.ok else '! '}{r.msg}{extra}")
+    # ⑤: the payload is no longer assembled here. The verb hands back its result
+    # and the voice in force decides the shape, which is what lets `answer`
+    # speak three accents without three dialects of if-statements — and it is why
+    # the fb2 payload keeps `{ok, rc, msg, data}`: the voice adds keys, it does
+    # not rename or re-nest what an existing reader already parses.
+    _show(a, r, f"{'' if r.ok else '! '}{r.msg}{extra}")
     if not a.json:
         for b in data.get("blockers") or []:
             print(f"  blocker: {b}")
@@ -130,25 +146,33 @@ def cmd_pending(app, a):
         if p.get("note"):
             lines.append(f"    note: {p['note']}")
         lines.append(f"    -> fb2 trace d{p['draft_id']} for the whole story")
+    res = result.ok(verb="pending", data={"pending": rows},
+                    reason="done_listed" if rows else "done")
     _show(a, {"pending": rows},
-          *(lines or ["(nothing waiting for approval)"]))
-    return 0
+          *(lines or ["(nothing waiting for approval)"]), res=res)
+    # ⑤: `pending` always exits fine, and that is not the same claim as "nothing
+    # is waiting" — the verb exists because people owe something. fb2 needs rc 0
+    # for a listing (a listing is not a failure), so the waiting travels as
+    # `human_job` in the neutral voice rather than as an exit code, and the
+    # question "is anything waiting for a human?" now has one place to be
+    # answered from instead of six different payload shapes.
+    return res
 
 
 def cmd_ok(app, a):
     r = flow.approve(app.st, app.cfg, app.writers, a.draft_id, edit=a.edit,
                      force=a.force)
-    _show(a, {"ok": r.ok, "rc": r.rc, "msg": r.msg, "data": r.data}, r.msg)
+    _show(a, r, r.msg)
     if not a.json:
         for b in (r.data or {}).get("blockers") or []:
             print(f"  blocker: {b}")
-    return r.rc
+    return r
 
 
 def cmd_no(app, a):
     r = flow.reject(app.st, app.cfg, a.draft_id, reason=a.reason)
-    _show(a, {"ok": r.ok, "rc": r.rc, "msg": r.msg, "data": r.data}, r.msg)
-    return r.rc
+    _show(a, r, r.msg)
+    return r
 
 
 def cmd_ack(app, a):
@@ -160,6 +184,28 @@ def cmd_ack(app, a):
 
 
 # ------------------------------------------------------------------- looking
+def _status_result(d, verb="status"):
+    """What `status` is answering, decided once and used twice.
+
+    Before ⑤, the print and the exit code were separate decisions: the body of
+    the payload said nothing about the deployment being broken, and the rc said
+    "1" for two different problems. One function means the printed envelope, the
+    returned result, and any caller that pipes this into a dashboard cannot
+    disagree with each other, and the reason code (`deployment_broken`) says what
+    the number alone never could.
+    """
+    problems = list(d.get("config_problems") or []) + list(
+        (d.get("persona") or {}).get("problems") or [])
+    if problems:
+        return result.soft("deployment_broken", "; ".join(problems), data=d,
+                           verb=verb,
+                           next_action=result.next_action(
+                               "fb2", "doctor",
+                               why="the punch list, in the order that fixes "
+                                   "things"))
+    return result.ok(data=d, verb=verb)
+
+
 def cmd_status(app, a):
     d = observe.status(app.cfg, app.st, app.readers, app.writers, app.pacer)
     pr = "; ".join(d["persona"]["problems"])
@@ -198,14 +244,20 @@ def cmd_status(app, a):
                      f"{'; '.join(h.get('problems') or [])}")
     for prob in d["config_problems"]:
         lines.append(f"  config problem: {prob}")
-    _show(a, d, *lines)
-    return 1 if d["config_problems"] or d["persona"]["problems"] else 0
+    res = _status_result(d)
+    _show(a, d, *lines, res=res)
+    # ⑤: the printed envelope and the exit code come from this one value. Before
+    # ⑤ they were two separate decisions, and `status --json` could print a
+    # healthy-looking body while the process exited 1 — the kind of disagreement
+    # a caller can only find by being surprised once.
+    return res
 
 
 def cmd_trace(app, a):
     d = observe.trace(app.st, a.target)
     if not d.get("found"):
-        die(f"nothing found for {a.target} (an event id, or e42/d7/a7)", 1)
+        die(f"nothing found for {a.target} (an event id, or e42/d7/a7)", 1,
+            reason="not_found")
     lines = []
     ev = d.get("event") or {}
     if ev:
@@ -300,12 +352,26 @@ def build_parser():
                         "never click send")
     g.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
                    help="machine-readable output")
+    # M0.2 ⑤: which accent the output speaks. SUPPRESS like the other
+    # deployment flags, because it is legal on either side of the verb and a
+    # subparser would otherwise overwrite whatever the parent parsed. The value
+    # is not applied here: `main` hands it to `dialect.bind`, which also reads
+    # $SOC_DIALECT, `[output] dialect`, and the active pack's own voice, and
+    # `status` reports which of those won — because "the JSON changed shape" is
+    # only puzzling when nobody can say who chose the shape.
+    g.add_argument("--dialect", default=argparse.SUPPRESS, metavar="VOICE",
+                   help="output voice: fb2 (default, the shipped accent), ptt "
+                        "(the PTT envelope), or core (neutral: the core's own "
+                        "rc, unmapped, with reason_code). The rc mapping lives "
+                        "in one table; `fb2 config explain output.dialect "
+                        "--json` prints it")
     ap = argparse.ArgumentParser(
         prog="fb2", parents=[common],
         description="Facebook engagement core: deterministic tooling; the "
                     "intelligence comes from outside. Daily loop: `fb2 step` "
                     "-> `fb2 answer` -> `fb2 ok|no` -> `fb2 ack`.")
     ap.add_argument("--version", action="version", version=f"fb2 {__version__}")
+    ap.error = _remembering_error(ap)    # its message is the best description of
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="verb")
 
     def v(name, fn, help_txt, *flags):
@@ -403,36 +469,267 @@ def build_parser():
     return ap
 
 
-def main(argv=None):
-    args = build_parser().parse_args(argv)
+def _prescan(argv):
+    """(voice_or_empty, json_requested) from the layers readable with no config.
+
+    Two situations need a voice before the deployment has one: a usage failure
+    (argparse exits before anything is loaded) and a config file that will not
+    load at all — in the second case the file that would normally name the voice
+    *is* the failure, so the only layers left are the flag and the environment.
+    Both callers would otherwise answer in whichever accent happens to be the
+    built-in default, which is precisely the "empty document and a guess" problem
+    ⑤ was built to remove: a caller that asked for PTT's envelope and typed
+    `--json` should get an envelope, not a sentence on stderr.
+
+    Returns an empty voice when nobody asked, so the caller decides: a usage error
+    has to produce a number and falls back to fb2's, while `bind` keeps going down
+    the normal ladder (config file, script, pack) once the file is readable.
+    """
+    argv = list(argv or [])
+    voice = ""
+    for i, tok in enumerate(argv):
+        if tok == "--dialect" and i + 1 < len(argv):
+            want = str(argv[i + 1]).strip().lower()
+            if want in dialect.known():
+                voice = want
+            break
+        if tok.startswith("--dialect="):
+            want = tok.split("=", 1)[1].strip().lower()
+            if want in dialect.known():
+                voice = want
+            break
+    import os
+    if not voice:
+        want = (os.environ.get(dialect.ENV_VAR) or "").strip().lower()
+        if want in dialect.known():
+            voice = want
+    return voice, ("--json" in argv or "-j" in argv)
+
+
+def _prescan_dialect(argv):
+    """The voice a usage error should answer in, found without a config load.
+
+    argparse can fail before any of this process knows what its config says, and
+    a usage error is exactly the case where the caller most needs the number its
+    own contract defines — PTT's rc 4 for a bad argument is a different
+    instruction from fb2's rc 1. So look for the only layers that are readable
+    without loading anything: the flag itself, then the environment. Everything
+    else (config file, pack) may not even be parseable at this point, and a
+    caller that mistyped a verb is not being sent a stack trace about it.
+    """
+    return _prescan(argv)[0] or dialect.FB2
+
+
+def _remembering_error(ap):
+    """Wrap argparse's `error()` so the message it prints is also on the exception.
+
+    `main` has to turn this failure into a number from the mapping table, and it
+    would rather quote what argparse already worked out — the bad verb, and the
+    verbs that exist — than invent a second sentence that can drift from the first.
+    That is the voice layer's own argument applied one layer down: one thing
+    computes the answer, everything else quotes it.
+
+    Only the top-level parser is wrapped. A bad flag *inside* a verb errors on that
+    verb's parser, whose `error` is argparse's own, so that case still gets
+    argparse's line on stderr and the right number; only the quoted copy on stdout
+    falls back to a generic sentence. Chasing every sub-parser would mean patching
+    one attribute per verb per build, for a nicety no caller branches on.
+    """
+    real = ap.error
+
+    def error(message):
+        sys.stderr.soc_usage_message = message
+        real(message)
+
+    return error
+
+
+def main(argv=None, *, script_voice=None):
+    """One process, one result, one dialect decision.
+
+    `script_voice` is how a second console script (M1's `ptt`, M3's `soc`) says
+    "this script speaks this accent unless the operator overrode it", without
+    the core or the pack having to know which script was typed. It sits below the
+    flag, the environment and the config file, and above the platform pack — run
+    `soc status` on a Facebook deployment and you asked for the neutral shape on
+    purpose; setting `[output] dialect` says so louder than the script name.
+    """
+    parser = build_parser()
+    if argv is None:
+        # `_prescan_dialect(argv)` below has to see the same command line argparse
+        # sees. Passing None means argparse reads `sys.argv[1:]` itself, and a
+        # prescan of an empty list then reported fb2's number for a PTT caller who
+        # typed `--dialect ptt` and mistyped the verb — right shape, wrong
+        # contract, and only a run through the real entry point would show it.
+        argv = list(sys.argv[1:])
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as e:
+        # argparse's own usage failure exits 2, and 2 is not a core answer: it
+        # means "a human has to decide", which is the wrong thing to conclude
+        # from typing `fb2 awnser 7`. The verb never got to print anything, so
+        # this is the one place a number has to come from without a result — and
+        # fb2's exit table has never listed a code for a bad verb or flag at all,
+        # so 1 is what its own documentation promises.
+        if e.code in (0, None):
+            raise                        # -h and --version: not a failure
+        # `_prescan` returns an empty voice when nobody asked, because its other
+        # caller (`bind`) has to keep going down the ladder; a usage error has no
+        # ladder to go down and must produce a number, so it takes the resolving
+        # helper. Two calls, each with its own documented meaning, beats one tuple
+        # whose first half means different things to its two callers — which is how
+        # this got it wrong the first time: `rc_for("")` raised inside the handler
+        # that exists to stop handlers raising, and fb2's expected 1 came out of a
+        # traceback rather than out of the table.
+        voice = _prescan_dialect(argv)
+        want_json = _prescan(argv)[1]
+        # argparse has written its own line to stderr, and that line is the only
+        # description of this failure worth reading: it names the bad verb and
+        # lists the verbs that exist. What it owed the caller and did not pay is
+        # the number, so the number is the only thing added here — plus, for a voice
+        # whose failures are read from stdout, that failure in the shape the rest of
+        # the run would have used. fb2 keeps its old shape exactly: empty stdout, one
+        # line on stderr, an exit number.
+        # `parse_args` itself raised, so there is no parsed verb to name; argparse's
+        # line already names the bad one, which is the part worth quoting.
+        rc, line = dialect.usage_failure(
+            voice, verb="",
+            message=getattr(sys.stderr, "soc_usage_message", ""),
+            json_out=want_json)
+        # fb2's habit, unchanged: the failure goes to stderr and stdout stays empty,
+        # because `fb2 status --json | jq` must keep parsing nothing-but-the-answer.
+        print(line, file=sys.stdout if dialect.VOICES[voice]["wraps"] else sys.stderr)
+        raise SystemExit(rc) from None
     # the deployment flags are SUPPRESS-defaulted (see build_parser): fill in
     # what neither parser position was given, once, here.
     for key, value in (("config", None), ("state", None), ("data", None),
-                       ("json", False), ("no_send", False)):
+                       ("json", False), ("no_send", False), ("dialect", None)):
         if not hasattr(args, key):
             setattr(args, key, value)
     if getattr(args, "no_send", False):
         args.no_send = True
+    dialect.mark()                       # so a voice that reports timing
+    # A config that will not load has no voice of its own, because the file that
+    # would have named one is the thing that failed. So bind the two layers that
+    # need no file before touching the file: `--dialect ptt --json` against a
+    # deployment whose `[limits]` value fails its declared choices should get
+    # PTT's envelope naming the refusal, not an empty stdout and a sentence on
+    # stderr that only a person at a terminal can act on. `bind` below overwrites
+    # this with the real ladder (config file, console script, pack) the moment the
+    # config is readable, so nothing about a healthy deployment changes.
+    _pre_voice, _pre_json = _prescan(argv)
+    dialect.bind(None, flag=_pre_voice or None, json_out=_pre_json,
+                 script_default=script_voice)
+                                        # measures the operation, not the
+                                        # interpreter's start-up
+    app = None
     try:
-        app = App(args.config, args.state, args.data,
-                  no_send=True if getattr(args, "no_send", False) else None)
-    except (ValueError, OSError) as e:
-        die(f"cannot start: {e}", 1)
-    try:
-        return int(args.func(app, args) or 0)
-    except packs.PackError as e:
-        # `[platform] id` selects the vocabulary the whole tool reads targets
-        # with, so a typo or a pack that cannot load fails every verb at once.
-        # One line naming the alternatives is what an operator needs; a Python
-        # traceback is what a cron log looks like, and it hides the fix.
-        die(str(e), 1)
-    except LockHeld as e:
-        die(str(e), 1)
-    except KeyboardInterrupt:
-        print("(interrupted)", file=sys.stderr)
-        return 1
+        try:
+            app = App(args.config, args.state, args.data,
+                      no_send=True if getattr(args, "no_send", False) else None)
+        except ConfigError as e:
+            # The file was read, and one written value cannot be used — a knob of
+            # the wrong type, or one outside the choices its registry entry
+            # declares. The message goes out verbatim: somebody who has seen this
+            # line before has to recognise it instead of reading a wrapper sentence
+            # somebody added at a different layer. The reason is `config_type`, which
+            # is not a usage error — nobody is asking anything with a command line,
+            # the deployment is misconfigured — so both contracts answer with their
+            # soft number, and re-running the identical command changes nothing.
+            # fb2 still prints one line on stderr, exactly as it always did; a voice
+            # whose contract is an envelope on stdout finally gets that envelope, with
+            # the same words inside it.
+            die(str(e), 1, reason="config_type")
+        except ValueError as e:
+            # The config was read and something in it is wrong — a knob of the
+            # wrong type, a value outside its declared choices, a table in the
+            # shape the loader cannot use. `config_type` says that plainly to a
+            # machine reader, and the platform's own dialect then decides the
+            # number: fb2 has never had a code for "your file is wrong" beyond 1,
+            # so its caller still gets 1, and PTT's contract, which does, gets it.
+            # The one line still goes to stderr under fb2, because that is what a
+            # person at a terminal reads, and the fix has to be in the line.
+            die(f"cannot start: {e}", 1, reason="config_type")
+        except OSError as e:
+            # a file that cannot be read, a directory that cannot be written: the
+            # deployment is not ready, which is `precondition`, not a bad value
+            die(f"cannot start: {e}", 1, reason="precondition")
+        try:
+            dialect.bind(app.cfg, flag=args.dialect, json_out=bool(args.json),
+                         script_default=script_voice)
+        except dialect.DialectError as e:
+            # The voice that was asked for is unusable, and guessing past it is
+            # how a machine reader ends up parsing the wrong shape all day. The
+            # message names the layers it tried and the voices that exist; the
+            # exit code arrives in the accent the *other* layers settled on,
+            # because the broken layer cannot be the one that defines a number.
+            print(f"! {e}", file=sys.stderr)
+            payload = dialect.fault_payload_for(
+                result.usage(str(e), reason="usage_value"),
+                json_out=bool(args.json))
+            if payload is not None:
+                print(json.dumps(payload, ensure_ascii=False, indent=1,
+                                 default=str))
+            return dialect.rc_for(dialect.active(), result.USAGE)
+        if dialect.active_problem():
+            # A voice written in config.toml or exported for a wrapper script:
+            # the person who wrote it is not standing here, so the run carries on
+            # in the next usable accent and says so on stderr. stderr is not the
+            # payload stream, so a `--json` caller still gets one parseable
+            # document, and `status` independently lists the bad value as a config
+            # problem. Silence here would be the whole trap: the deployment would
+            # answer in a shape nobody chose, all day, looking healthy.
+            print(f"! {dialect.active_problem()}", file=sys.stderr)
+        try:
+            res = result.normalize(args.func(app, args),
+                                   verb=getattr(args, "cmd", "") or "")
+        except result.Fault as e:
+            res = e.result
+            res.verb = res.verb or getattr(args, "cmd", "") or ""
+        except packs.PackError as e:
+            # `[platform] id` selects the vocabulary the whole tool reads targets
+            # with, so a typo or a pack that cannot load fails every verb at
+            # once. One line naming the alternatives is what an operator needs;
+            # a Python traceback is what a cron log looks like, and it hides the
+            # fix — and now it also carries a reason code, so the neutral voice
+            # can say "the platform itself is unusable" without parsing prose.
+            res = result.build("pack_cannot_load", str(e),
+                               verb=getattr(args, "cmd", "") or "",
+                               next_action=result.next_action(
+                                   "fb2", "status", why="which platform is in "
+                                                       "force, and what it could "
+                                                       "switch to"))
+        except LockHeld as e:
+            res = result.build("lock_held", str(e),
+                               verb=getattr(args, "cmd", "") or "",
+                               next_action=result.next_action(
+                                   "fb2", "status",
+                                   why="another round holds the lock; nothing "
+                                       "here double-taps the same patrol"))
+        except KeyboardInterrupt:
+            print("(interrupted)", file=sys.stderr)
+            return dialect.rc_for(dialect.active(), result.SOFT)
+        if res.rc != result.OK and not dialect.printed():
+            # Something stopped the verb before it said anything: a pack that
+            # will not load, a lock another round holds, a raised Fault. fb2's
+            # habit for those is one line on stderr and an empty stdout, which is
+            # fine for a person at a terminal and useless to a caller that asked
+            # for JSON and got nothing to parse; the wrapping voices — where a
+            # failure envelope on stdout *is* the contract — get theirs here.
+            # `dialect.printed()` is how we know a verb did not already answer
+            # this in its own words: printing an envelope over a payload that
+            # already went out would leave a reader with two documents, and the
+            # first one they parse would be the wrong one.
+            payload = dialect.fault_payload_for(res, json_out=bool(args.json))
+            if payload is not None:
+                print(json.dumps(payload, ensure_ascii=False, indent=1,
+                                 default=str))
+            else:
+                print(f"! {res.msg or res.reason}", file=sys.stderr)
+        return dialect.exit_code(res)
     finally:
-        app.close()
+        if app is not None:
+            app.close()
 
 
 if __name__ == "__main__":

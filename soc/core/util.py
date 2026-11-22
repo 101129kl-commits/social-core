@@ -214,11 +214,70 @@ def fmt_table(rows, headers=None):
 
 
 
-def die(message, code=1):
+def die(message, code=1, *, reason=""):
     """Exit with one line of instruction, never a traceback: an operator (or
     an agent) reading a failure should get "what to do next", not a stack.
-    Raises SystemExit, so callers must not assume it returns."""
+    Raises SystemExit, so callers must not assume it returns.
+
+    Since ⑤ the *number* is not chosen here either. The `code` argument is still
+    fb2's (every one of the 35 call sites passes 1 or nothing), and it is read as
+    the legacy claim it is — "this is a soft failure / a human's problem / a spent
+    allowance" — which the dialect table then turns into whatever number the voice
+    in force uses. Under fb2 that mapping is the identity for every code this
+    function has ever emitted, so 35 sites keep behaving exactly as written while a
+    PTT caller stops being told "a human must decide" (fb2's 1) about something
+    that in its own contract is rc 4, "you asked wrong". The stderr line stays
+    stderr's under fb2 — that is what a person at a terminal reads — while a voice
+    whose contract says failures arrive as one JSON envelope on stdout gets that
+    envelope instead of an empty document and a guess.
+
+    `reason` is the sharper claim a call site is allowed to make about *what*
+    happened, and it never changes fb2's number: rc 1 has always covered "bad
+    argument", "no such container", and "this deployment is not set up", which
+    want three different responses. Naming the reason is what lets the neutral
+    voice, a digest, and a future central inbox tell those apart without parsing
+    prose — and it is what lets a second platform's table answer rc 4 for the
+    argument and rc 1 for the deployment. Left empty, the legacy reading above is
+    kept and *said* as `precondition`, rather than pretending to a precision the
+    old code never had. An unknown reason raises where it is written: a call-site
+    typo is a programmer's failure, and it should not be smoothed into a
+    plausible-looking line an operator acts on.
+    """
+    from . import dialect, result          # late on purpose: `dialect` imports
+                                           # `packs`, and packs' own load-time law
+                                           # imports `dialect` back
+    core_rc = {1: result.SOFT, 2: result.HUMAN, 3: result.TRANSIENT,
+               4: result.USAGE, 5: result.BUDGET}.get(int(code), result.SOFT)
+    reason = reason or {result.SOFT: "precondition", result.HUMAN:
+                        "needs_human", result.TRANSIENT: "network",
+                        result.USAGE: "usage_value", result.BUDGET:
+                        "read_budget_spent"}[core_rc]
     text = message if isinstance(message, str) else json.dumps(
         message, ensure_ascii=False, default=str)
-    print(text, file=sys.stderr, flush=True)
-    raise SystemExit(int(code))
+    res = result.build(reason, text)
+    core_rc = res.rc                         # the table decides, and an explicit
+                                             # reason can move it (rc 4 for "you
+                                             # asked wrong" where the old code
+                                             # said 1)
+    # One document per run, on the stream that carries it. A verb that printed its
+    # payload and only then died would otherwise leave a JSON caller reading two
+    # documents, and the first one says the run went fine.
+    payload = (None if dialect.printed() else
+               dialect.fault_payload_for(res, json_out=dialect.json_mode()))
+    if payload is not None:
+        print(json.dumps(payload, ensure_ascii=False, indent=1, default=str),
+              flush=True)
+        dialect.mark_printed()             # stdout has spoken; `main` must not
+                                          # answer the same failure twice
+    else:
+        print(text, file=sys.stderr, flush=True)
+        if dialect.printed() and dialect.json_mode() and \
+                dialect.VOICES[dialect.active()]["wraps"]:
+            print(f"! (a document was already on stdout for this run; it "
+                  f"describes what was printed, and the run then stopped: "
+                  f"reason {reason}, rc "
+                  f"{dialect.rc_for(dialect.active(), core_rc)}. This verb "
+                  f"prints and then quits rather than returning a verdict — "
+                  f"until it is migrated, read the exit code, not the "
+                  f"document)", file=sys.stderr, flush=True)
+    raise SystemExit(dialect.rc_for(dialect.active(), core_rc))

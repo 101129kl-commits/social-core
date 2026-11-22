@@ -85,6 +85,14 @@ class Pack:
 
     id = id
     display_name = display_name
+    # M0.2 ⑤: the fake platform speaks PTT's accent, because its whole vocabulary
+    # already is PTT's — `board/<slug>`, the PTT fixtures the port carried over —
+    # and because it is the only place PTT's envelope and its rc numbers (3 for a
+    # degraded site, 4 for a bad argument, 1-plus-next_action for a spent
+    # allowance) can be tested offline. M1's real PTT pack will speak the same
+    # voice; declaring it here means that contract is already under test before an
+    # account, a password and a 2FA code are in the picture.
+    voice = "ptt"
 
     @staticmethod
     def container_key(raw):

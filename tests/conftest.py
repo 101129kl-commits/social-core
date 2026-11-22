@@ -210,6 +210,55 @@ class Fb2:
     def round(self, *extra):
         return self("step", *extra, json=True)
 
+    def triage_orders(self):
+        """One patrol, then only the triage orders it opened.
+
+        `round()` runs first and is asserted, so a round that failed stays a
+        failed round instead of becoming an empty list that some later assertion
+        blames for its own expectations.
+        """
+        r = self.round()
+        assert r.rc == 0, r
+        return [t for t in self.tasks() if t["order_kind"] == "triage"]
+
+    def answer_thread(self, tri, text, reason="公投話題"):
+        """Verdict one thread, hand the writer this text, report what the pipeline
+        made of it: `(result, gen_order_id)`, or `(None, None)` when the policy
+        routed that thread away from the writer.
+
+        The `None` matters: some fixture authors are seeded notables, and a
+        confirmed notable never gets an auto reply whatever the model predicted —
+        so a test that assumed every triage order opens a gen order would be
+        asserting that the policy is not working, and would fail in a way that
+        looks like the thing under test's fault.
+
+        This lived in tests/test_gate_block.py (④). ⑤ moved it into the harness
+        because the next file that drives a cycle wants exactly the same answer,
+        and two copies of "how do you get one answerable thread out of a running
+        deployment" is how two files start disagreeing about it — the argument ⑤
+        makes for the output printer, applied to the harness.
+        """
+        r = self.answer(tri["order_id"], verdict="ai_auto", reason=reason)
+        gen = ((r.json or {}).get("data") or {}).get("gen_order")
+        if not gen:
+            return None, None
+        return self.answer(gen, text=text), gen
+
+    def answer_first(self, text):
+        """One text, on the first thread the policy lets the writer answer.
+
+        The loop is not decoration: whether a given triage order opens a gen order
+        is a policy answer, so a test that took `tasks()[0]` and answered it would
+        be asserting the policy away rather than testing what it came to look at —
+        and would fail as a gate failure when the cause is a notable hold.
+        """
+        for tri in self.triage_orders():
+            res, gen = self.answer_thread(tri, text)
+            if res is not None:
+                return res, gen
+        raise AssertionError(f"no thread the writer may answer: "
+                             f"{self.tasks()}")
+
     def status(self):
         r = self("status", json=True)
         assert r.rc == 0, r

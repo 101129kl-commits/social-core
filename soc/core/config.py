@@ -31,6 +31,16 @@ DEFAULT_SCOUT = {"patrol_median_s": 1800.0, "gap_sigma": 0.7, "floor_s": 300.0,
                  "max_new_events_per_fetch": 25, "reply_limit": 25,
                  "ignore_authors": [], "replies": True}
 
+# M0.2 ⑤: the voice the output speaks. Empty means "follow the active platform
+# pack's own voice", which for Facebook is fb2's — so an unset value keeps every
+# payload shape and every rc exactly as fb2 v2 shipped them. Setting it asks for
+# PTT's envelope or the neutral core voice without changing what any verb does:
+# this knob changes the *shape* of an answer and the number a caller branches on,
+# never what gets sent, which is why it is not a guarded knob (`consent` re-asks
+# for changes that could put something on the wire; this cannot put anything
+# anywhere). `dialect.TABLE` is the mapping itself.
+DEFAULT_OUTPUT = {"dialect": ""}
+
 DEFAULT_GATE = {"max_auto_len": 160, "hold_first_seen_author": True,
                 "hold_notable_author": True, "hold_watch_author": True,
                 "hold_container_risk": "high", "max_draft_len": 200,
@@ -204,6 +214,12 @@ class Config:
     # built-in default that looks like an operator's decision is how a
     # deployment ends up on a platform nobody chose.
     platform_source: str = "default"
+    # M0.2 ⑤: which output voice to speak ("" = follow the platform pack). The
+    # provenance is deliberately not stored on Config: `dialect.bind()` records
+    # who chose it (the flag, the environment, this file, or the pack) and
+    # `status` prints that answer, which is the difference between "the JSON
+    # changed shape" and being able to say why it changed shape.
+    output: dict = field(default_factory=DEFAULT_OUTPUT.copy)
     identities: dict = field(default_factory=dict)      # id -> cfg dict
     read: dict = field(default_factory=dict)            # purpose -> provider
     write: dict = field(default_factory=dict)           # kind/purpose -> provider
@@ -417,6 +433,22 @@ class Config:
                 list(getattr(self, "_atom_warnings", [])))
 
 
+class ConfigError(ValueError):
+    """A written config value the loader cannot use, said once and plainly.
+
+    This used to be `raise SystemExit(f"[limits]: {e}")` from inside the loader.
+    That got the one thing right (a bad value stops the run with one line rather
+    than a traceback) and three things wrong, all of them ⑤'s subject: the exit
+    number was whatever SystemExit defaults to instead of coming from the dialect
+    table, the reason it stopped existed only inside a sentence, and a caller that
+    had asked for a JSON envelope got an empty stdout instead of one — because the
+    loader, which is a library, had already decided the shape of a CLI's failure.
+    Raising means `main` decides: the message stays verbatim (an operator who saw
+    this line before sees the same line now), the reason is `config_type`, the
+    number comes from the table, and the voice in force gets its own envelope.
+    """
+
+
 def load(config=None, state=None, data=None, env=True):
     paths = discover(config, state, data)
     paths.ensure()
@@ -441,6 +473,16 @@ def load(config=None, state=None, data=None, env=True):
                 or "").strip().lower()
     c.platform = _said or "facebook"
     c.platform_source = "config" if _said else "default"
+    # The output voice, with the same two spellings and the same rule about
+    # silence: an unset value is not "fb2 by decision", it is "ask the pack", and
+    # `dialect.bind()` reports which of the five layers actually spoke. Reading
+    # `[output] dialect` here rather than at print time matters: a typo in a voice
+    # name has to become a config problem (`status`, `doctor`, `config set`
+    # refusing), not a crash in the middle of writing an answer.
+    _out = raw.get("output")
+    _voice = str((_out.get("dialect") if isinstance(_out, dict) else _out)
+                 or raw.get("dialect") or "").strip().lower()
+    c.output["dialect"] = _voice
     # one row per logged-in account: [[account]] id = "...", kind =
     # "browser"|"api". The top-level `identity` selects which one this
     # deployment writes as. (They cannot share a name: TOML forbids a scalar
@@ -479,13 +521,13 @@ def load(config=None, state=None, data=None, env=True):
     try:
         c.limits = Limits.from_mapping(dict(raw.get("limits") or {}))
     except (TypeError, ValueError) as e:
-        raise SystemExit(f"[limits]: {e}")
+        raise ConfigError(f"[limits]: {e}")
     rl = dict(DEFAULT_READ)
     given = dict(raw.get("read_budget") or {})
     for k, v in given.items():
         if k not in READ_ALIAS:
-            raise SystemExit(f"[read_budget]: unknown key {k!r} "
-                             f"(known: {sorted(READ_ALIAS)})")
+            raise ConfigError(f"[read_budget]: unknown key {k!r} "
+                              f"(known: {sorted(READ_ALIAS)})")
         rl[READ_ALIAS[k]] = v
     c.read_limits = rl
     c.scout = _merge(DEFAULT_SCOUT, raw.get("scout"))

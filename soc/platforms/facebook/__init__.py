@@ -59,6 +59,14 @@ class Pack:
 
     id = id
     display_name = display_name
+    # M0.2 ⑤: the accent this platform's output speaks. Stated rather than left
+    # to a core default on purpose: if "Facebook answers in fb2's shape with rc
+    # 0/1/2/5" lived in the core, that fact would be core knowledge about one
+    # platform — the same shape ③ and ④ had to break for containers and for hard
+    # rules. Here it is a property of the pack, validated against
+    # `dialect.known()` when the pack loads, and `fb2 status` prints who chose the
+    # voice (this line, the config knob, the environment, or the flag).
+    voice = "fb2"
 
     @staticmethod
     def container_key(raw):

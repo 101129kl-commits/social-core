@@ -13,7 +13,7 @@ from pathlib import Path
 
 import time
 
-from . import atoms, packs, providers
+from . import atoms, dialect, packs, providers
 from .lock import holder
 
 
@@ -89,6 +89,42 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
                     f"{'...' if len(dead) > 3 else ''}): they can never match a "
                     f"target, so they look like permission and behave like "
                     f"nothing. Re-add them in this platform's vocabulary")
+
+    # ---- the voice an answer is spoken in (M0.2 ⑤) -------------------------
+    # An automated caller branches on a number, and two platforms' contracts
+    # disagree about which number means what. So the accent in force is a fact
+    # doctor states, with who chose it: an operator who set `[platform] id` and
+    # never wrote an `[output]` line needs to know the accent changed with it,
+    # and an operator who typed a voice nobody defined needs to know which voice
+    # actually answered rather than believing their own typo was in force. Two
+    # things are warned about rather than failed: a refused value (the config
+    # problem behind it is already reported by `config keys`, and failing both
+    # would read like two faults where there is one), and a platform whose pack
+    # never declared an accent at all — that is a pack that has a contract for
+    # exit codes and payload shape and has not said so, which is how M1's PTT
+    # pack could end up answering in fb2's numbers while both sides believe they
+    # are speaking their own.
+    od = dialect.describe(cfg)
+    owarn = []
+    if od["refused"]:
+        owarn.append(od["refused"] + " (the config problem itself is under "
+                                   "`config keys`)")
+    if not od["pack_voice"] and od["chosen_by"] == "built-in default":
+        owarn.append(
+            "nobody declared an accent for this platform, so fb2's is being "
+            "used as the built-in default. A pack that has its own contract for "
+            "exit codes and payload shape has to say so in its manifest "
+            "(`voice = \"ptt\"`), or its callers read fb2's rc table while "
+            "believing they got their own — and a caller that branches on rc 3 "
+            "or rc 4 will do the wrong thing here all day, quietly")
+    check("output voice", od["voice"] in dialect.known(),
+          f"in force: {od['voice']} — {od['meaning']}; chosen by "
+          f"{od['chosen_by']}; the pack declares "
+          f"{od['pack_voice'] or 'no voice of its own'}; the mapping is one "
+          f"table with {len(dialect.TABLE)} core answers "
+          f"(docs/PROTOCOL.md §3); knob output.dialect, env {od['env']}, flag "
+          f"--dialect; other voices: {', '.join(od['alt_voices'])}",
+          warns=owarn)
 
     # ---- the gate's atoms (M0.2 ④) ----------------------------------------
     # Who is allowed to say "no", and how final that no is, stopped being an

@@ -78,7 +78,8 @@ data; `--events` prints the vocabulary so nobody has to guess event names),
 `consent show|grant|revoke|history`, `onboard`. They are cold on purpose: they
 report and change the deployment, they do not run the round.
 Everything accepts `--json`; every verb accepts the deployment flags
-`--config/--state/--data/--no-send`. The *flags* of the cold verbs live in
+`--config/--state/--data/--no-send` and the output-voice flag `--dialect
+fb2|ptt|core` (§3). The *flags* of the cold verbs live in
 `fb2 <verb> --help`, and that is the contract: this document pins the hot
 path, the setup verbs and the semantics, not two dozen one-off flags. Two of
 them matter anyway: `step --watch --cycles N` stops after N rounds and
@@ -98,9 +99,34 @@ layer supplies the value you are looking at, and whether changing it will need
 your agreement again. `fb2 config set` refuses a key that does not exist
 (naming the one you probably meant) or a value of the wrong type, and a knob
 that is documented but not wired says so out loud — a dial attached to nothing
-is worse than no dial. `fb2/knobs.py` is the single registry those answers come
+is worse than no dial. `soc/core/knobs.py` is the single registry those answers come
 from, so the shipped file, `fb2 doctor`, `config explain` and the consent
 fingerprint cannot drift into four different stories.
+
+A written value that the loader cannot use stops the run, and it stops *at the
+file*: `raise SystemExit` inside the loader was replaced (⑤) by a `ConfigError`
+that `main` reports, which changed three things a library deciding a CLI's shape
+could not decide — the exit number now comes from the voice's mapping table rather
+than from an implicit default, the reason the run stopped is a word
+(`config_type`, which no contract confuses with a rate limit, so nobody retries a
+person's edit forever), and a caller that asked for a JSON envelope finally gets
+one. The message itself is unchanged and names the key,
+`[limits]: daily_comment_cap = 'lots' is not a whole number`, because somebody
+who has read that line before has to recognise it rather than parse a sentence
+added at another layer. The pacer's numbers are turned into numbers at load for
+the same reason `[limits] active_hours` already was — better to die at load than
+at the first drain, and a cap read as `int()` at the point of use failed in a
+round, after consent, possibly after something had already gone out.
+
+Two of the doors into this registry used to keep their own hand-maintained list of
+sections, and both lists were missing the section being added: `allowed()` derived
+a section's legal keys from a shipped default table, so a section whose values live
+on the loaded `Config` (`[platform]`, `[output]`) reported having no keys at all, and
+`config show` enumerated a hard-coded tuple that could not see the platform dial or
+the output voice. Both now derive from the registry, and
+`tests/test_core_result.py` walks every documented key through every door —
+`find_path`, `allowed`, `explain`, `show` — because the list that is missing is
+always the one being added.
 
 ### 2b. Consent: who says it may be clicked
 
@@ -153,17 +179,121 @@ statement must start with SELECT / WITH / PRAGMA, one statement at a time, and
 out, not a promise back in: restoring a deployment means copying the folder,
 logins, personas and the consent ledger included.
 
-## 3. Exit codes
+## 3. Exit codes, and the voice they are spoken in
 
-| rc | meaning | what the caller does |
-|---|---|---|
-| 0 | fine | continue |
-| 1 | config/precondition failure, or the lock is held by another round | fix it; do not retry blindly |
-| 2 | NEEDS_HUMAN (a gate hold, a scope refusal, a provider that stopped) | tell a human, stop retrying that object |
-| 5 | today's read budget is spent | stop reading today; sends are unaffected |
+The core answers one thing — *what happened* — and a per-platform table decides what
+number that becomes, because the platforms' own contracts do not agree about the
+numbers. `fb2 status --json` prints the mapping as `output.rc_table`; the code behind
+it is `soc/core/dialect.py::TABLE`, and
+`tests/test_core_result.py::test_the_table_is_the_only_thing_allowed_to_pick_a_number`
+is the fence. The column order below is the order that test asserts, and every core rc
+has a row: a hole in the table raises rather than answering with 0, because a caller
+that pipes two platforms together would otherwise read "success" out of a code nobody
+chose.
 
-`answer` on an already-answered order is idempotent: rc 0 with the same data,
-never a second draft. A bad verb or flag dies loudly with rc 1 and one line.
+| core rc | meaning | fb2 | PTT | core | what the caller does |
+|---:|---|---:|---:|---:|---|
+| 0 | fine. `answer` on an already-answered order is idempotent: rc 0 with the same data, never a second draft | 0 | 0 | 0 | continue |
+| 1 | soft failure: config/precondition failure, or the lock is held by another round | 1 | 1 | 1 | fix it; do not retry blindly |
+| 2 | a human has to decide: a gate hold, a scope refusal, a platform `block`, a provider that stopped | 2 | 2 | 2 | tell a human, stop retrying that object |
+| 3 | transient: network, 5xx, rate limited | **1** with `backoff_hint_s` | **3** | 3 | one operation means "give up and tell someone" over here and "degraded, back off, retry" over there |
+| 4 | you asked wrong: unknown verb/flag/key, value out of range, value that fails its declared choices | **1** | **4** | 4 | fix the ask; retrying it unchanged fails identically |
+| 5 | today's read allowance is spent | **5** | **1** with `next_action` | 5 | stop reading today; sends are unaffected |
+
+`--dialect core` means no mapping: the core number *is* the exit code, and the payload
+says so (`mapping` begins with `none`). fb2's four numbers (0/1/2/5) are what the
+shipped accent has always meant, and the identity rows plus the two rows fb2 has no
+code for — 3 and 4, both answered 1 — are why the tests, the skill files and every
+cron line written against this tool keep working.
+
+### The rc language layer (M0.2 ⑤)
+
+`result.CoreResult` is what a verb returns now: a core rc, a reason code from one
+closed table (`result.REASONS`), a message, a structured `next_action`, `warnings`,
+`backoff_hint_s`, and the two flags `retryable` and `human_job`. The reason code picks
+the core rc — a call site cannot overrule it and get away with it, `ValueError` names
+both sides when they disagree — and only `dialect.exit_code()` picks the process
+number, by voice.
+
+**Three voices, one operation.** `fb2 status` and a PTT deployment's `status` are the
+same operation written in two contracts that disagree about rc 3, 4 and 5, and
+`--dialect core` is the neutral shape for a caller watching several platforms at once.
+fb2's payload is deliberately *not* re-wrapped: a flag whose help says it chooses a
+voice must not re-nest `json["pending_drafts"]` for every reader that exists today.
+The wrapping voices wrap every verb — PTT's
+`{ok, command, meta, data, warning, next_action}`, with rc kept out of the body where
+its contract has always read it from the exit code, and the neutral
+`{ok, rc, verb, reason_code, mapping, data, error{…}}`. A failed verdict keeps its
+`data`: a caller that switches voice should get the same facts in a different shape,
+never fewer facts.
+
+**Who chooses the voice, in order:** `--dialect`, then `$SOC_DIALECT`, then
+`[output] dialect` in the layered config, then the console script's own voice (M3's
+`soc` exists to speak `core`), then the active platform pack's `voice`, then fb2.
+`status --json` prints `output.voice` and `output.chosen_by`, so a reader never has to
+diff two payloads to work out why the shape changed; ③ made the neighbouring mistake
+with `platform_source`, where a built-in default read like a human decision. Switching
+`[platform] id` switches the accent with it, which is the point — a PTT deployment
+answering in fb2's numbers is ③'s container-grammar leak one layer up — and it
+is also the breakage that hits tooling written against the old shape, which is
+what the one-line `[output] dialect = "fb2"` override is for.
+
+A voice name typed at the command line is refused outright, because the person who
+typed it is standing there and nothing else answers their question. A voice name
+*written in config.toml* falls back to the next usable voice and says so — in a
+problem line on stderr, in `status.output.refused`, in `doctor`'s `output voice` check
+and in `config_problems` — because otherwise one typo in one line bricks the tool
+whose whole job is reporting typos, and `config set` becomes unusable for
+repairing it.
+
+**The envelope and the exit code are one decision.** `status` used to print a
+healthy-looking payload and exit 1; `doctor` printed its report and only then chose 0
+or 1 from a different value. Under a wrapping voice that meant `{ok: true}` next to
+rc 1, which is exactly what an automated caller trusts. The verbs that report a state
+of health — `doctor`, `status`, `pending`, `step` — return their verdict, and one
+value builds the printed envelope and sets the exit number. The remaining verbs
+either print and succeed, or fail through `die()`, which renders the failure in the voice in force;
+`dialect.printed()` keeps it to one document per run, because a reader parses the first
+document on stdout, and the first one says the run went fine.
+
+**The vocabulary.** A reason code is the only thing that says *what* happened: rc 1 has
+always covered "bad argument", "no such container" and "this deployment is not set
+up", and those three want different responses. `status`, digests and (in M3) a central
+inbox group by reason rather than by a number. `die()` keeps its legacy `code`
+argument — every one of its 35 sites passes 1 or nothing, and under fb2 the mapping is
+the identity — and takes an optional `reason=` for the sites where the reason is
+certain without parsing prose: `unknown scope action` is "you asked wrong" in every
+platform's language, `no container 7` is "not found", and the platform's own dialect
+then answers 4 or 1 accordingly. A `die(str(e), 1)` beside a caught exception keeps the
+broad reading and *says* `precondition`, rather than inventing a precision the message
+cannot support.
+
+**A usage error stopped wearing a human's code.** This section always promised "a bad
+verb or flag dies loudly with rc 1 and one line"; argparse was exiting with its own 2,
+and 2 in fb2's language means *a human has to decide*. A caller that followed the
+documented meaning phoned somebody over a typo, and one that retried anything nonzero
+retried a typo forever. A bad verb or flag is now rc 1 for fb2 and rc 4 for PTT, with
+`usage_verb` / `usage_parse` / `usage_argument` saying which kind of ask went wrong.
+`-h` and `--version` still exit 0 on stdout, because those two argparse exits are
+answers rather than complaints.
+
+A usage failure is the one answer no verb produced: argparse stops the run before the
+voice ladder can read the config, before a pack is loaded, before anything exists to
+report. So `main` asks the same table for the number, using only the layers that need
+no file (`--dialect`, then `$SOC_DIALECT`, then the platform's own default), and the
+broken layer is deliberately *not* the one that defines the number — a failure to pick
+an accent cannot be described in that accent. The stream follows the voice: fb2 keeps
+its old shape exactly (empty stdout, argparse's line on stderr, an exit number), while
+a voice that carries its failures on stdout puts one there even for this case, in JSON
+if `--json` was asked for. That last part is not decoration. Prose on stdout is exactly
+where a caller that asked for machine-readable output dies, and it was the shape this
+tool shipped for one build before the test that now pins it caught it.
+
+The shipped voice is a declared property of a platform pack (`voice` in its manifest,
+validated when the pack loads — a pack that invents an accent is refusing to say what
+its exit codes mean), and `doctor`'s `output voice` check warns when nobody declared
+one: a pack that has a contract for exit codes and payload shape but has not said so is
+a pack whose callers will read fb2's table while believing they got their own.
 
 ## 4. Work orders
 
@@ -412,7 +542,9 @@ ended up being self-reported as 大致符合.
 ## 10. Observation replaces the dashboards
 
 `status --json` is the surface (bindings, budgets, queue counts, holds,
-provider health, gaps CV, config problems, the platform pack in force, and a
+provider health, gaps CV, config problems, the platform pack in force, the
+`output` block ⑤ added — which voice is answering, who chose it, what the pack
+would have chosen, what was refused, and the rc mapping in force — and a
 `gate` snapshot: which tiers exist and what each one means, which atoms are in
 force and which of them can answer `block`, what text limits the active platform
 declared, which core holds the operator switched off, and any atom problem found
@@ -423,10 +555,13 @@ platform block is visible there as `draft_blocked` with the atoms that spoke.
 `risk --json` lists findings without acting. `digest` is today's summary.
 A dashboard is just a renderer of `status`; it does not get its own loop.
 
-`doctor` runs 22 checks, two of them new since the split: `platform pack` (which
+`doctor` runs 23 checks, three of them new since the split: `platform pack` (which
 pack is in force, who chose it, the container-law result, what it could switch to,
-and whether existing scope rows still mean what that pack thinks — §5) and
-`gate atoms` (§6). The `gate atoms` line states its four facts plainly: which atoms
+and whether existing scope rows still mean what that pack thinks — §5), `output
+voice` (§3: which accent answers, who chose it, what the pack would have chosen, the
+mapping in force, and warnings for a refused written value and for a platform whose
+pack never declared an accent at all), and `gate atoms` (§6). The `gate atoms` line
+states its four facts plainly: which atoms
 are in force, which can answer `block`, what text limits the platform declared, and
 which core holds are switched off. A pack that declares neither `text_limits()` nor
 `gate_atoms()` is named, with the consequence spelled out — a refusal that arrives
@@ -529,6 +664,23 @@ two rows in one queue.
     a check that cannot run is a hold and never a green light
     (tests/test_pacing_layers.py, tests/test_platform_packs.py,
     tests/test_gate_block.py).
+| 16. | **⑤ one result language, three accents** | a closed reason vocabulary picks
+    the core rc and a call site cannot overrule it; one table maps that rc to each
+    voice's number, and a missing row, a missing voice or a hole inside a row raises
+    instead of answering 0; the accent comes from the platform pack and can be
+    overruled by flag, environment, config file or console script in that order, with
+    `status` printing which layer spoke; a `--dialect` typo is refused outright while a
+    typo written in config.toml falls back and reports itself everywhere; the printed
+    envelope and the process exit are one decision, and a failed verdict still carries
+    its `data` so a caller that changes voice never gets fewer facts; every documented
+    knob resolves through `find_path`, `allowed`, `config explain` and `config show`
+    (the last two could not see `[platform]` or `[output]` until this was derived from
+    the registry); a pack that invents an accent is refused when it loads; the read
+    budget answer is 5 in fb2's voice, 3's `next_action` in PTT's with rc 1, and 5
+    unmapped in the neutral one; a bad verb or flag exits 1 for fb2 and 4 for PTT
+    instead of leaking argparse's 2, while `-h` still exits 0; and `docs/PROTOCOL.md`
+    §3's numbers are compared against `dialect.TABLE` rather than trusted
+    (tests/test_core_result.py).
 
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,

@@ -65,6 +65,7 @@ class Limits:
         if unknown:
             raise ValueError(f"unknown limits keys: {sorted(unknown)}")
         obj = cls(**{k: v for k, v in m.items() if k in names})
+        _coerce_numbers(obj)
         obj.send_caps = _clean_caps(obj.send_caps)
         ah = str(obj.active_hours or "").strip()
         if ah and not _HOURS_RE.match(ah):
@@ -82,6 +83,61 @@ class Limits:
                 f"opening (what fb2 does), 'require_human' asks a person "
                 f"(what PTT quiet hours do)")
         return obj
+
+
+def _coerce_numbers(obj):
+    """Turn the numeric knobs into numbers while the file is still on the table.
+
+    `from_mapping` already refuses an unknown key, a mistyped `active_hours` and an
+    out-of-range `out_of_window_action` at load, for the reason its own comment
+    gives: better to die at load than at the first drain. Reading `int()` at the
+    point of use was the exception that outlived that rule, and it failed twice over:
+    the message was `invalid literal for int() with base 10: 'lots'` with nothing
+    naming which key was meant, and it surfaced only when the budget or the pacer
+    touched the value — in a round, after consent had been granted, possibly after
+    something had already gone out.
+
+    Coercing here means an operator reads `daily_comment_cap = 'lots' is not a whole
+    number` before an answer is drafted anywhere, and the reason the run stopped
+    exists as a word (`config_type`) rather than only as a sentence — which is what
+    lets a second platform's contract answer it with its own number instead of
+    inheriting fb2's.
+    """
+    for f in fields(Limits):
+        default = f.default
+        if isinstance(default, bool) or not isinstance(default, (int, float)):
+            continue                        # switches, words and tables decide
+        raw = getattr(obj, f.name, None)
+        if raw is None or isinstance(raw, bool):
+            continue
+        if isinstance(raw, str) and not raw.strip():
+            continue
+        want_int = isinstance(default, int)
+        try:
+            num = int(raw) if want_int else float(raw)
+        except (TypeError, ValueError):
+            hint = ""
+            if want_int:
+                hint = ", e.g. 60 means at most 60 replies a day"
+            elif f.name.endswith("_gap_s") or f.name == "gap_sigma":
+                hint = ", e.g. 900 is fifteen minutes between sends"
+            raise ValueError(
+                f"{f.name} = {raw!r} is not "
+                f"{'a whole number' if want_int else 'a number'}; the "
+                f"pacer reads it as {f.name}, so a value it cannot turn "
+                f"into one has to be fixed in the file (`config explain "
+                f"limits.{f.name}` says what the knob does and what it "
+                f"expects{hint})")
+        if isinstance(raw, float) and isinstance(default, int) \
+                and not float(raw).is_integer():
+            raise ValueError(
+                f"{f.name} = {raw!r} is not a whole number: this counts sends, "
+                f"not parts of a send")
+        if num < 0:
+            raise ValueError(
+                f"{f.name} = {num}: a negative {f.name} cannot mean anything "
+                f"the pacer could act on")
+        setattr(obj, f.name, num)
 
 
 def _clean_caps(caps):

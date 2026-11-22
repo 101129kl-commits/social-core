@@ -14,7 +14,8 @@ import re as _re
 import time
 from pathlib import Path
 
-from . import atoms, config as cfg_mod, consent as consent_mod, flow, gate as gate_mod
+from . import (atoms, config as cfg_mod, consent as consent_mod,
+               dialect, flow, gate as gate_mod)
 from . import humanize, notables, notify, packs, persona, upkeep
 from .util import human_ts, jread
 
@@ -75,6 +76,14 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
         # not translate the keys already in the scope table, and `status` is
         # where that is visible before `doctor` has to shout about it.
         "platform": packs.describe(cfg),
+        # M0.2 ⑤: which output voice this run answered in, who chose it, and the
+        # rc table behind it. It sits next to `platform` because the two answer
+        # the same question an operator actually has — "why did the output change
+        # shape?" — and the answer is always one of five layers picking a voice or
+        # a pack changing which one it speaks. Printed, not documented: the last
+        # thing this repo needs is a second description of a mapping that already
+        # lives in `dialect.TABLE`.
+        "output": dialect.describe(cfg),
         "paths": {"state": str(cfg.paths.state), "db": str(cfg.paths.db),
                   "audit": str(cfg.paths.audit_log),
                   "work_log": str(cfg.paths.work_log)},

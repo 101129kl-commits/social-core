@@ -141,6 +141,103 @@ dedup、style profile、prompt 渲染、queue、pacer、gate 三档、consent、
   單子帶者数字與操作者原因、`pending` 列出所有等人在等的草稿、`allow_block_override=false`
   讓站方規則變成絕對、byte 上限用站方用的單位量(big5 42 byte → 砍 4 個中文字)、檢查跑不了
   =hold、載入不了的 atom 讓 pack 出局、`config explain` 講清楚誰有最後一句話。
+  **本輪已實作(⑤,2026-07-29)**:核心內部統一成 `soc/core/result.py` 的
+  `CoreResult`(core rc + **封閉的原因詞表** `result.REASONS` + msg + 結構化
+  `next_action` + `warnings` + `backoff_hint_s` + `retryable`/`human_job`),而輸出形狀
+  與程序數字由 `soc/core/dialect.py` 的**一張表**決定。原因詞決定 core rc,call site
+  不能自己選(對不上就 `ValueError` 把兩邊都唸出來),只有 `dialect.exit_code()` 依
+  口音決定數字。
+  **三種口音、同一件事**:`fb2`(28 個動詞、rc 0/1/2/5、每個動詞一向自己決定 payload
+  形狀,新欄位只加不改名)、`ptt`(舊 skill `lib/output.py` 的 envelope:
+  `{ok, command, meta, data, warning, next_action}`,`rc` 只當 exit code、絕不出現在
+  內容裡;失敗是 `{ok:false, command, error{code, retryable, message, next_action},
+  meta}`)、`core`(中立:`reason_code`、未映射的 core rc、`mapping: none`)。
+  **fb2 的 payload 刻意不重新包**:一個自稱只選口音的旗標把 `json["pending_drafts"]`
+  重新嵌套,會弄死所有現存的讀者(兩份 skill 檔與 30+ 測試就是那些讀者)。
+  **口音由 pack 自己宣告**(manifest 的 `voice`,載入時驗證;編一個不存在口音的 pack 在
+  載入時就被拒 —— 那等於自己發明 exit code)。覆盖順序寫死:`--dialect` →
+  `$SOC_DIALECT` → config `[output] dialect` → console script 自報的口音(未來 `soc`
+  天生就是中立) → pack → fb2;`status.output` 把「現在哪種口音、誰決定的、pack 原本要
+  哪種、被拒的是哪個、這張表在這種口音下長什麼樣」全部印出來 —— ③ 的
+  `platform_source` 就是同一個錯:內定值讀起來像人做的決定。**換平台會連口音一起換**,
+  這是 ③ 的容器文法洩漏往上的一层(PTT 的部署用 fb2 的數字回答同一件事),也是操作者
+  會踩到的形状變化:要留舊形狀就寫一行 `[output] dialect = "fb2"`(本倉庫的測試
+  harness 正是這麼做的 —— 它讀 fb2 的欄位路徑,所以換到 fake/PTT 平台時要自己釘住口音)。
+  剛打出來的 `--dialect` 錯值直接拒(問的人就在現場,沒別的答案能告诉他他的要求失敗了);
+  寫在 config 或環境裡的錯值改用下一種可用口音並在四處報 —— `config_problems`、
+  `status.output.refused`、`doctor` 的 `output voice`、stderr —— 否則一行錯字會讓
+  「專門報告錯值」的工具整個不能動,連 `config set` 都沒機會自我修復。
+  **envelope 與 exit code 现在是同一個值決定的**:過去 `status` 印一個看起来健康的
+  payload 然後 exit 1,`doctor` 印完整份報告才從**另一個**值挑 0/1;在會包語音下就是
+  `{ok:true}` 貼著 rc 1 —— 而那正是自動呼叫端會信的東西。`doctor`/`status`/`pending`/
+  `step` 現在回 verdict,同一個值同時產生印出來的 envelope 與程序數字;其餘動詞要嘛印完
+  就成功、要嘛透過 `die()` 失敗(依當前口音渲染),`dialect.printed()` 保證一個 run 在
+  stdout 上只有一份文件(讀者解析第一份,而第一份說「没事」)。**失敗的 verdict 仍帶著
+  自己的 `data`**:換口音不該拿到更少的事實 —— `fb2 doctor` 印整份報告並 exit 1,一個
+  只回 code 的 PTT 健康報告嚴格比較差;PTT 的 contract 說可选欄位省略而不是送 null,
+  所以這是 append-only 的欄位,不是改契約。
+  **原因詞是唯一能說「發生什麼事」的東西**:rc 1 向來同時涵蓋「參數錯」「找不到那個
+  container」「這個部署還沒設好」,而這三者要的反應不同;`status`、digest 和(M3 的)
+  中央收件匣按原因分組,不按數字。`die()` 保留 legacy `code` 參數(35 個呼叫點全部傳 1
+  或不傳,fb2 的映射對它们是恆等)並可選 `reason=`,只在「不靠讀訊息也能確定」的地方標:
+  `unknown scope action` 在任何平台都是「你問錯」、`no container 7` 是「找不到」;而
+  `die(str(e), 1)` 這種失敗只能從字串過来的地方維持寬鬆讀法並老實說 `precondition`,
+  不自編看起來精確的原因 —— 從訊息字串猜原因碼,就是診斷開始說謊的地方。
+  **用法錯誤不再戴人的碼**:§3 一向寫「壞動詞或壞旗標 rc 1、一行」,實際漏的是
+  argparse 自己的 2,而 2 在 fb2 的語意是「要人決定」:照文件讀的呼叫端為了打錯字找人
+  類判斷,非 0 就重試的呼叫端會把一個錯字重試到永遠。現在 fb2 回 1、PTT 回 4,中間用
+  `usage_verb`/`usage_parse`/`usage_argument` 分別;`-h`/`--version` 仍是 rc 0 到
+  stdout(那兩個是答案不是抱怨)。真入口(`python -m soc.core`)的 argv 過去讓 prescan
+  看到空清單,於是 `--dialect ptt` 加壞動詞會回 fb2 的 1 而不是 PTT 的 4 —— 形状對、
+  契约錯,而且只有走真入口才看得見。
+  **⑤ 自己犯的一次錯值得記**:一度寫成 `voice, want_json = _prescan(argv)`,而
+  `_prescan` 的設計是「沒人指定就回空字串」(它的另一個呼叫者 `bind` 要繼續往 ladder
+  走);於是 `rc_for("")` 在**專門用來防止亂抛例外的個 handler** 裡抛了
+  `DialectError`,fb2 那边照樣拿到 rc 1 —— 因為未處理的例外本來就 exit 1 —— 所以
+  測試綠了,而 PTT 那边拿到 1 而不是 4。修法是用會解析的 `_prescan_dialect`,並把
+  「stderr 不得出現 Traceback」寫成一項檢查:**同一個回傳值對雨個呼叫者意思不同**,
+  就是這種「剛好過」的來源。用法失敗在 `--json` 下也要給那種語音的 envelope(問
+  機器可讀輸出的人,不該在唯一問到的地方拿到散文),fb2 仍是空 stdout 加 stderr 一行。
+  **⑤ 過程中被抓到的三個洞**:(a) `config.load` 過去用 `raise SystemExit(f"[limits]:
+  {e}")` —— 在一個**程式庫**裡決定 CLI 的形狀,結果是數字成了 SystemExit 的預設值、
+  原因只活在句子裡、要 envelope 的人拿到空 stdout。改成 `ConfigError`(ValueError 子層)
+  由 `main` 渲染:訊息一字不改(看過這行的人要能認出它,而不是在多一層包裹的語裡),
+  原因是 `config_type`,而且是 **SOFT 不是 USAGE** —— 沒有人在命令列問什麼,是部署設錯,
+  重複同一條命令永遠不會變好,兩個契约都回自己的軟失敗碼;`retryable:false` 写進 envelope,
+  免得呼叫端把配置錯誤當成限流來重试。(b) `[limits]` 的數字從前在「要用的時候」才 `int()`,
+  所以 `daily_comment_cap = "lots"` 的訊息是 `invalid literal for int() ...` 連哪個欄位
+  都不說,而且是在一輪裡、已同意之後、可能已經發出去之後才炸;該區對 `active_hours`、
+  `out_of_window_action`、`send_caps` 早就在載入時擋(註解自己寫「寧可載入時死,也不要
+  第一次排水時才死」),這是那條規則剩下的例外,現在補齊並點名欄位。(c) registry 的門又長出
+  兩份各自為政的清單:`allowed()` 從「隨附預設表」推 section 的合法 key,而 `[platform]` /
+  `[output]` 的值住在 `Config`、沒有預設表 → 回空,於是 `config explain output.dialect`
+  回「[output] 沒有這個 key」(同一個 build 把它寫進文件、`coerce` 擋它、consent 快照它);
+  `config show` 那份硬寫死的 section 元組也看不到平台與口音兩個旋鈕 —— ③ 加的 `[platform]`
+  一開始也沒進去,只是當時的測試查了 `explain`/`problems` 沒查 `show`。雨份都改成從
+  registry 推,而 `tests/test_core_result.py` 把「每個已文件的 (section, key) 都要過
+  `find_path`、`allowed`、`explain`、`show` 每道門」寫成一項檢查:少的那份清單永遠是
+  正在加的那個。**順帶把 ④ 的驅動循環 helper 搬進 `tests/conftest.py`**(`Fb2
+  .triage_orders()/.answer_thread()/.answer_first()`),④ 的 `_round/_answer/_answer_one`
+  變成轉接:兩份「怎麼從部署裡拿到一張能答的單子」就會開始互相不同意 —— 同一個論點 ⑤
+  拿來反對三份 `_show`。
+  驗證:`tests/test_core_result.py`(17 項,全程離線):對照表逐 rc、三口音都測(缺欄、
+  缺口音、row 裡缺某一語音都抛錯,不得內定 0);fb2 的 0/1/2/5 在實指令裡不變(讀取額度用盡
+  仍 5、過長草稿仍 2、壞參數仍 1),同一輪三種形状各自相容(fb2 不重包、PTT 的
+  `command`/`meta`/單數 `warning`/`rc` 不在內容裡、中立語音 `reason_code` +
+  `mapping: none`);envelope 與 exit code 不矛盾(有問題的 `status` 在中立語音下
+  `ok:false` + rc 1 + 點名欄位,在 PTT 語音下 `error.code=deployment_broken` 且
+  `retryable:false` 且 `data` 還在);口音的六層順序(假 pack 宣告 ptt 時整個平台口音
+  跟著變、config 一行贏 pack、旗標贏 config、`$SOC_DIALECT` 贏 pack 但输旗標與 config、
+  console script 落在 config 之下 pack 之上 —— 這是 M3 `soc` 的順序,現在就能測);
+  `--dialect` 打錯字 rc 1 且 stderr 列出存在的口音、寫在檔裡的錯值會 fallback 並在四處
+  報;編口音的 pack 在載入時出局;原因詞表與 core rc 不能互相矛盾;`fb2._show`、
+  `verbs_setup._show`、`dialect.show` 是同一個物件;`docs/PROTOCOL.md` §3 的數字直接跟
+  `dialect.TABLE` 比;`-h`/`--version` 仍 rc 0;真入口(子行程)兩種口音各自拿到 1/4 且
+  stderr 沒 traceback;`--json` 下 PTT 拿到可解析的失敗 envelope 而 fb2 仍空 stdout;
+  每個已文件的旋鈕都過 `find_path`/`allowed`/`explain`/`show` 四道門; fake pack 宣告
+  ptt 讓 `core 4 → ptt 4` 與 `core 5 → ptt 1 + next_action` 這雨條在「還沒有一組 PTT
+  帳密與 2FA」之前就能測。全樹 109 項連跑多次,其中節奏類擲硬紙的觀察與 `_until_sent`
+  的輪次預算見 `docs/KNOWN-FLAKINESS.md`。
 
 ## 狀態與隔離
 ```
@@ -281,6 +378,9 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
 6. 方言:對照表逐 rc 測(含 `--dialect core` 不映射);PTT 舊有
    `comment --commit`/`index`/`search` 輸出結構對現行 fixtures 逐欄相容
    (金標準 = 舊 `tests/fixtures/*` + `_tmp/doctor.json`)。
+   **⑤ 已做前半**:三口音逐 rc、口音決定順序、`--dialect core` 不映射、fake pack
+   宣告 `ptt` 讓 `core 4→ptt 4`、`core 5→ptt 1 + next_action` 先能測;後半(PTT 各
+   動詞的舊輸出欄位逐欄相容)要等 pack 本身與它的 golden fixtures,屬 **M1** 的验收项。
 7. PTT 特有:Big5 42/44 → `block`;同板重複推 → `block`;板规前綴缺 → `block`;
    fake session 回讀失敗 → `unverified` → `NeedsHuman`(不得重試)。
    PTT live selftest 維持綠(本機實測過 69 項)。

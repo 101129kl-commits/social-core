@@ -211,35 +211,22 @@ def _status(f):
 
 
 def _round(f):
-    assert f.round().rc == 0, f
-    return [t for t in f.tasks() if t["order_kind"] == "triage"]
+    """Delegates to the harness (⑤ moved the cycle-driving helpers into
+    `tests/conftest.py` so this file and `tests/test_core_result.py` share one
+    answer to "how do you get one answerable thread out of a deployment", rather
+    than keeping two that can disagree — the same argument ⑤ makes for the output
+    printer). Kept as names here because ④'s tests read as a narrative and these
+    three are part of how that narrative scans.
+    """
+    return f.triage_orders()
 
 
-def _answer(f, tri, text):
-    """Verdict one thread, hand the writer our text, report what the pipeline made
-    of it. `None` when the policy routed that thread away from the writer: some
-    fixture authors are seeded notables, and a confirmed notable never gets an
-    auto reply whatever the model predicted — so a test that assumed every triage
-    order opens a gen order would be asserting that the policy is not working."""
-    r = f.answer(tri["order_id"], verdict="ai_auto", reason="公投話題")
-    gen = ((r.json or {}).get("data") or {}).get("gen_order")
-    if not gen:
-        return None, None
-    return f.answer(gen, text=text), gen
+def _answer(f, tri, text, reason="公投話題"):
+    return f.answer_thread(tri, text, reason=reason)
 
 
 def _answer_one(f, text):
-    """One text, on the first thread the policy lets the writer answer. The loop is
-    not decoration: whether a given triage order opens a gen order is a policy
-    answer (a confirmed notable is held for a human whatever the agent predicted),
-    and a test that assumed it did would be asserting the policy away instead of
-    testing the gate — and failing in a way that looks like the gate's fault.
-    """
-    for tri in _round(f):
-        res, gen = _answer(f, tri, text)
-        if res is not None:
-            return res, gen
-    raise AssertionError(f"no thread the writer may answer: {f.tasks()}")
+    return f.answer_first(text)
 
 
 def _answer_two(f, first, second):

@@ -25,7 +25,8 @@ from dataclasses import MISSING, fields as dc_fields
 
 from . import packs, providers
 from .config import (DEFAULT_CONSENT, DEFAULT_DIGEST, DEFAULT_GATE,
-                     DEFAULT_NOTIFY, DEFAULT_READ, DEFAULT_RETENTION,
+                     DEFAULT_NOTIFY, DEFAULT_OUTPUT, DEFAULT_READ,
+                     DEFAULT_RETENTION,
                      DEFAULT_SCOUT, DEFAULT_WORK, READ_ALIAS)
 from .shared.pacing.config import Limits
 
@@ -55,6 +56,7 @@ FLOW_MOD = "soc/core/flow.py, soc/core/pacer.py"
 CONSENT_MOD = "soc/core/consent.py, soc/core/step.py"
 STATE_MOD = "soc/core/state.py, soc/core/step.py"
 PACKS_MOD = "soc/core/packs.py, soc/core/writers.py, soc/core/state.py"
+DIALECT_MOD = "soc/core/dialect.py, soc/core/cli.py"
 
 # Sections whose legal keys are whatever the registry documents, because their
 # defaults live in code rather than in a shipped DEFAULT_* table. Spelled out on
@@ -91,6 +93,28 @@ TABLE = {
                       "match a target again, so it is guarded and doctor "
                       "warns when none of your containers survives the switch",
                 True, PACKS_MOD),
+    },
+    "output": {
+        # M0.2 ⑤: which accent the output speaks. The registry lists the empty
+        # string as a legal value on purpose: silence means "follow the active
+        # platform pack", and a default that said `fb2` would report itself as a
+        # decision somebody made — the same mistake ③ found in `platform_source`,
+        # where a built-in default looked like an operator's choice.
+        "dialect": k(STR, "which output voice to speak: `fb2` (the shipped "
+                          "accent — 28 verbs, rc 0/1/2/5, payloads shaped the "
+                          "way each verb always shaped them, new keys added but "
+                          "none renamed), `ptt` (the PTT skill's envelope: "
+                          "{ok, command, meta, data, warning, next_action}, "
+                          "where rc is the exit code and never a field), or "
+                          "`core` (the neutral voice: the core's own rc "
+                          "unmapped, plus reason_code and a structured next "
+                          "action). Empty follows the platform pack, which for "
+                          "Facebook is fb2. The rc mapping itself lives in "
+                          "dialect.TABLE, one table for all three voices; "
+                          "choosing a voice changes the shape of an answer and "
+                          "which number a caller branches on, never what gets "
+                          "sent, so this is not a guarded knob",
+                     False, DIALECT_MOD, "", ("", "fb2", "ptt", "core")),
     },
     "top": {
         "identity": k(NAME, "which [[account]] row this deployment writes as; "
@@ -322,8 +346,13 @@ TOP_DEFAULTS = {"identity": "personal-1", "tz": "Asia/Taipei",
 TOP_LEVEL = set(TOP_DEFAULTS) | {"read", "write", "providers", "account",
                                  "limits", "read_budget", "scout", "gate",
                                  "notify", "digest", "work", "rule", "consent",
-                                 "retention", "selectors"} \
-    | set(REGISTRY_ONLY_SECTIONS)
+                                 "retention", "selectors", "output"} \
+    | set(REGISTRY_ONLY_SECTIONS) \
+    | set(TABLE)
+    # `| set(TABLE)` is the anti-drift move ③ established for `[platform]`: a
+    # section the registry documents must never be reported as a top-level typo,
+    # and the last time this list was maintained by hand, the section that was
+    # left out was the one being added.
 
 # state-side things the consent hash must cover, but which are not config keys
 STATE_KEYS = {"state.scope": "which containers the send guard will act on",
@@ -350,6 +379,7 @@ def default_of(section, key):
     if section == "read_budget":
         return DEFAULT_READ.get(READ_ALIAS.get(key, key))
     for sect, table in (("scout", DEFAULT_SCOUT), ("gate", DEFAULT_GATE),
+                        ("output", DEFAULT_OUTPUT),
                         ("notify", DEFAULT_NOTIFY), ("digest", DEFAULT_DIGEST),
                         ("work", DEFAULT_WORK), ("consent", DEFAULT_CONSENT),
                         ("retention", DEFAULT_RETENTION)):
@@ -383,11 +413,23 @@ def allowed(section):
     if section in ("read", "write"):
         return sorted(TABLE[section]) + list(KIND_KEYS)
     table = {"scout": DEFAULT_SCOUT, "gate": DEFAULT_GATE,
+             "output": DEFAULT_OUTPUT,
              "notify": DEFAULT_NOTIFY, "digest": DEFAULT_DIGEST,
              "work": DEFAULT_WORK, "consent": DEFAULT_CONSENT,
              "retention": DEFAULT_RETENTION}.get(section)
     if table is None:
-        return []
+        # A section the registry documents but which has no shipped default table,
+        # because its values live on the loaded Config rather than in a DEFAULT
+        # dict — `[platform]` and `[output]`. For those the registry *is* the list.
+        # The fifth list is how ③'s `[platform]` bug happened again the moment
+        # `[output]` was added: `allowed()` came back empty, and `find_path` then
+        # told an operator that a knob their own build documents, validates in
+        # `coerce`, snapshots for consent and reports in `status` does not exist —
+        # `config explain output.dialect` answering "[output] has no key 'dialect'"
+        # is the whole failure mode of keeping one fact in four places, and
+        # tests/test_core_result.py now walks every documented key through every
+        # door rather than trusting the list to be maintained by hand.
+        return sorted(TABLE.get(section, {}))
     return sorted(set(TABLE.get(section, {})) | set(table))
 
 
@@ -466,6 +508,13 @@ def current(cfg, section, key):
         # every guarded knob, and a snapshot nobody can compare is how that
         # promise stops being enforced.
         return str(getattr(cfg, "platform", "") or packs.DEFAULT_ID)
+    if section == "output":
+        # consent snapshots every knob, guarded or not, and `config show` prints
+        # this value; a fall-through to None here would have made an unset voice
+        # print as null and a set one as a string, which is two shapes for one
+        # knob. (The consent re-ask rule keeps it out of the guarded set: this
+        # changes how an answer is worded, not whether something goes out.)
+        return str((getattr(cfg, "output", None) or {}).get("dialect", ""))
     if section == "read":
         return cfg.read.get(key, "")
     if section == "write":
@@ -682,8 +731,19 @@ def _choice_or_refuse(entry, key, raw):
         if str(c).lower() == raw.lower():
             return c
     raise ValueError(
-        f"{key!r} must be one of {'|'.join(str(c) for c in choices)}, got "
+        f"{key!r} must be one of {_choice_text(entry)}, got "
         f"{raw!r}" + (f" — {entry['why']}" if entry.get("why") else ""))
+
+
+def _choice_text(entry):
+    """Render a choice list once, the same way for both places that refuse.
+
+    An empty choice means "unset, follow whatever the pack says" and would
+    otherwise print as nothing before a pipe — `must be one of |fb2|ptt|core`,
+    which reads like a broken sentence rather than like a legal fourth answer.
+    """
+    return "|".join("''" if c == "" else str(c)
+                    for c in (entry.get("choices") or ()))
 
 
 # ----------------------------------------------------------------- guard
@@ -765,7 +825,7 @@ def _value_problem(section, key, value):
         # doctor/status must name it instead of letting it break a round
         if str(value) not in [str(c) for c in entry["choices"]]:
             return (f"must be one of "
-                    f"{'|'.join(str(c) for c in entry['choices'])}, got "
+                    f"{_choice_text(entry)}, got "
                     f"{value!r}")
         return None
     if want == PACK and str(value).strip().lower() not in packs.known():
@@ -880,6 +940,15 @@ def problems(cfg):
                "read_budget": cfg.raw.get("read_budget") or {}}
     for sect in ("scout", "gate", "notify", "digest", "work", "consent",
                  "retention"):
+        written[sect] = cfg.raw.get(sect) or {}
+    # M0.2 ⑤: every remaining section the registry documents, derived from the
+    # registry instead of listed here. `output` is the section that would have
+    # been missed — a written `[output] dialect = "quack"` would have loaded, been
+    # legal-looking, and been checked by nobody until a print crashed, which is
+    # the same class of drift ③ found three times.
+    for sect in set(TABLE) - {"top", "read", "write", "limits",
+                              "read_budget", "scout", "gate", "notify",
+                              "digest", "work", "consent", "retention"}:
         written[sect] = cfg.raw.get(sect) or {}
     # sections whose defaults live in code rather than in a shipped table (so
     # far: [platform], the dial that picks the platform pack). Without this row

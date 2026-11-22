@@ -341,9 +341,15 @@ def test_scope_verbs_move_the_guard_that_refuses_to_act(tmp_path, capsys):
     assert f.json("scope", "list")["scope"][0]["enabled"]
     f("scope", "risk", cid, "normal", json=True)
     assert f.json("scope", "list")["scope"][0]["risk"] == "normal"
-    assert f("scope", "risk", cid, "sideways").rc == 2, (
-        "an unknown risk level is an argparse error, not a typo that "
-        "silently stores 'sideways'")
+    assert f("scope", "risk", cid, "sideways").rc == 1, (
+        "an unknown risk level is still refused loudly — it is not a typo that "
+        "silently stores 'sideways' — but since ⑤ it exits 1, which is what "
+        "fb2's own exit table has always promised for a bad argument. It used to "
+        "leak argparse's own 2, and 2 in fb2's language means 'a human has to "
+        "decide': a caller following the documented meaning of the number it just "
+        "got would have phoned somebody over a typo. The core answer is rc 4, "
+        "`usage_value`; the dialect table decides that fb2 hears 1 and PTT hears "
+        "4 (tests/test_core_result.py asserts the whole table).")
     assert f("scope", "off", 4242).rc == 1, (
         "switching a container that is not in scope must say so")
 

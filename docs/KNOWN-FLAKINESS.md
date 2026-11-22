@@ -78,3 +78,34 @@ pack 變多後要再量一次 per-round 成本(上面那份報告 §9 的教訓)
 這正是 ⑦ 該做的事:把 `sleep_fn`/`rng`/假鐘注入,把宣稱拆成「pacer 的分布行為」與
 「用 20 個真實壁鐘間隔去 estimate 分布形状」兩條,不再讓一台儀器的指針兼差當第二台。
 ①②③④ 從未動過這條斷言的門檻,也從未動過 pacer 的 rng/分布——這是紀律,不是順便。
+
+## ⑤ 之後:同一類問題第三次出現(这次不是在 CV,是在「等排程的輪次預算」)
+
+⑤ 把口音層落地之後,連跑三次全樹,第一次紅在
+`tests/test_consent.py::test_raising_a_cap_asks_before_anything_else_goes_out`
+(斷言 `after > before`:批准之後的 14 輪之內,假線上沒有出現新的發送)。
+隔了修掉用法錯誤那條 bug 之後,又連跑 **7 次全樹全綠**。
+
+樣本很小(1 紅 / 3 跑,接著 7 綠),所以這是一段觀察,不是一個比率。
+但它是**同一類問題的第三次**,而且前兩次都已寫在檔裡:
+
+1. `tests/test_acceptance.py` 的 `gap_audit_cv > 0.5`(上面整節);
+2. 同檔註解記的教訓:「一輪的工作變多之後,固定的輪次不再夠等到一個間隔」;
+3. 现在轮到 `tests/test_consent.py::_until_sent(rounds=14)` —— 它的 docstring
+   自己就引用了第 2 條,說它已經改成「用輪次預算等,而不是固定輪數」。
+
+**⑤ 加了什麼**:每個指令多綁一次口音(六層 ladder)、失敗/成功各自 render 一種
+envelope、`doctor` 多一項 `output voice` 檢查(共 23 項);④ 已經讓每次 `answer`
+與每次 `ok` 多問平台一到兩次。這些都把 per-round 成本往上推,而 `_until_sent` 的
+「14 輪」講的其實是時間 —— **一個輪次預算就是一条壁鐘預算穿了偽裝**。
+
+**这次没動過什麼**(紀律,不是順便):沒動 `after > before` 這條斷言,沒把
+`rounds=14` 調大,沒動 pacer 的 rng/分布,也沒動 `gap_audit_cv > 0.5`。
+紅的那一次是「等待的方法不夠耐心」,不是「行為變了」;但在拿到注入時鐘之前,
+把 14 改大成 20 只是猜一個更大的數,下次換台機器又要再猜一次。
+
+**所以 ⑦ 的範圍要比原本寫的更寬**:注入 `sleep_fn`/`rng`/假鐘之後,要一并處理
+所有「用輪次預算等排程」的 helper —— `tests/test_consent.py` 的
+`_until_sent`/`_rounds`/`_answer_the_round` 與 `tests/test_acceptance.py` 的
+同類 —— 讓它們等的是**假鐘上經過的時間**,不是壁鐘上剛好夠用的輪數。
+只做 `test_acceptance.py` 那一條,會把同一個 bug 留在隔壁檔案。

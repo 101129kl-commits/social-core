@@ -10,7 +10,7 @@ to the same single state database, so they are safe to run at any time
 
 import json
 
-from . import doctor as doctor_mod, notables, persona
+from . import dialect, doctor as doctor_mod, notables, persona, result
 from soc.platforms.facebook.providers import browser as browser_provider   # M0.2: becomes a facebook-pack verb + doctor check; the core must not know this module
 from .util import die, fmt_table, trunc
 
@@ -89,8 +89,51 @@ def cmd_doctor(app, a):
             lines.append(f"        -> {item['command']}")
     elif res["ok"]:
         lines.append("  nothing is waiting on you: every step of setup is done")
-    _show(a, res, *lines)
-    return 0 if res["ok"] else 1
+    # ⑤: doctor is the verb that answers "is this deployment healthy", so it is
+    # the one place a printed document and an exit code must not be allowed to
+    # disagree — and before ⑤ they were two decisions: the payload was printed
+    # first, then `return 0/1` was chosen from a different value. Under a wrapping
+    # voice that meant `{ok: true}` next to rc 1, which is precisely what an
+    # automated caller trusts. The verdict now comes from the same value that sets
+    # the number, and the punch list's first line travels as a structured next
+    # action rather than only as a sentence (the list itself is still in `data`).
+    if res["ok"]:
+        verdict = result.ok(
+            verb="doctor",
+            next_action=result.next_action(
+                "fb2", "status", why="nothing is waiting on you; this is a "
+                                    "health report, not an ask"))
+    else:
+        verdict = result.soft("deployment_broken",
+                              f"{len(res['problems'])} problem(s), "
+                              f"{len(res['warnings'])} warning(s)",
+                              verb="doctor", next_action=_na_first(res))
+    _show(a, res, *lines, res=verdict)
+    return verdict
+
+
+def _na_first(res):
+    """The punch list's first entry as data, not as a sentence to re-parse.
+
+    `doctor`'s highest-value output is a paste-able command per problem, and ⑤'s
+    promise to machine callers is that a next action arrives as fields. The
+    leading token is the script the operator would type (`fb2`, or this
+    interpreter running `python -m soc.core`), which is not part of the verb, so
+    it comes off; `data.setup` still holds the whole list verbatim for a reader
+    that wants the commands exactly as they paste.
+    """
+    if not res.get("setup"):
+        return {}
+    item = res["setup"][0]
+    words = str(item.get("command") or "").split()
+    if words and (words[0] in ("fb2", "ptt", "soc") or
+                  words[0].replace("\\", "/").rsplit("/", 1)[-1].startswith(
+                      "python")):
+        words = words[1:]
+    if words[:1] == ["-m"]:
+        words = words[2:]
+    return result.next_action(words[0] if words else "fb2", *words[1:],
+                              why=str(item.get("why") or ""))
 
 
 # -------------------------------------------------------------------- login
@@ -164,7 +207,7 @@ def cmd_scope(app, a):
         return 0
     if a.action in ("on", "off"):
         if not st.container(a.id):
-            die(f"no container {a.id}", 1)
+            die(f"no container {a.id}", 1, reason="not_found")
         st.set_container_enabled(a.id, a.action == "on")
         effect = ("patrolling again next round" if a.action == "on"
                   else "stopped patrolling (the scope guard still covers "
@@ -174,14 +217,19 @@ def cmd_scope(app, a):
         return 0
     if a.action == "risk":
         if not st.container(a.id):
-            die(f"no container {a.id}", 1)
+            die(f"no container {a.id}", 1, reason="not_found")
         st.set_container_risk(a.id, a.level)
         effect = ("every draft it produces needs approval"
                   if a.level == "high" else "normal gate rules")
         _show(a, {"id": a.id, "risk": a.level},
               f"container {a.id} risk={a.level} ({effect})")
         return 0
-    die(f"unknown scope action {a.action}", 1)
+    # `unknown <what> action` is the one family where the reason is certain
+    # without parsing the message: the verb exists and the sub-command does not,
+    # which is "you asked wrong" in every platform's language. fb2 still answers 1
+    # — its table says that is what a bad argument is — and a second platform's
+    # dialect answers its own number instead of inheriting fb2's habit.
+    die(f"unknown scope action {a.action}", 1, reason="usage_argument")
 
 
 # ------------------------------------------------------------------- persona
@@ -259,7 +307,7 @@ def cmd_persona(app, a):
               "it goes into every generation prompt from now on:",
               prompt or "(empty profile)")
         return 0
-    die(f"unknown persona action {a.action}", 1)
+    die(f"unknown persona action {a.action}", 1, reason="usage_argument")
 
 
 def cmd_goal(app, a):
@@ -317,7 +365,7 @@ def cmd_notable(app, a):
     if a.action == "delete":
         removed = st.delete_notable(name=a.name)
         if not removed:
-            die(f"no notable named {a.name}", 1)
+            die(f"no notable named {a.name}", 1, reason="not_found")
         _show(a, {"deleted": a.name, "rows": removed},
               f"deleted {a.name} — their next event can auto-send again")
         return 0
@@ -326,7 +374,7 @@ def cmd_notable(app, a):
         if not kept:
             die(f"merge needs two existing, different record ids "
                 f"(#{a.from_id} -> #{a.into_id}); `fb2 notable list` shows "
-                f"them", 1)
+                f"them", 1, reason="usage_argument")
         _show(a, {"merged": [a.from_id, a.into_id], "kept": kept},
               f"merged #{a.from_id} into #{kept} (one name, one record: "
               f"FB gives a person several display names)")
@@ -379,16 +427,18 @@ def cmd_notable(app, a):
               "figure is your call, and only `--status notable/public_person"
               "` with evidence forces a manual verdict")
         return 0
-    die(f"unknown notable action {a.action}", 1)
+    die(f"unknown notable action {a.action}", 1, reason="usage_argument")
 
 
 # ------------------------------------------------------------------ registry
-def _show(a, obj, *lines):
-    if getattr(a, "json", False):
-        print(json.dumps(obj, ensure_ascii=False, indent=1, default=str))
-    else:
-        for ln in lines:
-            print(ln)
+_show = dialect.show
+# One printer for the whole CLI, and the name kept as an alias rather than as a
+# copy. The comment above this used to read "importing it rather than copying it
+# is the point — a second copy is how the two halves of the CLI stop agreeing
+# about what --json means", and it was right: there were three copies, and ⑤
+# crossed them with three output voices. `tests/test_core_result.py` now asserts
+# that `cli._show`, `verbs_setup._show` and `dialect.show` are the same object,
+# which is what makes that comment true instead of aspirational.
 
 
 def register(sub, common):

@@ -25,8 +25,8 @@ it holds the lock the whole time, so `fb2 step` refuses to run alongside it
 
 import time
 
-from . import consent, flow, notify, observe
-from . import upkeep, writers as writers_mod
+from . import consent, dialect, flow, notify, observe
+from . import result, upkeep, writers as writers_mod
 from .config import load as load_config
 from .lock import LockHeld, acquire, release
 from .pacer import Pacer
@@ -225,21 +225,58 @@ def next_sleep(app, out, cap_s=900.0, now=None):
 
 
 # ---------------------------------------------------------------- printing
+def round_result(out, verb="step"):
+    """The core answer for a finished round — one place, used by both the
+    printer and `fb2 step`'s exit code.
+
+    Before ⑤ this decision lived inside `cmd_step` as a read of a nested field
+    (`out["scout"]["stop_kind"] == "budget"` → return 5), which meant the number
+    was invented by the entry point, the payload never said why the round had
+    stopped, and a rename anywhere in `scout` would silently turn rc 5 into rc 0.
+    Now the round reports the core's reason (`read_budget_spent`) and the dialect
+    table decides what number that becomes for the voice in force — 5 for fb2, rc
+    1 plus a `next_action` for PTT, which is what the table always said and what
+    nothing in the code used to know.
+    """
+    scout = out.get("scout") or {}
+    if scout.get("stop_kind") == "budget":
+        return result.budget_spent(
+            "today's read allowance is spent: reading stops, sending is not "
+            "affected", verb=verb,
+            backoff_hint_s=scout.get("backoff_hint_s"),
+            next_action=result.next_action(
+                "fb2", "digest", why="stop patrolling today; the send queue "
+                                    "keeps draining on its own schedule"),
+            data={"stop_kind": "budget"})
+    return result.ok(verb=verb)
+
+
 def _print_round(out, json_out=False, quiet=False):
     import json
     if json_out:
-        print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
+        payload = dialect.payload_for(out, json_out=True, verb="step",
+                                      res=round_result(out))
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        dialect.mark_printed()          # this round has now spoken: a fault
+                                        # afterwards must not talk over it
         return
     s = out.get("scout") or {}
+    dialect.mark_printed()              # the human rendering counts as speaking
     if not quiet:
         print(f"scout: new events {s.get('events_new', 0)}, orders "
               f"{s.get('orders_opened', 0)}, ignored {s.get('ignored', 0)}, "
               f"errors {'; '.join(s.get('errors') or []) or 'none'}")
     d = out.get("drain") or {}
     if s.get("stopped"):
+        # The number quoted here is the voice's, not the core's: a PTT caller
+        # reading "exit 5" and branching on it would be branching on a code that
+        # does not exist in its own contract, which is the mistake ⑤'s table
+        # exists to prevent. fb2 still hears "exit 5", which is what its docs and
+        # its skill file promise.
+        stop_rc = dialect.exit_code(round_result(out))
         print(f"  reads stopped: {s['stopped']} "
-              f"(kind={s.get('stop_kind') or '?'}; exit 5 means stop reading "
-              f"today)")
+              f"(kind={s.get('stop_kind') or '?'}; exit {stop_rc} means stop "
+              f"reading today)")
     qd = ", ".join(f"{k}={v}" for k, v in (d.get("queue_delta") or {}).items()
                    if v)
     wait = d.get("waiting_for") or {}

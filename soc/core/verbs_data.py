@@ -24,10 +24,13 @@ from .config import load as load_config
 from .state import State
 from .util import die, fmt_table, human_ts, parse_ts, trunc
 
-# same printer the setup verbs use: one code path for "human text now, JSON
-# payload when --json was asked for". Importing it rather than copying it is
-# the point — a second copy is how the two halves of the CLI stop agreeing
-# about what --json means.
+# the one printer, shared by name rather than copied. It used to be worth a
+# comment ("importing rather than copying is the point"); since ⑤ it is worth an
+# assertion, because three output voices now have to agree about what `--json`
+# means and not merely about human-vs-machine, and two of the three copies of
+# this function had already started answering that question differently.
+# `tests/test_core_result.py` checks that `cli._show`, this name, and
+# `dialect.show` are one object.
 from .verbs_setup import _show
 
 
@@ -267,14 +270,15 @@ def cmd_db(app, a):
             die("db sql is read-only by guard: the statement must start with "
                 "SELECT, WITH or PRAGMA. For writes, use the verbs — they "
                 "know the invariants (fb2 notable upsert, fb2 scope add, "
-                "fb2 config set)", 1)
+                "fb2 config set)", 1, reason="usage_argument")
         if low.startswith("pragma") and "=" in low:
             die("db sql is read-only: PRAGMA ... = ... would change the "
                 "database (journal_mode and friends are the app's to set, not "
-                "a query's)", 1)
+                "a query's)", 1, reason="usage_argument")
         if ";" in sql:
             die("db sql takes one statement; a semicolon in the middle usually "
-                "means the shell ate your quoting", 1)
+                "means the shell ate your quoting", 1,
+                reason="usage_argument")
         try:
             cur = app.st.db.execute(sql)
             rows = cur.fetchall()
@@ -291,7 +295,15 @@ def cmd_db(app, a):
               fmt_table(data) or "(no rows)",
               "  (read-only guard: fb2 will not write through this door)")
         return 0
-    die(f"unknown db action {action}", 1)
+    # `unknown <what> action` is the one family where the reason is certain
+    # without reading the message: the verb exists, the sub-command does not, and
+    # that is "you asked wrong" in every platform's language (fb2 still exits 1,
+    # because that is what its table says a bad argument is; a PTT caller gets the
+    # rc 4 its own contract defines). A `die(str(e), 1)` next to a caught
+    # exception keeps the broad reading instead: the failure arrives as prose, and
+    # guessing a reason code out of a message string is how a diagnostic starts
+    # lying about what it knows.
+    die(f"unknown db action {action}", 1, reason="usage_argument")
 
 
 # ------------------------------------------------------------------- config
@@ -386,7 +398,8 @@ def cmd_config(app, a):
         gone = cfg.unset_local(section, key)
         if not gone:
             die(f"nothing to unset: [local.toml] has no {path} — the value you "
-                f"see comes from {knobs.source_path(cfg, section, key)}", 1)
+                f"see comes from {knobs.source_path(cfg, section, key)}", 1,
+                reason="not_found")
         # The file has changed, so the answer to "where does this value come
         # from now?" has to be read from the file, not from the settings this
         # process loaded before the edit. Reporting it from the stale snapshot
@@ -441,14 +454,26 @@ def cmd_config(app, a):
               fmt_table(rows) or "(nothing differs from the built-in defaults)",
               "compare against what a person agreed to: `fb2 consent show`")
         return 0
-    die(f"unknown config action {action}", 1)
+    die(f"unknown config action {action}", 1, reason="usage_argument")
 
 
 def _all_documented():
+    """Every knob the registry documents, for `config show` and its friends.
+
+    This used to be a hand-written tuple of section names, which is the same
+    failure ③ found four times over and wrote a one-line anti-drift comment for:
+    the section missing from a derived list is always the one being added. Two
+    sections were missing here — `[platform]` (added in ③) and `[output]` (added
+    in ⑤) — so `fb2 config show`, the verb whose whole job is "every knob with its
+    value, its default and where that value comes from", could not see which
+    platform a deployment talks to or which accent it answers in. An operator who
+    wanted either fact had to already know the key name and `explain` it, which is
+    the opposite of what a listing verb is for. `tests/test_core_result.py` now
+    walks every documented key through every door rather than trusting the list to
+    be kept up to date by hand.
+    """
     out = []
-    for section in ("top", "limits", "read_budget", "scout", "gate", "work",
-                    "digest", "notify", "consent", "retention", "read",
-                    "write"):
+    for section in sorted(set(knobs.TABLE)):
         for key in knobs.allowed(section):
             if knobs.describe(section, key):
                 out.append((section, key))
@@ -613,7 +638,7 @@ def cmd_consent(app, a):
                    if r.get("changed") else "")
                 for r in rows] or ["(no agreements recorded yet)"])
         return 0
-    die(f"unknown consent action {action}", 1)
+    die(f"unknown consent action {action}", 1, reason="usage_argument")
 
 
 def _guarded_lines(snap):
@@ -665,7 +690,8 @@ def cmd_onboard(app, a):
     for spec in (a.set or []):
         key, sep, value = str(spec).partition("=")
         if not sep:
-            die(f"--set wants key=value, got {spec!r}", 1)
+            die(f"--set wants key=value, got {spec!r}", 1,
+                reason="usage_argument")
         try:
             section, name = knobs.find_path(key.strip())
             typed = knobs.coerce(cfg, section, name, value.strip())
@@ -681,7 +707,8 @@ def cmd_onboard(app, a):
         for part in str(a.retention).split(","):
             key, sep, value = part.partition("=")
             if not sep:
-                die("--retention wants events_days=30,audit_days=60", 1)
+                die("--retention wants events_days=30,audit_days=60", 1,
+                    reason="usage_argument")
             path = f"retention.{key.strip()}"
             try:
                 section, name = knobs.find_path(path)

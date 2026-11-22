@@ -76,6 +76,9 @@ OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
                       "text_limits", "gate_atoms")
 
 
+OPTIONAL_STRS = ("voice",)      # which output accent the pack speaks (⑤)
+
+
 class PackError(Exception):
     """A pack cannot serve this deployment: unknown id, broken manifest, or a
     manifest that disagrees with its own registry key."""
@@ -307,6 +310,29 @@ def _validate(pid, m):
         val = getattr(m, attr, None)
         if val is not None and not callable(val):
             raise PackError(f"pack {pid!r}: {attr} must be callable or absent")
+    for attr in OPTIONAL_STRS:
+        val = getattr(m, attr, None)
+        if val is not None and not isinstance(val, str):
+            raise PackError(f"pack {pid!r}: {attr} must be a string or absent")
+    # M0.2 ⑤: a pack is allowed to say which output accent it speaks, and it is
+    # allowed to name only a voice that exists. Checked here, at load, rather
+    # than at print time: the alternative is a deployment that works all day and
+    # then fails the first time somebody asks it for JSON, which is the worst
+    # possible moment to discover a typo. And the core may not guess the accent
+    # on a pack's behalf either — the number an agent branches on is part of the
+    # platform's contract, and only the platform gets to say what it is.
+    want = getattr(m, "voice", None)
+    if want is not None:
+        from . import dialect              # late on purpose: `dialect` imports
+                                           # `packs` at module level
+        want = str(want).strip().lower()
+        if want not in dialect.known():
+            raise PackError(
+                f"pack declares voice {getattr(m, 'voice', None)!r}, which this "
+                f"build does not define (pack {pid!r}). voices: "
+                f"{', '.join(dialect.known())} — a pack that invents a voice "
+                f"invents an exit code nobody agreed to")
+        m.voice = want
 
     # the two laws, run now so the answer cannot be "it broke on the third
     # `scope add` of the first live evening"
