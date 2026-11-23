@@ -44,6 +44,14 @@ SECONDS, HOURS, TZ, RANGE, NAME, PROVIDER, DAYS, MB, PATH = (
 # this file being edited)
 PACK = "pack"
 
+# Every type name the registry can spell. `packs._knob_law` validates a pack
+# knob's declared type against this set rather than carrying its own list, and
+# the set is derived from the constants above so adding a type cannot leave a
+# second list behind — the pattern this repo has been applying to every registry-
+# shaped thing since ③.
+TYPES = frozenset({BOOL, INT, FLOAT, STR, LIST, MAP, SECONDS, HOURS, TZ, RANGE,
+                   NAME, PROVIDER, DAYS, MB, PATH, PACK})
+
 _HOURS_RE = re.compile(r"^\d{1,2}:\d{2}-\d{2,2}:\d{2}$")
 
 PACE = "soc/core/pacer.py"
@@ -63,14 +71,192 @@ DIALECT_MOD = "soc/core/dialect.py, soc/core/cli.py"
 # purpose: a generic "TABLE is enough for any section" fallback would silently
 # narrow the allowed key set of every section that has knobs the shipped file
 # does not mention.
-REGISTRY_ONLY_SECTIONS = ("platform",)
+REGISTRY_ONLY_SECTIONS = ("platform", "output")
+
+# M0.2 ⑥: sections a platform pack contributes, discovered from the pack
+# registry rather than listed here. The law is one sentence: **a pack's knobs
+# live in a section named exactly its pack id**, so `[ptt]` belongs to the `ptt`
+# pack, no pack can put a dial inside `[limits]`, and two packs can never
+# disagree about who owns one key — the same ownership rule ④ wrote for gate
+# atoms (`<platform>.<atom>`) and ⑤ for the accent, applied to settings.
+# Derived from the registry for the same reason TOP_LEVEL now is: a section that
+# is missing from a hand-written list is not reported as unknown, it is reported
+# as a *top-level typo*, and the operator's `[ptt] min_push_gap_s = 45` line
+# becomes "fb2 has no such setting" — a complaint about a setting that does
+# exist, which is worse than silence.
 
 
-def k(type, why, guarded, readers, unit="", choices=None):
-    """One registry entry. `default` is filled in from the shipped tables by
-    `default_of`, never copy-pasted here."""
+def _known_sections():
+    """Every section this process can see: the core's, plus every pack's.
+
+    Not just the active pack's. `config explain fake.min_push_gap_s` is a legal
+    question on a Facebook deployment — the knob exists, the reader is just not
+    using it — and answering "no such section" to that is the same lie ⑤ found in
+    `allowed()`: a door that says "does not exist" about something the build
+    documents, validates and snapshots. The active-versus-in-force distinction
+    belongs in the answer, not in whether the question is answerable at all.
+    """
+    out = set(TABLE) | set(REGISTRY_ONLY_SECTIONS)
+    out |= _all_pack_sections()
+    return out
+
+
+def _safe_pack_id():
+    """The active pack id, or "" when no pack can be resolved.
+
+    This module runs inside `config explain` on a deployment whose platform is a
+    typo, so "the pack cannot be loaded" is a fact to carry, not an exception to
+    raise here — the caller has a config problem to print, and a traceback in the
+    verb that explains config problems is ⑤'s complaint about `SystemExit` all
+    over again.
+    """
+    try:
+        return str(packs.active_id() or "")
+    except Exception:
+        return ""
+
+
+def _safe_pack():
+    try:
+        return packs.active()
+    except Exception:
+        return None
+
+
+def pack_sections(pack_id=None):
+    """Sections contributed by a pack (default: the active one). Safe when no
+    pack is loadable, which is the state a broken `[platform] id` leaves."""
+    pid = str(pack_id or _safe_pack_id() or "")
+    if not pid:
+        return ()
+    try:
+        raw = packs.knob_table(pid)
+    except Exception:
+        return ()
+    return tuple(s for s in (raw or {}) if str(s).strip())
+
+
+def is_pack_section(section):
+    """Is this section one a pack owns? True even for another platform's pack,
+    so a written `[ptt]` under `[platform] id = facebook` is reported as the
+    stale line it is rather than as a mystery key."""
+    sect = str(section or "").strip().lower()
+    if not sect or sect in TABLE:
+        # a pack can never take a core section (load-time law), and the core
+        # sections keep first refusal even if a third-party pack misbehaves
+        return False
+    return sect in _all_pack_sections()
+
+
+def _all_pack_sections():
+    """Sections owned by *any* known pack, not just the active one."""
+    out = set()
+    try:
+        for pid in packs.known():
+            try:
+                out |= set(packs.knob_table(pid) or {})
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return {str(s).strip().lower() for s in out if str(s).strip()}
+
+
+def _pack_entry(section, key):
+    """Registry entry contributed by the pack that owns `section`."""
+    entry = _pack_row(section).get(str(key or ""))
+    return entry if isinstance(entry, dict) else None
+
+
+def _pack_row(section):
+    """The whole `{key: entry}` table a pack ships for `section`, or {}."""
+    sect = str(section or "").strip().lower()
+    pid = _active_owner(sect)
+    if not pid:
+        return {}
+    try:
+        return dict((packs.knob_table(pid) or {}).get(sect) or {})
+    except Exception:
+        return {}
+
+
+def _active_owner(section):
+    """Which *loadable* pack owns this section, preferring the active one."""
+    sect = str(section or "").strip().lower()
+    active = _safe_pack_id()
+    if active and sect in pack_sections(active):
+        return active
+    for pid in sorted(_known_pack_ids()):
+        try:
+            if sect in (packs.knob_table(pid) or {}):
+                return pid
+        except Exception:
+            continue
+    return ""
+
+
+def _known_pack_ids():
+    try:
+        return set(packs.known())
+    except Exception:
+        return set()
+
+
+def _entry(section, key):
+    """The registry entry for one knob: the core's if it has one, else the pack's.
+
+    One accessor rather than four `(TABLE.get(section) or {}).get(key)` lines,
+    which is how `[platform]` and `[output]` each managed to be validated by two
+    of the three places that claimed to validate them. The core's table wins on a
+    name clash even if a third-party pack ships the same section name, so a pack
+    can never overrule a core knob — the same precedence ④ wrote for gate atoms.
+    """
+    entry = (TABLE.get(section) or {}).get(key)
+    if entry is not None:
+        return entry
+    return _pack_entry(section, key)
+
+
+def k(type, why, guarded, readers, unit="", choices=None, default=None,
+      source=""):
+    """One registry entry.
+
+    Core entries leave `default` empty: `default_of` fills it from the shipped
+    tables, so a default is never copy-pasted into two files. A **pack** entry
+    carries its own default, because the core cannot know what PTT's push gap or
+    Mastodon's rate window should be — and it must not invent one, which is ④'s
+    rule about text limits applied to dials: a number the core makes up for a
+    platform it has not met is a number nobody agreed to.
+
+    `source` names the module that reads the knob in the pack's own tree
+    (`platforms/ptt/...`), so `config explain` can point at the code that obeys
+    the dial instead of saying "?" for every pack-contributed knob.
+    """
     return {"type": type, "why": why, "guarded": guarded, "readers": readers,
-            "unit": unit, "choices": choices, "default": None}
+            "unit": unit, "choices": choices, "default": default,
+            "pack_source": source or ""}
+
+
+def pack_knob(section, key, type, why, guarded=True, unit="", choices=None,
+              default=None, source=""):
+    """`((section, key), entry)` for one knob contributed by a platform pack.
+
+    Packs get a builder rather than being handed `k()`, so the two things the core
+    cares about stay the core's business: the **section** (the load-time law
+    requires it to equal the pack's own id, so no pack can slip a dial inside
+    `[limits]`) and the **reader string** (it has to name a path inside that pack's
+    own tree, so `config explain` cannot be pointed at a core module the pack does
+    not own). A pack that hand-rolls its own dict is bound by the same law, checked
+    when it loads; this helper just makes the common case hard to get wrong and
+    gives `explain` a real answer instead of "?" for every pack knob.
+    """
+    sect = str(section or "").strip().lower()
+    entry = {"type": type, "why": str(why or "").strip(),
+             "guarded": bool(guarded), "readers": str(source or "").strip(),
+             "unit": str(unit or ""),
+             "choices": tuple(choices) if choices else None,
+             "default": default, "pack_source": str(source or "").strip()}
+    return (sect, str(key or "").strip()), entry
 
 
 # ------------------------------------------------------------------ table
@@ -343,16 +529,31 @@ TOP_DEFAULTS = {"identity": "personal-1", "tz": "Asia/Taipei",
 # therefore legal in the file by the same decision, and
 # tests/test_platform_packs.py asserts it end to end for [platform]: a declared
 # `[platform] id` must report no config problem at all.
-TOP_LEVEL = set(TOP_DEFAULTS) | {"read", "write", "providers", "account",
-                                 "limits", "read_budget", "scout", "gate",
-                                 "notify", "digest", "work", "rule", "consent",
-                                 "retention", "selectors", "output"} \
+CORE_TOP_LEVEL = set(TOP_DEFAULTS) | {"read", "write", "providers", "account",
+                                      "limits", "read_budget", "scout", "gate",
+                                      "notify", "digest", "work", "rule",
+                                      "consent", "retention", "selectors",
+                                      "output"} \
     | set(REGISTRY_ONLY_SECTIONS) \
     | set(TABLE)
     # `| set(TABLE)` is the anti-drift move ③ established for `[platform]`: a
     # section the registry documents must never be reported as a top-level typo,
     # and the last time this list was maintained by hand, the section that was
     # left out was the one being added.
+
+
+def legal_top_level_sections():
+    """What may appear at the top of a config file: the core's sections, plus
+    whatever section the pack registry currently knows about.
+
+    Not a constant, and that is the point. A pack section is only knowable after
+    the registry has been read, and ⑥'s whole promise is that a third-party pack
+    adds a knob without this file being edited — a frozen list would make
+    `[ptt] min_push_gap_s = 45` a top-level typo, which is a complaint about a
+    setting that works. `tests/test_pack_knobs.py` writes a pack section into a
+    real config file and demands `config_problems` stay empty.
+    """
+    return set(CORE_TOP_LEVEL) | _all_pack_sections()
 
 # state-side things the consent hash must cover, but which are not config keys
 STATE_KEYS = {"state.scope": "which containers the send guard will act on",
@@ -395,6 +596,14 @@ def default_of(section, key):
     if section == "write":
         return {"comment": "", "reply": "", "post": "", "react": "",
                 "default": ""}.get(key, "")
+    entry = _pack_entry(section, key)
+    if entry is not None:
+        # ⑥: the pack's own number. The core cannot know what a push gap or a
+        # board-prefix rule should be on a platform it has not met, and inventing
+        # one is ④'s complaint about text limits applied to dials — a default the
+        # core made up is a value nobody agreed to, and it lands in the consent
+        # fingerprint the moment the pack marks the knob guarded.
+        return entry.get("default")
     return None
 
 
@@ -402,6 +611,12 @@ def default_of(section, key):
 def allowed(section):
     """Every legal key in a section: the documented ones plus the shipped
     defaults (so a knob exists but is undocumented rather than invisible)."""
+    if is_pack_section(section):
+        # ⑥: for a pack section the pack's own table is the list. The core has no
+        # idea what PTT's dials are called, and a fallback that said "no keys" is
+        # the exact bug ⑤ found in `[output]` — the door that answers "this key
+        # does not exist" about a key the build documents, validates and snapshots.
+        return sorted(_pack_row(section))
     if section in REGISTRY_ONLY_SECTIONS:
         return sorted(TABLE[section])
     if section == "top":
@@ -435,9 +650,9 @@ def allowed(section):
 
 def describe(section, key):
     """Entry for one key, with its default and whether it is documented."""
-    if section not in TABLE and key not in allowed(section):
+    entry = _entry(section, key)
+    if entry is None and key not in allowed(section):
         return None
-    entry = (TABLE.get(section) or {}).get(key)
     if entry is None:
         entry = k(STR, "UNDOCUMENTED: this key is legal but the registry has "
                        "no explanation for it yet — say so before you rely "
@@ -448,6 +663,21 @@ def describe(section, key):
     out["default"] = default_of(section, key)
     if out["default"] is None and out["type"] == INT:
         out["default"] = 0
+    if is_pack_section(section):
+        # ⑥: whose dial this is, and whether this deployment is on that platform.
+        # A knob's explanation is written by a pack, so the reader has to be told
+        # which pack — otherwise `[fake] require_board_prefix` explained on a
+        # Facebook deployment reads like advice about the thing in front of them.
+        owner = _active_owner(section)
+        active_pid = _safe_pack_id()
+        out["pack"] = owner
+        out["active"] = bool(owner) and owner == active_pid
+        if not out["active"]:
+            out["note"] = (
+                f"this dial belongs to the {owner!r} platform pack and this "
+                f"deployment is on {active_pid or 'no loadable platform'}: the "
+                f"value below is the pack's default, and nothing reads it here "
+                f"until `[platform] id` says {owner!r}")
     return out
 
 
@@ -473,8 +703,8 @@ def find_path(path):
                          "section.key (e.g. limits.daily_comment_cap), a bare "
                          "top-level key (tz), or providers.<name>.<option>")
     section = section.lower()
-    sections = sorted(set(TABLE) | {"consent", "retention", "read_budget",
-                                   "limits"})
+    sections = sorted(_known_sections() | {"consent", "retention",
+                                            "read_budget", "limits"})
     if section not in sections:
         near = difflib.get_close_matches(parts[0], sections, cutoff=0.6)
         raise ValueError(f"no config section {parts[0]!r}. sections: "
@@ -515,6 +745,12 @@ def current(cfg, section, key):
         # knob. (The consent re-ask rule keeps it out of the guarded set: this
         # changes how an answer is worded, not whether something goes out.)
         return str((getattr(cfg, "output", None) or {}).get("dialect", ""))
+    if is_pack_section(section):
+        # ⑥: read the pack's values through the one function that types and
+        # defaults them, so `explain`, `config show`, the consent snapshot and the
+        # pack itself all look at the same number. A pack that read `cfg.raw` by
+        # hand would see the string "45" here while `explain` showed the integer.
+        return packs.knob_values(_active_owner(section)).get(key)
     if section == "read":
         return cfg.read.get(key, "")
     if section == "write":
@@ -748,20 +984,31 @@ def _choice_text(entry):
 
 # ----------------------------------------------------------------- guard
 def is_guarded(section, key):
-    entry = (TABLE.get(section) or {}).get(key)
+    entry = _entry(section, key)
     if entry is None:
         return False
     return bool(entry["guarded"])
 
 
 def guarded_keys():
-    """[(section, key)] for every knob whose change must be re-agreed."""
+    """[(section, key)] for every knob whose change must be re-agreed.
+
+    Includes the knobs a pack declares, which is ⑥'s point: only the platform
+    knows which of its own dials change what gets clicked. Marking one guarded
+    moves it into `consent.snapshot()` through this function, so the re-ask, the
+    diff screen and the revoke path are the same machinery the core's guarded
+    knobs use, not a second consent system with its own rules.
+    """
     out = []
     for section, rows in TABLE.items():
         for key, entry in rows.items():
             if entry["guarded"]:
                 out.append((section, key))
-    return sorted(out)
+    for section in pack_sections():
+        for key, entry in _pack_row(section).items():
+            if entry.get("guarded"):
+                out.append((section, key))
+    return sorted(set(out))
 
 
 def snapshot(cfg):
@@ -805,20 +1052,21 @@ def provider_opt_keys(cfg, name):
     return KNOWN.get(name, set()) | plumbing
 
 
-def _value_problem(section, key, value):
-    """Is this value even the right shape for this knob?
+def value_problem(want, value, entry=None, section=""):
+    """Is this value the right shape for this *type*? The check `_value_problem`
+    performs, spelled by type name so `packs._knob_law` can ask the same question
+    about a knob that is not on the core's table at all.
 
-    Worth doing because a wrong-typed value used to load cleanly and then
-    fail in the middle of a round: `[limits] daily_comment_cap = "40"` is a
-    string, and the pacer then compares a string against a float. Same for a
-    bad `[tz]`, which used to be accepted and then quietly obeyed the host
-    clock instead — the caps and the send window disagreeing about what day
-    it is is exactly the kind of bug that looks like bad luck.
+    One implementation, two spellings. `_value_problem` looks the entry up from
+    the registry and delegates here; the alternative was two copies of "what
+    counts as a number", which is how a knob ends up accepted by `config set` and
+    refused by `doctor` — the disagreement this repo keeps paying to remove, now
+    applied to its own validation code. `section` is carried only because
+    `[read] feed` and `[write] comment` validate against different provider
+    registries; nothing else here reads it.
     """
-    entry = (TABLE.get(section) or {}).get(key)
-    if entry is None:
-        return None
-    want = entry["type"]
+    entry = entry if isinstance(entry, dict) else {}
+    want = str(want or entry.get("type") or "")
     if entry.get("choices") and not isinstance(value, (bool, int, float, dict,
                                                       list)):
         # an existing config.toml can hold a value the registry never listed;
@@ -828,6 +1076,11 @@ def _value_problem(section, key, value):
                     f"{_choice_text(entry)}, got "
                     f"{value!r}")
         return None
+    if want == PROVIDER:
+        kind = "read" if section == "read" else "write"
+        if value not in providers.names(kind):
+            return (f"{value!r} is not a {kind} provider (registered: "
+                    f"{', '.join(providers.names(kind))})")
     if want == PACK and str(value).strip().lower() not in packs.known():
         # a value already written down in some layer: `[platform] id` selecting
         # nothing means every container key in the scope table stops matching,
@@ -904,14 +1157,19 @@ def _value_problem(section, key, value):
                     f"used to pass silently: the daily cap and the send "
                     f"window then obey the host clock, not the one you "
                     f"configured")
-    if want == PROVIDER:
-        kind = "read" if section == "read" else "write"
-        if value not in providers.names(kind):
-            return (f"{value!r} is not a {kind} provider (registered: "
-                    f"{', '.join(providers.names(kind))})")
     if want == LIST:
         return None
     return None
+
+
+
+
+def _value_problem(section, key, value):
+    """The registry's question, spelled with a section and a key."""
+    entry = _entry(section, key)
+    if entry is None:
+        return None
+    return value_problem(entry["type"], value, entry, section=section)
 
 
 def problems(cfg):
@@ -919,17 +1177,18 @@ def problems(cfg):
     probably typos. Returns (problems, warnings): the first stops a send,
     the second is worth reading out loud."""
     bad, warns = [], []
-    unknown = sorted(k for k in cfg.raw if k not in TOP_LEVEL)
+    legal = legal_top_level_sections()
+    unknown = sorted(k for k in cfg.raw if k not in legal)
     if unknown:
         hints = []
         for key in unknown:
-            near = difflib.get_close_matches(key, sorted(TOP_LEVEL),
+            near = difflib.get_close_matches(key, sorted(legal),
                                              cutoff=0.6)
             hints.append(f"{key}" + (f" (did you mean {near[0]}?)" if near
                                      else ""))
         bad.append(f"top-level key(s) {', '.join(hints)} — fb2 has no such "
                    f"setting, so this is a line that silently does nothing "
-                   f"(legal top level: {', '.join(sorted(TOP_LEVEL))})")
+                   f"(legal top level: {', '.join(sorted(legal))})")
     # values a person actually wrote down: the defaults are sane by
     # construction, so checking them would only invent complaints
     written = {"top": {k: v for k, v in cfg.raw.items()
@@ -957,13 +1216,23 @@ def problems(cfg):
     # nobody, which is the same class of drift as the TOP_LEVEL list above.
     for sect in REGISTRY_ONLY_SECTIONS:
         written[sect] = cfg.raw.get(sect) or {}
+    # M0.2 ⑥: a platform pack's own section. Without this row the file loads, the
+    # knob works, and a typo inside it is checked by nobody — the same drift ③
+    # found for `[platform]` and ⑤ for `[output]`. Sections belonging to a pack
+    # this deployment is *not* using are included too, because `[ptt]
+    # min_push_gap_s = 45` under `[platform] id = facebook` is a line that does
+    # nothing, and an operator who writes it deserves to be told that rather than
+    # to wonder why the platform seems to ignore its own dial.
+    for sect in _all_pack_sections():
+        written[sect] = cfg.raw.get(sect) or {}
     for sect, row in written.items():
         legal = set(allowed(sect))
         ghost = sorted(k for k in row if k not in legal)
         if ghost:
             if sect in ("scout", "gate", "notify", "digest", "work", "consent",
                         "retention", "read_budget") or \
-                    sect in REGISTRY_ONLY_SECTIONS:
+                    sect in REGISTRY_ONLY_SECTIONS or \
+                    sect in _all_pack_sections():
                 bad.append(f"[{sect}] unknown key(s) {ghost} "
                            f"(known: {sorted(legal)}) — a typo here is a "
                            f"setting that silently does nothing")
@@ -974,6 +1243,29 @@ def problems(cfg):
             why = _value_problem(sect, key, value)
             if why:
                 bad.append(f"{key_path(sect, key)}: {why}")
+    # ⑥: a pack section written on a deployment that is not on that pack. Every
+    # key in it is legal — which is exactly why it needs its own sentence. The
+    # alternative is the ⑤ lie in reverse: `explain` will happily answer for the
+    # knob (the build does document it), so an operator who typed `[novel]` under
+    # `[platform] id = facebook` gets no complaint at all and believes their
+    # settings are installed. "Valid here, not here" is the truth, and it is the
+    # difference between a silent platform and a silent config editor.
+    active_pid = _safe_pack_id()
+    for sect in sorted(_all_pack_sections()):
+        row = cfg.raw.get(sect) or {}
+        if not row or sect == active_pid:
+            continue
+        owner = _active_owner(sect)
+        if not owner or owner == active_pid:
+            # no loadable pack claims it: the top-level message above is the
+            # honest one, because nothing in this build defines those keys
+            continue
+        bad.append(f"[{sect}] belongs to the {owner!r} platform pack, and this "
+                   f"deployment is on {active_pid or 'no loadable platform'}: "
+                   f"{len(row)} line(s) of valid settings that do nothing here — "
+                   f"switch `[platform] id` to {owner!r} or delete the table, "
+                   f"because a setting that reads as installed is how a quiet "
+                   f"platform ends up blamed for the silence")
     for name, opts in (cfg.raw.get("providers") or {}).items():
         if not isinstance(opts, dict):
             continue

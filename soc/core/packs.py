@@ -73,7 +73,13 @@ OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
                       # closure); `gate_atoms` is for the rules that are not a
                       # size limit — a board that requires a [類別] prefix, a
                       # login-count gate — declared as checks the pack owns.
-                      "text_limits", "gate_atoms")
+                      "text_limits", "gate_atoms",
+                      # M0.2 ⑥: the pack's own dials. A platform has settings the
+                      # core cannot invent (a push gap, a required prefix), and a
+                      # pack that had to put them in `[limits]` would be asking
+                      # the core to host one platform's vocabulary again — ③'s
+                      # whole argument, one layer up.
+                      "knobs")
 
 
 OPTIONAL_STRS = ("voice",)      # which output accent the pack speaks (⑤)
@@ -96,6 +102,10 @@ _ORIGIN = {}         # id -> "built-in" | "entry-point" | "in-process", so
 _RESOLVED = {}       # id -> validated manifest
 _BOUND = {"id": DEFAULT_ID, "source": "default"}
 _LAW_NOTE = {}       # id -> what the load-time law check found, for doctor
+_KNOBS = {}          # id -> {section: {key: entry}}, validated at load (⑥)
+_BOUND_CFG = None    # the Config this process bound to, so a pack's written
+#                     values can be read without every pack reaching for cfg
+#                     itself (one place to type, default and complain about them)
 
 
 def _atom_clear(pid):
@@ -107,6 +117,12 @@ def _atom_clear(pid):
         atoms.clear_pack(pid)
     except Exception:
         pass
+
+
+def _knob_clear(pid):
+    """Same rule as `_atom_clear`, for dials: a pack that is gone must not keep
+    a section that `status`, `explain` and the consent snapshot still advertise."""
+    _KNOBS.pop(str(pid or ""), None)
 
 
 def _atom_reset():
@@ -150,6 +166,7 @@ def register(pack_id, manifest, replace=False):
     _RESOLVED.pop(pid, None)
     _LAW_NOTE.pop(pid, None)
     _atom_clear(pid)
+    _knob_clear(pid)
     return pid
 
 
@@ -159,6 +176,7 @@ def unregister(pack_id):
     _RESOLVED.pop(pid, None)
     _LAW_NOTE.pop(pid, None)
     _atom_clear(pid)
+    _knob_clear(pid)
     return pid
 
 
@@ -208,11 +226,13 @@ def origin(pack_id):
 def reset():
     """Forget every cache. Tests use it; so does `--platform` style tooling
     that needs a clean view after changing the table."""
-    global _KNOWN, _RESOLVED, _LAW_NOTE
+    global _KNOWN, _RESOLVED, _LAW_NOTE, _BOUND_CFG
     _KNOWN, _RESOLVED, _LAW_NOTE = None, {}, {}
     _DYNAMIC.clear()
     _ORIGIN.clear()
     _atom_reset()
+    _KNOBS.clear()
+    _BOUND_CFG = None
     for pid in BUILTIN:
         _ORIGIN[pid] = "built-in"
     _BOUND["id"], _BOUND["source"] = DEFAULT_ID, "default"
@@ -231,6 +251,13 @@ def bind(cfg=None, source="config"):
     from is reported by `status`, so nothing here is invisible.
     """
     env = str(os.environ.get("SOC_PLATFORM") or "").strip()
+    global _BOUND_CFG
+    if cfg is not None:
+        # ⑥: a pack's written values are read from the config that was actually
+        # loaded (see `knob_values`). Binding must not leave a previous
+        # deployment's config behind, which in a test process or a future `soc
+        # status-all` means two platforms in one interpreter.
+        _BOUND_CFG = cfg
     pid, src = "", ""
     if env:
         pid, src = env, "$SOC_PLATFORM"
@@ -283,9 +310,45 @@ def resolve(pack_id):
             f"of falling back to a different site")
     manifest = _import_spec(table[pid]) if isinstance(table[pid], str) \
         else table[pid]
+    if isinstance(table[pid], str):
+        _check_shadowed_hooks(pid, table[pid], manifest)
     _validate(pid, manifest)
     _RESOLVED[pid] = manifest
     return manifest
+
+
+def _check_shadowed_hooks(pid, spec, m):
+    """A capability the manifest does not expose does not exist — say so at load.
+
+    A `module:Class` spec makes this easy to get wrong: the module can define
+    `text_limits()` a few lines under the class, everything imports, `getattr`
+    answers "absent", and the pack ships fewer abilities than its own file claims.
+    That is how ④'s text limits ended up **written but never read** in both built-in
+    packs — the engine asked the manifest, the manifest never had them, and every
+    test stayed green because each one registered its own fixture pack rather than
+    asking whether the shipped pack's contribution was wired at all. Only somebody
+    comparing the file against doctor's line would have noticed, and a fact nobody
+    is required to compare is a fact that drifts.
+    """
+    mod_name = str(spec).partition(":")[0].strip()
+    if not mod_name:
+        return                          # the manifest *is* the module
+    try:
+        mod = importlib.import_module(mod_name)
+    except ImportError:
+        return                          # `_import_spec` already reported that
+    if getattr(m, "__module__", "") != mod.__name__:
+        return                          # the class lives elsewhere; nothing to say
+    hidden = [name for name in tuple(OPTIONAL_CALLABLES) + tuple(OPTIONAL_STRS)
+              if name not in set(dir(m)) and callable(getattr(mod, name, None))]
+    if hidden:
+        raise PackError(
+            f"pack {pid!r} defines {', '.join(sorted(hidden))}() in {mod_name}, "
+            f"but its manifest ({spec}) does not expose them: the engine asks the "
+            f"manifest, so an ability written beside it is an ability this "
+            f"deployment does not have. Either make {', '.join(sorted(hidden))} "
+            f"a @staticmethod on the manifest class, or delete it and stop "
+            f"documenting a rule that nothing reads")
 
 
 def _validate(pid, m):
@@ -391,7 +454,173 @@ def _validate(pid, m):
     except Exception as e:
         raise PackError(f"pack {pid!r} ships gate atoms that cannot be loaded: "
                         f"{e}") from e
+    # M0.2 ⑥: the same rule for dials. A knob table that is wrong is refused when
+    # the pack loads, because the alternative is a `[ptt]` line in somebody's
+    # config that does nothing, reported by nobody.
+    _knob_clear(pid)
+    _knob_law(pid, m)
     return m
+
+
+# ------------------------------------------------------------------- knobs
+def _knob_law(pid, m):
+    """Check a pack's knob table at load, and cache it.
+
+    The law is short and each clause exists because of a failure mode this repo
+    has already met:
+
+    * **the section must be the pack's own id** — the isolation guarantee. A pack
+      that could write into `[limits]` could move another platform's send cap, and
+      two packs that both claimed `[top] min_gap_s` would leave `config explain`
+      holding one of them with no way to say which;
+    * **no dots in a key** — `key_path` is `section.key`, and a dotted key would
+      make `explain ptt.push.min_gap_s` ambiguous rather than wrong;
+    * **the type must be one the registry knows, and the default must satisfy
+      its own type** — a default that fails its type is a knob whose *shipped*
+      value would be reported as a config problem in every fresh deployment, which
+      is ④'s "a limit that can never fire is noise" applied the other way;
+    * **the reader string must name a path inside this pack's own tree** — so
+      `config explain` cannot be made to point at a core module the pack does not
+      own, which is how a documented knob becomes a lie about where to read it.
+    """
+    raw = None
+    getter = getattr(m, "knobs", None)
+    if getter is None:
+        _KNOBS[pid] = {}
+        return
+    try:
+        raw = getter()
+    except Exception as e:
+        raise PackError(f"pack {pid!r}.knobs() raised: {e}") from e
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise PackError(f"pack {pid!r}.knobs() must return "
+                        f"{{section: {{key: entry}}}}, got {type(raw).__name__}")
+    from . import knobs as _kn             # late: `knobs` imports this module
+    bad = []
+    table = {}
+    for sect, row in (raw or {}).items():
+        sect = str(sect or "").strip().lower()
+        if sect != pid:
+            bad.append(f"section {sect!r}: a pack's knobs live in a section named "
+                       f"after the pack itself ({pid!r}), so no platform can put a "
+                       f"dial inside another's or inside the core's")
+            continue
+        if not isinstance(row, dict):
+            bad.append(f"[{sect}] must be a table of key = entry")
+            continue
+        out = {}
+        for key, entry in row.items():
+            key = str(key or "").strip()
+            if not key or "." in key:
+                bad.append(f"[{sect}] key {key!r}: keys are one word, because "
+                           f"`config explain` spells a knob as {pid}.<key>")
+                continue
+            if not isinstance(entry, dict):
+                bad.append(f"[{sect}] {key}: entry must be a dict built by "
+                           f"`knobs.pack_knob(...)`")
+                continue
+            why = str(entry.get("why") or "").strip()
+            if not why:
+                bad.append(f"[{sect}] {key}: no explanation, so `config explain` "
+                           f"would show a dial nobody can reason about")
+            want = entry.get("type")
+            if want not in _kn.TYPES:
+                bad.append(f"[{sect}] {key}: type {want!r} is not one the registry "
+                           f"knows ({', '.join(sorted(_kn.TYPES))})")
+                continue
+            src = str(entry.get("pack_source") or entry.get("readers") or "").strip()
+            if not src.startswith(f"soc/platforms/{pid}/"):
+                bad.append(f"[{sect}] {key}: reads {src!r}, which is outside this "
+                           f"pack's own tree (soc/platforms/{pid}/...) — "
+                           f"`config explain` points a reader at the code that "
+                           f"actually obeys the dial, so it has to be true")
+            default = entry.get("default")
+            if default is None:
+                bad.append(f"[{sect}] {key}: declares no default. A pack must say "
+                           f"what its own dial is when nobody writes it — the core "
+                           f"cannot know what this platform's gap or prefix rule "
+                           f"should be, and a value it invented is one nobody "
+                           f"agreed to (write \"\" or 0 if that is the answer)")
+            problem = _kn.value_problem(want, default, entry)
+            if problem:
+                bad.append(f"[{sect}] {key}: its own default {default!r} "
+                           f"{problem} — a shipped default that fails its type "
+                           f"would make every fresh deployment report a config "
+                           f"problem it did not cause")
+            choices = entry.get("choices")
+            if choices and default not in list(choices):
+                bad.append(f"[{sect}] {key}: default {default!r} is not one of the "
+                           f"choices this knob lists ({', '.join(map(str, choices))})")
+            out[key] = entry
+        table[sect] = out
+    if bad:
+        raise PackError(f"pack {pid!r} ships knobs that cannot be used: "
+                        + "; ".join(bad[:5])
+                        + (f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""))
+    _KNOBS[pid] = table
+
+
+def knob_table(pack_id=None):
+    """`{section: {key: entry}}` a pack contributes ({} when it ships none).
+
+    Resolving the pack is what validates the table, so this is the door every
+    reader uses — `allowed()`, `explain`, `config show`, `consent.snapshot()` and
+    `doctor` all end up here, which is the point: one table, and a pack cannot be
+    half-installed with half a knob registry.
+    """
+    pid = str(pack_id or active_id() or "").strip().lower()
+    if not pid:
+        return {}
+    if pid not in _KNOBS:
+        resolve(pid)                      # validates and fills _KNOBS[pid]
+    return _KNOBS.get(pid) or {}
+
+
+def knob_values(pack_id=None, cfg=None):
+    """Typed effective values for one pack's knobs: its defaults, with whatever
+    the deployment wrote on top.
+
+    One function rather than letting each pack read `cfg.raw` itself, because the
+    pack would then see a TOML type while `config explain` showed the registry's
+    type, defaults would be repeated in two places, and a bad written value would
+    fail somewhere inside the platform instead of being named. A value that fails
+    its type falls back to the pack's default and is *reported* — same rule ④
+    wrote for a check that cannot run: not being able to read a dial is never a
+    licence to pretend the interesting one is off.
+    """
+    from . import knobs as _kn
+    pid = str(pack_id or active_id() or "").strip().lower()
+    cfg = cfg if cfg is not None else _BOUND_CFG
+    out, problems, warnings = {}, [], []
+    for sect, row in (knob_table(pid) or {}).items():
+        written = {}
+        if cfg is not None:
+            written = dict(((getattr(cfg, "raw", None) or {}).get(sect)) or {})
+        for key, entry in row.items():
+            want, default = entry.get("type"), entry.get("default")
+            if key in written:
+                raw = written[key]
+                problem = _kn.value_problem(want, raw, entry)
+                if problem:
+                    problems.append(f"[{sect}] {key} {problem}")
+                    out[key] = default
+                else:
+                    # the value as written. TOML already gives the right Python
+                    # type for every knob the law allows, and a hand-written
+                    # `min_push_gap_s = "45"` was refused above with a message that
+                    # says so — quietly parsing it here would mean `explain` and the
+                    # pack agreeing by accident rather than by construction.
+                    out[key] = raw
+            else:
+                out[key] = default
+    if problems:
+        warnings.append("; ".join(problems))
+    out["_pack"] = pid
+    out["_problems"] = problems
+    out["_warnings"] = warnings
+    return out
 
 
 # ------------------------------------------------------------- engine helpers
@@ -452,12 +681,20 @@ def describe(cfg=None):
                   "container_prefixes": list(m.container_prefixes()),
                   "container_law": law_note(pid),
                   "knows_permalink_ids":
-                      callable(getattr(m, "permalink_ids", None))}
+                      callable(getattr(m, "permalink_ids", None)),
+                  # ⑥: the dials this platform contributes, so `status` answers
+                  # "what can I turn on this platform?" without the reader having
+                  # to already know the key names — the same reason `config show`
+                  # was fixed to list `[platform]` and `[output]`.
+                  "knob_sections": sorted(knob_table(pid)),
+                  "knobs": sorted(k for row in knob_table(pid).values()
+                                  for k in row)}
     except PackError as e:
         detail = {"id": pid, "display_name": "", "source": active_source(),
                   "ok": False, "problem": str(e),
                   "container_prefixes": [], "container_law": "",
-                  "knows_permalink_ids": False}
+                  "knows_permalink_ids": False, "knob_sections": [],
+                  "knobs": []}
     detail["known"] = sorted(known())
     detail["origin"] = origin(pid)
     return detail

@@ -13,7 +13,7 @@
 | 里程碑 | 內容 | 狀態 |
 |---|---|---|
 | M0.1 | fb2 引擎搬進 `soc/core`、providers 進 packs、import/entry-points 改路徑 | **完成**（59/59 連兩跑全綠；全樹 byte-compile 通過；`soc.core doctor` 離線可跑、rc=1 與舊樹同因:未部署）|
-| M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | **部分完成**:① per-kind 額度 + 平台總量、② 跨午夜視窗 + `out_of_window_action`、③ 容器文法整包搬到 pack(`soc/core/packs.py` + `[platform] id`)、④ 閘門 `tier|hold|block` + 原子註冊表(`soc/core/atoms.py`,平台規則改由 pack 宣告)、⑤ 一套內部答案 `CoreResult` + 原因詞表 + **一张 rc 對照表**決定三種口音(`soc/core/result.py`、`soc/core/dialect.py`;pack 自報 `voice`,`--dialect`/`$SOC_DIALECT`/`[output] dialect`/script 覆寫;用法錯誤不再借 argparse 的 2;順帶把 config 的 `raise SystemExit` 改成載入時點名欄位的 `ConfigError`、補齊 `[limits]` 數字的載入時驗證、以及 `allowed()`/`config show` 兩份各自為政的清單)已做;⑥⑦ 待做。細節見 `docs/PLAN-v3.md` |
+| M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | **部分完成**:① per-kind 額度 + 平台總量、② 跨午夜視窗 + `out_of_window_action`、③ 容器文法整包搬到 pack(`soc/core/packs.py` + `[platform] id`)、④ 閘門 `tier|hold|block` + 原子註冊表(`soc/core/atoms.py`,平台規則改由 pack 宣告)、⑤ 一套內部答案 `CoreResult` + 原因詞表 + **一张 rc 對照表**決定三種口音(`soc/core/result.py`、`soc/core/dialect.py`;pack 自報 `voice`,`--dialect`/`$SOC_DIALECT`/`[output] dialect`/script 覆寫;用法錯誤不再借 argparse 的 2;順帶把 config 的 `raise SystemExit` 改成載入時點名欄位的 `ConfigError`、補齊 `[limits]` 數字的載入時驗證、以及 `allowed()`/`config show` 兩份各自為政的清單)已做;⑥ pack 自己的旋鈕(`knobs()`,section 就是 pack id;`[fake] min_push_gap_s` 之類的東西部過同一套 `explain`/`set`/`show`/驗證/consent/`doctor`/`status`,核心不必認識平台名;載入時法則順帶抓到 ④ 寫在模組層、引擎從沒讀過的 `text_limits()`)已做;⑦ 待做。細節見 `docs/PLAN-v3.md` |
 | M1 | PTT pack（抓取 → triage/gen → PyPtt 寫入 + 回讀驗證） | 待做 |
 | M2 | Facebook pack（providers/scope/notables/consent/persona） | 待做 |
 | M3 | 共用層(identities、consent 索引、跨平台當日軟上限) | 待做 |
@@ -22,7 +22,7 @@
 
 ## 跑測試
 ```bash
-python -m pytest -q            # 108 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音)
+python -m pytest -q            # 121 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音、pack 旋鈕)
 python -m soc.core doctor --json   # 免安裝、離線:缺什麼列什麼（含可執行順序的 punch list）
 SOC_PACING_DEBUG=1 python -m pytest -q -s tests/test_acceptance.py::test_send_gaps_are_uneven_and_nothing_blocks
 ```

@@ -238,6 +238,46 @@ dedup、style profile、prompt 渲染、queue、pacer、gate 三档、consent、
   ptt 讓 `core 4 → ptt 4` 與 `core 5 → ptt 1 + next_action` 這雨條在「還沒有一組 PTT
   帳密與 2FA」之前就能測。全樹 109 項連跑多次,其中節奏類擲硬紙的觀察與 `_until_sent`
   的輪次預算見 `docs/KNOWN-FLAKINESS.md`。
+  **本輪已實作(⑥,2026-07-29)**:pack 可以貢獻自己的旋鈕,而且**section 就是 pack
+  自己的 id**(`[ptt] min_push_gap_s`、`[fake] require_board_prefix`)。manifest 多出
+  `knobs()` 回 `{section: {key: entry}}`,entry 一律用 `knobs.pack_knob(...)` 蓋;
+  **載入時法則**檢查:section 必須等於 pack id(所以 pack 不能把旋鈕塞進 `[limits]`,
+  也不能兩個 pack 搶同一個 key——④ 給原子、⑤ 給口音的同一條歸屬規則)、key 不得有點
+  (`config explain` 把旋鈕唸成 `ptt.<key>`)、型別必須是 registry 認識的、**自報的
+  default 必須過自己的型別**(打包預設過不了型別,等於每個新部署一出生就帶一個自己沒
+  造成的 config 問題)、`source` 必須落在 `soc/platforms/<id>/` 底下(因為 `explain`
+  是把人帶到「真正讀這個旋鈕的碼」,那句話必須是真的)。default 留在 pack 是 ④ 對
+  text_limits 講過同一句:核心替沒見過的平台編一個數字,等於沒人同意過的數字。
+  其餘全是核心的,pack  gratis 得到:`find_path`、`allowed`、`explain`(多加「這是誰的
+  旋鈕」「這個部署在上面這個平台嗎」)、`config set`(含 `--json` 的 before/after)、
+  `config show`、寫進去值的型別驗證、`doctor`(platform pack 那行末寫 owns N dial(s))、
+  `status.platform.knobs`,以及 top-level 清單——寫 `[ptt]` 不再是 typo。consent 也照樣:
+  pack 把旋鈕標 `guarded` 就進同一個 snapshot、同一個 `30 -> 45` diff 螢幕、同一個
+  dry-run 煞車;**這是 ⑥ 的存在理由**——不是給 pack 另建一套設定系統,而是讓同一套系統
+   reach 到核心聽都沒聽過的旋鈕。契約裡另有 `guarded_knobs()`,本輪**故意沒做**:
+  「需不需要重新同意」在 entry 裡只有一份,兩處都能宣告就會漂(④/⑤ 已經付過三次這種帳)。
+  兩種失敗要被報而不是被繼承:(a) 寫進去值過不了型別 → `config_problems` 點名,同時 pack
+  退回自己宣告的 default(平台在自己某行壞掉時「什麼都讀到」跟「沒事可做」完全無法分辨,
+  而後者會讓操作者去罵排程器);(b) 某個 pack 的 section 寫在「不是那個平台」的部署裡 →
+  明说是有效但不生效的設定,而不是謊稱沒這個 key——因為這個 build 真的文件的了它、
+  `explain` 真的會回答它,不報就等於讓人在 `[platform] id = facebook` 底下以為自己的
+  `[novel]` 裝好了。**順帶抓到一整個 ④ 的漏洞**:`text_limits()` 當初被寫在兩個內建 pack
+  的**模組層**而不是 manifest 類別上,registry 指向 `...:Pack`,`getattr` 回「沒有」,
+  引擎從沒看過那條限制,而測試全綠——每支排程測試都自己註冊 fixture pack,所以沒有一支
+  問過「隨附 pack 的貢獻有接上去嗎」。新增載入時法則 `_check_shadowed_hooks`:spec 指的
+  模組裡有 optional hook 而 manifest 沒有 → 載入就被拒,並叫作者選擇「掛上去」或「刪掉
+  並停止文件一條沒人讀的規則」;兩個內建 pack 就是這條法則的回歸測試。另補一條結構掃描:
+  核心任何「可執行字串」不得出現 pack 旋鈕名(跳過 docstring——③ 劃過同一條線:會罵
+  散文的掃描一週內就會被關掉),白名單**目前是空集合**,且有一項專門查「白名單裡還剩
+  對應不到碼的行」,免得例外比原因活得久。
+  驗證:`tests/test_pack_knobs.py`(12 項,全程離線):沒見過的核心 pack 過每道門;塞錯
+  section/預設過不了自己型別/reader 字串在外面 → 載入出局;`fake` pack 的兩個旋鈕在
+  `status.platform.knobs`、`config show`、`explain`、`doctor` 都看得见;guarded 的那個走
+  完整 consent 流程(diff `30 -> 45`、dry_run 變 true、grant 之後恢復),未 guarded 的那個
+  不在 snapshot;`"thirty"` 被點名且退回 30;`[novel]` 在 facebook 部署上報「有效但在這裡
+  不做的事」;模組層能力被法則擋下(含 ④ 那個 bug 的再現 fixtures);結構掃描兩項(核心不
+  認識 pack 的 key、白名單不得舒適)。全樹 121 項,連跑兩次全綠(節奏類那條擲硬紙照舊,
+  門檻與 rng 未動)。
 
 ## 狀態與隔離
 ```

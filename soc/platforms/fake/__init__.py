@@ -110,23 +110,84 @@ class Pack:
     def container_samples():
         return CONTAINER_SAMPLES
 
+    @staticmethod
+    def text_limits():
+        """The fixture platform declares a text limit. What it is for is worth
+        saying out loud, because it looks like realism and isn't: the fake
+        platform has no site behind it, so nothing here would ever refuse a draft
+        on its own.
 
-def text_limits():
-    """The fixture platform declares a text limit. What it is for is worth saying
-    out loud, because it looks like realism and isn't: the fake platform has no
-    site behind it, so nothing here would ever refuse a draft on its own.
+        It exists for the same reason the fake providers exist — **the block tier
+        has to be testable offline**. `block` is a tier only a pack can create, so
+        without a pack that declares a limit here, every assertion about "a
+        refusal never discards the event" and "a forced send leaves a trace" would
+        have to be written against PTT, which the suite cannot touch at all (an
+        account, and a human standing at a 2FA prompt). Same argument as the fake
+        writer: a platform you cannot simulate is a platform whose rules you can
+        only test in the field.
 
-    It exists for the same reason the fake providers exist — **the block tier has
-    to be testable offline**. `block` is a tier only a pack can create, so without
-    a pack that declares a limit here, every assertion about "a refusal never
-    discards the event" and "a forced send leaves a trace" would have to be
-    written against PTT, which the suite cannot touch at all (an account, and a
-    human standing at a 2FA prompt). Same argument as the fake writer: a platform
-    you cannot simulate is a platform whose rules you can only test in the field.
+        The number sits far above anything the harness ever drafts — `[gate]
+        max_draft_len` is 60 there — so this cannot interrupt an existing test by
+        accident. A test that wants a block sets its own pack with its own limit;
+        that is what the 42-Big5-byte case in tests/test_gate_block.py does.
 
-    The number sits far above anything the harness ever drafts — `[gate]
-    max_draft_len` is 60 there — so this cannot interrupt an existing test by
-    accident. A test that wants a block sets its own pack with its own limit; that
-    is what the 42-Big5-byte case in tests/test_gate_block.py does.
-    """
-    return {"default": {"max_chars": 1000}}
+        ⑥ found that this function had been written at module level next to the
+        manifest class rather than on it, so the engine — which asks the manifest —
+        never saw it, and every test stayed green because each one registered its
+        own fixture pack. `packs._check_shadowed_hooks` is the law that stops that
+        happening to the next ability somebody "adds" to a pack.
+        """
+        return {"default": {"max_chars": 1000}}
+
+    @staticmethod
+    def knobs():
+        """The fixture platform's own dials, in `[fake]` (M0.2 ⑥).
+
+        Two reasons, and the second is the load-bearing one.
+
+        One: a platform has settings the core cannot invent. A push gap and a
+        category-prefix rule are facts about a site, like its byte limit was (④);
+        putting them in `[limits]` would hand the core one platform's vocabulary
+        again, which is ③'s whole argument in a new place.
+
+        Two: this is the **offline proof that every door reaches a knob the core
+        has never heard of** — `find_path`, `allowed`, `explain`, `set`, `show`,
+        type validation, the consent snapshot for the guarded one, `doctor`, and
+        the fact that writing `[fake] ...` in a config file is not reported as a
+        top-level typo. `tests/test_pack_knobs.py` drives all of it. M1's real
+        `[ptt]` section and M4's mastodon skeleton will look exactly like this,
+        which is the point: the seam is exercised by a pack the core has no
+        opinion about.
+
+        The pair covers both consent branches. `min_push_gap_s` is guarded because
+        moving it changes when something irreversible is allowed to leave;
+        `require_board_prefix` is not, because nothing has ever gone out because of
+        it — it only changes what the writer is asked to fix. A pack that marked
+        every dial guarded would train an operator to grant blindly, which is
+        worse than having no gate at all.
+        """
+        from ...core.knobs import BOOL, SECONDS, pack_knob
+        rows = [
+            pack_knob("fake", "min_push_gap_s", SECONDS,
+                      "the shortest gap between two irreversible pushes on this "
+                      "platform. Not [limits.median_gap_s]: this one is a site rule "
+                      "about what the platform tolerates, not a pacing preference "
+                      "about how human our sends look, and only the pack has met "
+                      "the platform. Guarded, because changing it changes when a "
+                      "push is allowed to leave and never come back",
+                      guarded=True, unit="seconds", default=30,
+                      source="soc/platforms/fake/__init__.py"),
+            pack_knob("fake", "require_board_prefix", BOOL,
+                      "whether a reply has to start with this platform's category "
+                      "prefix before the site will take it. Off by default so an "
+                      "offline rehearsal does not refuse every draft; the pack's "
+                      "own gate atom reads it when it is on. Not guarded: this dial "
+                      "never puts anything on the wire, it only changes what the "
+                      "writer is asked to fix",
+                      guarded=False, default=False,
+                      source="soc/platforms/fake/__init__.py"),
+        ]
+        out = {}
+        for (sect, key), entry in rows:
+            out.setdefault(sect, {})[key] = entry
+        return out

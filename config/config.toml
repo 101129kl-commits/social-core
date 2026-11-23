@@ -54,6 +54,19 @@ channel = ""               # "chrome" to use installed Chrome instead of the bun
 [platform]
 id = "facebook"
 
+# ⑥: a platform pack may contribute its own dials, in a section named after the
+# pack itself — the fake platform ships `[fake] min_push_gap_s` and
+# `[fake] require_board_prefix`; M1's PTT pack will ship `[ptt] ...` the same way.
+# They are ordinary knobs, not a pack-private blob: `fb2 config explain`, `set`
+# and `show` reach them, a written value that fails its type is named in
+# `fb2 status` (and the pack falls back to its own default rather than receiving
+# an unusable one), and one the pack marks guarded re-asks consent exactly like
+# `[limits] daily_comment_cap`. The defaults belong to the pack, because the core
+# cannot know what another platform's gap should be — a number it invented would
+# be a number nobody agreed to. Writing a section for a platform you are not on is
+# reported as valid settings that do nothing here; `fb2 status` shows which pack
+# is live and `doctor` names the dials it owns.
+
 # ---------------------------------------------------------------- output voice
 # ⑤: the core answers in one language (what happened, plus a reason code from one
 # closed table), but the *shape* of an answer and the number an automated caller

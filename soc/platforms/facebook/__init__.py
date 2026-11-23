@@ -99,29 +99,30 @@ class Pack:
         return CONTAINER_SAMPLES
 
 
-def text_limits():
-    """Facebook's answer to "what will the site refuse as written" is an empty
-    table, and the empty table is a decision rather than an oversight.
+    @staticmethod
+    def text_limits():
+        """Facebook's answer to "what will the site refuse as written" is an empty
+        table, and the empty table is a decision rather than an oversight.
 
-    A text limit is worth declaring when the number is small enough that the
-    writer is likely to trip over it. On this platform it is not: a Page post
-    allows tens of thousands of characters and a comment several thousand, while
-    `[gate] max_draft_len` caps everything we produce at a couple of hundred
-    (fb2's own judgement: a long AI essay is the bot tell, not just a risk). A
-    limit declared here would therefore never fire — it would occupy a slot in
-    `status`, get read by an agent as if it were the interesting constraint, and
-    hide the fact that nothing on this platform refuses text for its length.
+        A text limit is worth declaring when the number is small enough that the
+        writer is likely to trip over it. On this platform it is not: a Page post
+        allows tens of thousands of characters and a comment several thousand, while
+        `[gate] max_draft_len` caps everything we produce at a couple of hundred
+        (fb2's own judgement: a long AI essay is the bot tell, not just a risk). A
+        limit declared here would therefore never fire — it would occupy a slot in
+        `status`, get read by an agent as if it were the interesting constraint, and
+        hide the fact that nothing on this platform refuses text for its length.
 
-    What Facebook *does* refuse is about state rather than size: the post was
-    deleted, we already replied, the comment is hidden by moderation, the session
-    hit a checkpoint. Those answers belong to the writer at submit time, and to
-    `unverified` when the read-back disagrees — not to a gate that only ever sees
-    a string. `react`'s cap is a budget, so it lives in `[limits.send_caps]`
-    (M0.2 ①) where the day's spending is kept, not in a text limit.
+        What Facebook *does* refuse is about state rather than size: the post was
+        deleted, we already replied, the comment is hidden by moderation, the session
+        hit a checkpoint. Those answers belong to the writer at submit time, and to
+        `unverified` when the read-back disagrees — not to a gate that only ever sees
+        a string. `react`'s cap is a budget, so it lives in `[limits.send_caps]`
+        (M0.2 ①) where the day's spending is kept, not in a text limit.
 
-    So the honest table for this pack is an empty one. If Facebook starts
-    rejecting text we wrote, the fix is to declare the number here — which is the
-    point of the hook existing: the answer changes without touching the engine,
-    and the engine never gets to claim it knows this on Facebook's behalf.
-    """
-    return {}
+        So the honest table for this pack is an empty one. If Facebook starts
+        rejecting text we wrote, the fix is to declare the number here — which is the
+        point of the hook existing: the answer changes without touching the engine,
+        and the engine never gets to claim it knows this on Facebook's behalf.
+        """
+        return {}

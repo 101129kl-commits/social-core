@@ -101,7 +101,11 @@ your agreement again. `fb2 config set` refuses a key that does not exist
 that is documented but not wired says so out loud — a dial attached to nothing
 is worse than no dial. `soc/core/knobs.py` is the single registry those answers come
 from, so the shipped file, `fb2 doctor`, `config explain` and the consent
-fingerprint cannot drift into four different stories.
+fingerprint cannot drift into four different stories. A **platform pack** may
+contribute dials of its own (⑥) — see §5 for the rules and for why the section is
+the pack's id; they arrive through the same registry, so nothing here has to know
+a platform name, and `explain` says whose dial it is and whether this deployment
+is on that platform.
 
 A written value that the loader cannot use stops the run, and it stops *at the
 file*: `raise SystemExit` inside the loader was replaced (⑤) by a `ConfigError`
@@ -339,6 +343,48 @@ another platform's keys, and why the pack's own `container_samples()` are run as
 a load-time law (`container_key` must be idempotent, `container_key("")` must
 stay empty, an unshaped key must be refused rather than classified).
 
+A pack also owns its **settings** (M0.2 ⑥), and the section is the pack's own id:
+`[ptt] min_push_gap_s`, `[fake] require_board_prefix`. `knobs()` returns
+`{section: {key: entry}}`, and a pack builds entries with
+`knobs.pack_knob(section, key, type, why, guarded=…, default=…, source=…)`, which
+is checked when the pack loads: the section must be the pack's own id (so no pack
+can move another platform's send cap, or park a dial inside `[limits]`); a key is
+one word, because a knob is spelled `ptt.min_push_gap_s`; the type must be one the
+registry knows; **the pack's own default must satisfy its own type** (a shipped
+default that fails its type would make every fresh deployment report a config
+problem it did not cause); and the reader string must name a path inside
+`soc/platforms/<id>/`, because `config explain` points a reader at the code that
+obeys the dial and that pointer has to be true. The default belongs to the pack
+for the same reason a text limit does (④): a number the core invents for a
+platform it has never met is a number nobody agreed to.
+
+Everything else stays the core's, and the pack gets it for free — `config
+explain`, `config set`, `config show`, type validation, `doctor`,
+`status.platform.knobs`, the top-level-key check (writing `[ptt]` is not a typo),
+and consent: marking a knob `guarded` puts it into the same snapshot, the same
+`30 -> 45` diff screen and the same dry-run brake as `[limits] daily_comment_cap`.
+That is what ⑥ is for — not a second settings system for packs, but the one
+system reaching a knob the core has never heard of. Two failure modes are
+reported instead of inherited: a written value that fails its type is named in
+`config_problems` and the pack falls back to its own default ("the platform reads
+nothing when one of its lines is broken" is indistinguishable from a platform with
+nothing to do), and a pack section belonging to a platform this deployment is not
+on is reported as valid settings that do nothing here. The last one is worth the
+sentence: because the knob *is* documented, `explain` will answer for it, so an
+operator who wrote `[novel]` under `[platform] id = facebook` would otherwise get
+no complaint at all and go away believing the settings were installed.
+
+And an ability the manifest does not expose does not exist. `packs.resolve` checks
+the module the spec points at: an optional hook (`text_limits`, `gate_atoms`,
+`knobs`) defined in the module but not on the loaded manifest raises at load.
+That law exists because ④'s `text_limits()` was written at module level beside
+the manifest class in **both** built-in packs, so `getattr` answered "absent",
+the engine never saw the limit, and the suite stayed green — every pacing test
+registers its own fixture pack, so nobody ever asked whether the shipped pack's
+contribution was wired. A claim in a file and a behaviour in another file, with
+nobody required to compare them, is the same leak ③ found in the container
+grammar; it just moved to a friendlier place.
+
 Bindings are per purpose, never global:
 
 ```toml
@@ -557,7 +603,8 @@ A dashboard is just a renderer of `status`; it does not get its own loop.
 
 `doctor` runs 23 checks, three of them new since the split: `platform pack` (which
 pack is in force, who chose it, the container-law result, what it could switch to,
-and whether existing scope rows still mean what that pack thinks — §5), `output
+whether existing scope rows still mean what that pack thinks, and the dials that
+pack owns in its own section — §5), `output
 voice` (§3: which accent answers, who chose it, what the pack would have chosen, the
 mapping in force, and warnings for a refused written value and for a platform whose
 pack never declared an accent at all), and `gate atoms` (§6). The `gate atoms` line
@@ -681,6 +728,25 @@ two rows in one queue.
     instead of leaking argparse's 2, while `-h` still exits 0; and `docs/PROTOCOL.md`
     §3's numbers are compared against `dialect.TABLE` rather than trusted
     (tests/test_core_result.py).
+| 17. | **⑥ a platform's own dials, one registry** | a pack the core has never
+    met contributes `[novel] min_push_gap_s`, and `find_path`, `allowed`,
+    `describe`, the default and the value all answer for it; the pack's section
+    must be its own id, its own default must satisfy its own type, and a reader
+    string outside its own tree is refused when it loads; the shipped `fake`
+    pack's two dials show up in `status.platform.knobs`, `config show`,
+    `explain` (with whose dial this is, and whether this deployment is on that
+    platform) and `doctor`; a guarded one produces the same consent diff
+    (`30 -> 45`), the same dry-run brake and the same release as a core knob,
+    while an unguarded one stays out of the consent snapshot; a written
+    `min_push_gap_s = "thirty"` is named in `config_problems` and the pack falls
+    back to 30 rather than handing an unusable value to the platform; `[novel]`
+    under another platform is reported as valid settings that do nothing here
+    rather than as a top-level typo; an ability written beside the manifest
+    rather than on it raises at load — the check that found ④'s text limits
+    sitting unread in both built-in packs, with every test green because each
+    one registered its own fixture pack; and no core source file names a
+    pack-contributed key, with the allowlist deliberately empty and a row that
+    stops matching failing on purpose (tests/test_pack_knobs.py).
 
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,

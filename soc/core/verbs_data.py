@@ -473,7 +473,13 @@ def _all_documented():
     be kept up to date by hand.
     """
     out = []
-    for section in sorted(set(knobs.TABLE)):
+    for section in sorted(set(knobs.TABLE) | set(knobs.pack_sections())):
+        # ⑥: `pack_sections()` is the active pack's own section (`[ptt]`,
+        # `[fake]`). Without it, the listing verb whose whole job is "every knob
+        # with its value, its default and where that value comes from" would keep
+        # being unable to see a knob just because the core has never heard of it —
+        # the exact bug ⑤ wrote down for `[platform]` and `[output]`, two sections
+        # that were both real, both documented, and invisible here.
         for key in knobs.allowed(section):
             if knobs.describe(section, key):
                 out.append((section, key))

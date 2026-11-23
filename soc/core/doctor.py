@@ -55,7 +55,14 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
           f"{pd['container_law'] or 'no container samples'})"
           + (f"; could switch to: "
              f"{', '.join(p for p in pd['known'] if p != pd['id'])}"
-             if len(pd.get("known") or ()) > 1 else ""),
+             if len(pd.get("known") or ()) > 1 else "")
+          # ⑥: the dials the platform owns, named here so a reader can see that a
+          # pack contributed settings at all. A fact that only `config show` can
+          # say is a fact an operator has to already know to go and ask for.
+          + ("; ships no knobs of its own" if not pd["knobs"] else
+             f"; owns {len(pd['knobs'])} dial(s) "
+             f"[{', '.join(pd['knob_sections'])}] "
+             + ", ".join(pd["knobs"])),
           [] if pd["ok"] else [pd.get("problem") or
                                "this deployment selects a pack that cannot be "
                                "loaded"])
