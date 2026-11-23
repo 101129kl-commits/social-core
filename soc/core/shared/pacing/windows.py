@@ -61,10 +61,17 @@ class ActiveWindow:
             return True
         tod = dt.hour * 3600 + dt.minute * 60 + dt.second
         start = self.start.total_seconds()
-        end = self.end.total_seconds()
+        # The minute you wrote is inside. A strict `<` against 23:59:00 made
+        # the shipped `00:00-23:59` all day except its last minute, and work
+        # due in that minute was postponed to tomorrow's opening plus
+        # 60-1800 s of jitter — a silent deferral an operator could watch
+        # forever without learning why. `09:00-17:00` therefore admits
+        # 17:00:30 and closes at 17:01, exactly as `daily_comment_cap = 40`
+        # admits the 40th send rather than refusing it.
+        end = self.end.total_seconds() + 59
         if self.wraps:      # e.g. 22:00-02:00: late tonight or early morning
-            return tod >= start or tod < end
-        return start <= tod < end
+            return tod >= start or tod <= end
+        return start <= tod <= end
 
     def allowed(self, now_ts):
         dt = self._local(now_ts)

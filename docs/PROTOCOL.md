@@ -472,10 +472,35 @@ opposite is the expensive kind of bug: it works, quietly, in the wrong direction
 One queue, one pacer, one identity. Gaps are lognormal
 (`[limits] median_gap_s`, `gap_sigma`, `gap_floor_s`), inside `[limits]
 active_hours`, with `hourly_soft_cap` and `daily_comment_cap`, a cooldown on
-`Blocked`, and `weekend_rest`. Acceptance metric: `gap_audit_cv` — the
-coefficient of variation of the gaps in `state/audit.jsonl`. Below 0.5 means
-the sends are suspiciously even (a machine pattern) and `risk` says so.
+`Blocked`, and `weekend_rest`. A window **includes the minute it names**:
+`09:00-17:00` admits 17:00:30 and closes at 17:01, and the shipped
+`00:00-23:59` is therefore genuinely all day. It used to be all day except one
+minute a day — the comparison ran against `23:59:00` with a strict `<`, so work
+due at 23:59:30 was pushed to tomorrow's opening plus 60-1800 s of jitter,
+quietly, while `describe()` and `doctor` both insisted the window was open. That
+is the same reading a range has everywhere else here (`daily_comment_cap = 40`
+admits the 40th send, it does not refuse it), and it is why the boundary is
+asserted at :00, :30 and :59 rather than at a round minute.
 Nothing in a provider's `send()` sleeps; tempo is decided before the click.
+
+`gap_audit_cv` is the coefficient of variation of the gaps between `done` lines
+in `state/audit.jsonl`, and it is a **production instrument**: it answers "do
+these sends look machine-even to someone watching this box?", and below 0.5
+`risk` says so in words. Reading it off 19-20 real gaps is also the reason an
+old acceptance check was a coin flip — the standard error of a CV estimate at
+n≈19 for `gap_sigma = 0.7` is about `CV*sqrt((1+2*sigma^2)/(2*(n-1)))` ≈ 0.2-0.3,
+so the estimate landed anywhere from 0.312 to 0.710 across runs and machines and
+the bound sat *under* the 0.795 that sigma implies. The distribution claim now
+lives where n supports it (`tests/test_pacing_distribution.py`: 20 000 draws,
+standard error ≈ 0.005, plus the same-seed reproducibility and the floor's own
+test), and the end-to-end check (`tests/test_acceptance.py`) keeps the claims 20
+sends can carry: everything eventually leaves, the pacer *holds* work that is
+ready rather than blocking, gaps on the pacer's own clock are uneven
+(`CV > 0.2`, `max/min >= 2`), no gap comes faster than `gap_floor_s`, and a round
+costs bounded wall-clock time. The split is not a softening: in production the
+pacer's clock *is* the wall clock, so asserting the planned gaps asserts what the
+deployment does, while the wall-clock estimate was always an artifact of how fast
+the test harness happened to poll.
 
 Per-action-kind caps now sit beside the single daily cap: `[limits.send_caps]`
 states `kind = n` (the kinds belong to the bound pack — `comment` here, `push`
@@ -660,8 +685,19 @@ two rows in one queue.
    author, confirmed notable, high-risk container; `ok --edit` changes the text.
 5. Refusals escalate the ladder (`我是 AI` → different instruction) rather than
    resending the same sentence.
-6. ≥20 sends in one process, all text unique, `gap_audit_cv > 0.5`, and rounds
-   *return* instead of sleeping (deferral, not blocking).
+6. ≥20 sends in one process, all text unique, and rounds *return* instead of
+   sleeping (deferral, not blocking): the loop advances the pacer's own clock
+   from the previous round's `drain.pace_until`, asserts the queue held
+   ready-to-leave work for ≥15 of those rounds, that gaps on that clock are
+   uneven (`CV > 0.2`, `max/min ≥ 2`, ≥3 distinct values) and never faster than
+   `gap_floor_s`, and that a round costs bounded wall-clock time
+   (`per_round ≤ 0.45 × median`). `gap_audit_cv` is still measured, printed and
+   quoted in every failure message, but no longer asserted there — at n≈19 it
+   was a coin flip, and the harness clock now spaces that stream. The
+   statistical claim moved to `tests/test_pacing_distribution.py` (20 000 draws
+   of the same sampler, `CV > 0.5` against the theoretical 0.795, floor and
+   same-seed reproducibility included), and the window rule of §7 (the minute
+   you wrote is inside) is asserted at :00/:30/:59 in `tests/test_pacing_layers.py`.
 7. Read budget exhaustion stops reads and exits rc 5; sends are unaffected.
 8. `watch` holds the lock: a concurrent `step` refuses with rc 1.
 9. An out-of-scope container is refused at enqueue and again before the click

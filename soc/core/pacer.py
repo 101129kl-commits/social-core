@@ -38,7 +38,16 @@ SENT_STATES = {"done": "sent", "needs_human": "needs_human",
 
 
 class Pacer:
-    def __init__(self, cfg, st, writers=None, store=None, sleep_fn=time.sleep):
+    # `now_fn`/`sampler`/`rng` are a seam, not a feature flag: a clock and an
+    # rng that only the real deployment leaves unseeded are something the test
+    # suite cannot use — every "did the pacer wait long enough?" assertion
+    # turns into a wall-clock race against this machine's speed, which is what
+    # docs/KNOWN-FLAKINESS.md spent three rounds documenting. Injecting them
+    # makes "when may the next send leave" a fact a check can read. Production
+    # leaves all four at these defaults, so nothing here changes what a real
+    # deployment does: same wall clock, same unseeded sampler, same tempo.
+    def __init__(self, cfg, st, writers=None, store=None, sleep_fn=time.sleep,
+                 now_fn=time.time, sampler=None, rng=None):
         self.cfg = cfg
         self.st = st
         self.identity = cfg.identity
@@ -46,7 +55,10 @@ class Pacer:
         self.store = store or Store(str(st.path))
         self.audit = AuditLog(str(cfg.paths.audit_log))
         self.limits: Limits = cfg.limits
-        self.sampler = LogNormalInterval(
+        self._sleep_fn = sleep_fn      # drain() never sleeps; kept for parity
+        self._now_fn = now_fn          # the one clock this object answers on
+        self._rng = rng                # scheduling noise; None -> unseeded
+        self.sampler = sampler or LogNormalInterval(
             float(self.limits.median_gap_s), float(self.limits.gap_sigma),
             floor_s=float(self.limits.gap_floor_s))
         # per-kind caps arrive as [limits.send_caps]; a `total` key inside it
@@ -77,7 +89,8 @@ class Pacer:
             self._runner = Runner(
                 self.store, self.identity, self.writers.executor,
                 audit=self.audit, sampler=self.sampler, budget=self.budget,
-                window=self.window, max_attempts=self.max_attempts)
+                window=self.window, max_attempts=self.max_attempts,
+                now_fn=self._now_fn, rng=self._rng)
         return self._runner
 
     # ----------------------------------------------------------------- drain
@@ -110,7 +123,11 @@ class Pacer:
                                        limit)
 
     def waiting(self):
-        now = time.time()
+        # the queue's pace_until was decided on this object's clock, so the
+        # screen that answers "what is it waiting for, and for how long" must
+        # read that clock too — otherwise a deployment with an injected clock
+        # (a test) reports a wait that never ends
+        now = self._now_fn()
         if self.store.is_paused(self.identity):
             return {"state": "paused", "reason": self.pause_reason(),
                     "until": 0}
@@ -206,7 +223,7 @@ class Pacer:
         self.store.resume(self.identity)
 
     def cooldown(self, seconds, reason=""):
-        self.store.set_cooldown(self.identity, time.time() + float(seconds),
+        self.store.set_cooldown(self.identity, self._now_fn() + float(seconds),
                                 reason)
 
     def pause_reason(self):
@@ -221,7 +238,7 @@ class Pacer:
         return cv
 
     def snapshot(self):
-        now = time.time()
+        now = self._now_fn()
         cd = self.store.cooldown_until(self.identity)
         pace = self.store.pace_until(self.identity)
         L = self.limits

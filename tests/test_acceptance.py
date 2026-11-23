@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (BASE, GROUP, PAGE, STAR, SCRAPER, Fb2, cfg_text)
+from conftest import (BASE, GROUP, PAGE, STAR, SCRAPER, Fb2, cfg_text,
+                      pace_advance)
 
 
 # ------------------------------------------------------- 1. a fresh deployment
@@ -252,8 +253,9 @@ SENTENCES = (
 def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
     """The whole point of the rewrite: human-looking gaps for free, and a
     pacer that defers rather than blocking the agent. 22 fake sends inside
-    one process, no daemon, and CV > 0.5 — the old tool needed a resident
-    process plus 1300 lines of loop to get the same discipline.
+    one process, no daemon, and gaps that are demonstrably uneven — the old
+    tool needed a resident process plus 1300 lines of loop to get the same
+    discipline.
 
     TWO claims are being tested here and they need different scales, which is
     why an earlier version of this test kept wobbling between 0.32 and 0.70:
@@ -308,9 +310,35 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
     number that was never the pacer's to begin with.
 
     `SOC_PACING_DEBUG=1` prints those numbers on demand, so the claim can be
-    re-derived without breaking an assertion to read a diagnostic. The threshold
-    stays at 0.5: the claim is "this stream is provably uneven", not "0.41 was
-    enough on my machine".
+    re-derived without breaking an assertion to read a diagnostic.
+
+    WHAT THIS CHECK PROMISES NOW, AND WHERE THE STATISTICAL CLAIM WENT (M0.2
+    ⑦). The gap claims are measured on the pacer's own clock, which conftest
+    now injects: every round the harness hands that clock the time the previous
+    round's `drain.pace_until` said it still owed (`pace_advance`), so the wait
+    is the pacer's tempo rather than this machine's speed, and a planned gap can
+    be read off the same clock that scheduled it. What is asserted about those
+    planned gaps is only what a sample of ~20 of them can carry: CV > 0.2,
+    max/min >= 2.0, at least 3 distinct values, and no observed gap under the
+    configured floor. `status.pacer.gap_audit_cv` is still read, still printed
+    and still quoted in every failure message so the old number stays in the
+    record, but it is no longer an assertion. It is the CV of ~19 *wall-clock*
+    stamps, and docs/KNOWN-FLAKINESS.md measured that estimator by sampling:
+    4/8 then 7/8 passes out of n=8 runs on the two trees, ranges 0.312-0.706 and
+    0.385-0.710, with a 20k-trial Monte Carlo of n=19 gaps from this same
+    sampler putting `CV > 0.5` at ~62 % — a bound that sat *under* the
+    distribution's own CV of 0.795, inside the ~0.2-0.3 standard error a CV
+    estimate has at n=20 for sigma 0.7. The distribution claim itself now lives
+    in tests/test_pacing_distribution.py, where n is 20000 draws instead of 20
+    rounds, so the standard error is ~0.005 and nothing is left to load, to the
+    loop's cost, or to which tree runs it; that file writes the arithmetic out
+    in full.
+
+    The wall clock is still used where it is the right instrument, and it is not
+    decoration: `per_round` below and the two round-budget guards answer "did a
+    round spend real time inside itself?", which no amount of harness offset can
+    hide — a pacer that blocked instead of deferring would show up there. That
+    is why `t0` is still `time.time()` and why the cost bound stays where it is.
     """
     MEDIAN = 0.9        # keep this and the `per_round` assertion below tied:
                         # the scenario's honesty depends on their ratio.
@@ -333,9 +361,14 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
                         # is a budget in rounds rather than in wall-clock
                         # precisely so a slow machine cannot quietly change
                         # what the test is measuring.
+    FLOOR = 0.05        # one number, two uses: the floor this scenario
+                        # configures *is* the floor the check enforces, so a
+                        # knob cannot drift away from the claim about it
+                        # without both moving together.
     f = Fb2(tmp_path, capsys, cfg_text(
-        median_gap_s=str(MEDIAN), gap_sigma="0.7", gap_floor_s="0.05",
-        hourly_soft_cap="99", gate_extra="hold_first_seen_author = false"))
+        median_gap_s=str(MEDIAN), gap_sigma="0.7",
+        gap_floor_s=str(FLOOR), hourly_soft_cap="99",
+        gate_extra="hold_first_seen_author = false"))
     f.setup()
     # extra events so the daily cap actually gets used. The column list is
     # the real schema, not a wish list: dedup is UNIQUE and is what stops a
@@ -352,11 +385,50 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
             (kind, author, norm, text, url, ext, now,
              f"{kind}|{ext}|{norm}|{text[:120]}"))
     f.db().commit()
-    t0, spins, sends = time.time(), 0, 0
+    t0, spins, sends = time.time(), 0, 0     # wall clock, deliberately: below
+    clock = f.clock                # the clock this deployment paces its queue on
+    assert clock is not None, \
+        "no harness clock: the fake_clock fixture did not install one"
+    gate = 0.0                     # the previous round's drain.pace_until, free
+    planned = []                   # gaps the pacer wrote on that clock
+    realized = []                  # ... and how far apart the sends actually were
+    deferred = 0                   # rounds that had work and still held it
+    last_send_end = None
     texts = iter(SENTENCES)
     while True:          # exactly what an agent does: step, answer, step, answer
+        # (d) The wait is the pacer's, not this box's: the harness hands its
+        # clock the time the last round said was still owed, plus 0.25 s, and
+        # caps the jump at 120 s (see conftest.pace_advance). `pace_until` is
+        # already in the step payload, so none of this costs an extra verb call.
+        clock.advance(pace_advance(gate, clock.time()))
+        began = clock.time()       # the pacer clock as this round started
         r = f.json("step")
+        ended = clock.time()       # ... and as it came back
         spins += 1
+        d = r["drain"]
+        if d["sent"]:
+            # The runner records a planned gap only *after* a send succeeds, and
+            # this drain ran before the actions this round's answers queued, so
+            # `pace_until` here is this send's own deadline. `began` is the
+            # earliest the send can have happened and `ended` the latest, which
+            # bounds the gap it planned without guessing at the round's cost.
+            due = float(d["pace_until"])
+            planned.append(due - began)
+            if last_send_end is not None:
+                # Nothing may leave before its gate, so this difference is a
+                # floor on the spacing the wire really had, on the only clock
+                # the pacer answers to — and it is read from the round AFTER the
+                # send, which is the only round that can see the gate.
+                realized.append(began - last_send_end)
+            last_send_end = ended
+            gate = due
+        wait = d["waiting_for"]
+        if (wait.get("state") == "gap"
+                and float(wait.get("until") or 0.0) > ended
+                and int((d.get("queue") or {}).get("queued", 0)) > 0):
+            # the queue had something ready to leave and the pacer's own clock
+            # still said "not yet": deferred on purpose, not blocked by sleep
+            deferred += 1
         for order in r["orders"]:
             if not texts.__length_hint__():
                 break
@@ -387,7 +459,6 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
         if spins > 1500:      # rounds, not seconds: a slow machine gets more
             break               # wall-clock, not fewer chances to send
     assert sends >= 20, f"only {sends} sends after {spins} rounds"
-    assert spins > 22, "pacer defers; a deferred round must return at once"
     sp = f.spool()
     assert len(sp) >= 20, f"{len(sp)} sends on the wire: {sp[:2]}"
     # action kinds are per-purpose (group_comment / page_comment /
@@ -405,18 +476,70 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
     # cost; if the median is that cost's order of magnitude, the stream is
     # measuring the harness and the number above is decoration. This is the
     # line that turns "the pacing test is flaky" into a named cause.
+    #
+    # On the injected clock the round base collapsed: 20 sends now take ~21
+    # rounds instead of the ~330 wall-clock rounds this loop used to spin, so
+    # `per_round` is now (the one round that answers ~31 orders, ~1.4 s, plus 20
+    # cheap rounds) / 21 — measured 0.226-0.255 s across ten consecutive runs,
+    # against this 0.405 s bound. Neither the estimator nor the bound moved; the
+    # denominator did, and the claim it carries is unchanged: no round sleeps
+    # its way through a gap. It is the one number here that still has to be read
+    # as a wall-clock instrument, because "did a round block?" is a question
+    # about wall clock and no harness offset can answer it.
     assert per_round <= 0.45 * MEDIAN, \
         f"the loop, not the distribution, is spacing the sends: " \
         f"{per_round:.2f}s per round against a {MEDIAN}s median " \
         f"({spins} rounds for {sends} sends). Find what a round does before " \
         f"moving the median or the threshold."
+    why = (f"gap_audit_cv={cv} per_round={per_round:.2f}s "
+           f"rounds={spins} sends={sends} deferred={deferred}")
+    assert cv is not None, f"no audit stream to quote for the record: {why}"
+    # (c) The gap claims are now measured on the clock that decided them, and
+    # with the bounds a sample of ~20 gaps can actually carry. Each bound below
+    # was priced over 20000 trials of this exact sampler before it was written
+    # here: `CV > 0.5` still would have been a coin flip at n=19 (measured: 62 %
+    # of trials passed, and the old tree's audit values 0.312-0.706 agree with
+    # that), while `CV > 0.2`, `max/min >= 2.0` and `>= 3 distinct values` each
+    # passed 20000/20000, and a deliberately degenerate stream (one send a
+    # round, one constant spacing) fails all three. The statistical claim — that
+    # this distribution is log-normal with the shipped shape at all — lives in
+    # tests/test_pacing_distribution.py, where n is 20000 draws instead of 20
+    # rounds and the standard error is ~0.005 instead of ~0.2.
+    assert len(planned) >= 19, f"too few planned gaps to judge: {why}"
+    mean_g = sum(planned) / len(planned)
+    gcv = (sum((x - mean_g) ** 2 for x in planned) / len(planned)) ** 0.5 \
+        / mean_g          # population form: the ruler intervals_cv uses too
+    distinct = len({round(x, 3) for x in planned})
+    assert gcv > 0.2, f"the pacer's own gaps are too even: cv={gcv:.3f} {why}"
+    assert max(planned) >= 2.0 * min(planned), \
+        f"the spread collapsed: min={min(planned):.3f}s " \
+        f"max={max(planned):.3f}s {why}"
+    assert distinct >= 3, f"fewer than 3 distinct planned gaps: {why}"
+    assert realized, f"nothing to space two sends against: {why}"
+    assert min(realized) >= FLOOR, \
+        f"a send left inside the floor: earliest realized gap on the pacer " \
+        f"clock {min(realized):.3f}s < {FLOOR}s configured ({why})"
     if os.environ.get("SOC_PACING_DEBUG"):    # the numbers behind the claim
         print(f"\nSOC_PACING_DEBUG gap_audit_cv={cv:.3f} "
               f"per_round={per_round:.3f}s median={MEDIAN} rounds={spins} "
               f"sends={sends}", file=sys.stderr)
-    assert cv is not None and cv > 0.5, \
-        f"send gaps too even (cv={cv}, per_round={per_round:.2f}s, " \
-        f"{spins} rounds for {sends} sends)"
+        print(f"\nSOC_PACING_DEBUG pacer_gap_cv={gcv:.3f} gaps={len(planned)} "
+              f"min={min(planned):.3f}s max={max(planned):.3f}s "
+              f"distinct={distinct} floor={FLOOR} "
+              f"realized_min={min(realized):.3f}s deferred={deferred}",
+              file=sys.stderr)
+    # The deferral claim, taken straight from the pacer instead of inferred from
+    # the round count. `spins > 22` used to stand in for it: on a wall-clock
+    # pacer, 20 sends could not happen in 22 rounds, so many rounds meant many
+    # deferrals. On the injected clock one round is quite enough to cross a
+    # gate, so the round count stopped answering that question. What is counted
+    # instead is a round where the queue held something ready to leave *and* the
+    # pacer's own clock still said "not yet": the queue starts ~30 deep, ~20
+    # rounds qualify, and ~87 % of the gaps this scenario samples are longer
+    # than a second — so 15 is five rounds of slack, not a coin flip. The other
+    # half of the old claim ("a deferred round must return at once") is carried
+    # by the wall-clock cost bound above, which no harness offset can hide.
+    assert deferred >= 15, f"the pacer never held ready work: {why}"
     # the two append-only streams are the proof, not a status field:
     # action_queued says the gate accepted a draft and the writer took it,
     # "done" is the pacer's own record of when each send left

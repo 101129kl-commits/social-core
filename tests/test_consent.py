@@ -28,7 +28,7 @@ import json
 import time
 from pathlib import Path
 
-from conftest import Fb2, GROUP, cfg_text
+from conftest import Fb2, GROUP, cfg_text, pace_advance
 
 # Short enough to auto-send (gate.max_auto_len is 40 in the harness config).
 SENTENCES = [
@@ -54,9 +54,34 @@ def _fresh(**gate):
     return text
 
 
-def _answer_the_round(f, texts):
-    r = f.json("step")
-    for order in r["orders"]:
+def _gate(pay):
+    """The gate the last round left behind, for the next round's advance.
+
+    `drain.pace_until` is already in the `fb2 step --json` payload (the drain
+    embeds the pacer snapshot), so reading the pacer's schedule costs these
+    helpers nothing they did not already pay.
+    """
+    return float(((pay or {}).get("drain") or {}).get("pace_until") or 0.0)
+
+
+def _answer_the_round(f, texts, pace_until=0.0):
+    """One round, after the harness moved the pacer's clock by what it still owed.
+
+    The old version stepped and hoped. Its docstring for `_until_sent` below
+    already admitted that a round budget stopped being enough "once a round grew
+    more observation work to do" — what it never said is that the budget was
+    really a wall-clock budget wearing a disguise, so the wait was "has this
+    box been busy long enough for the gap to pass". `pace_advance` hands the
+    pacer's own clock exactly the time the previous round asked for (plus the
+    0.25 s that turns "the gap is over" into a fact rather than a coincidence),
+    so the round count is left as what it actually is: a safety net.
+    """
+    clock = f.clock
+    assert clock is not None, \
+        "no harness clock: the fake_clock fixture did not install one"
+    r = f.round(advance=pace_advance(pace_until, clock.time()))
+    assert r.rc == 0, r
+    for order in r.json["orders"]:
         if not texts.__length_hint__():
             break
         kind, oid = order.get("order_kind"), order.get("order_id")
@@ -68,12 +93,13 @@ def _answer_the_round(f, texts):
                 f.answer(gid, text=next(texts))
         elif kind == "gen":
             f.answer(oid, text=next(texts))
-    return r
+    return r.json
 
 
 def _rounds(f, texts, n=3):
+    pace = 0.0
     for _ in range(n):
-        _answer_the_round(f, texts)
+        pace = _gate(_answer_the_round(f, texts, pace_until=pace))
     return f
 
 
@@ -82,16 +108,19 @@ def _until_sent(f, texts, at_least=1, rounds=14):
     out — then report what the wire shows.
 
     Consent holds a send; the pacer only delays it. Only the hold is what these
-    scenarios are about, so waiting on the wire with a round budget (rather than
-    asserting after a fixed number of rounds) keeps the claim about consent. A
-    fixed round count used to be enough for a gap to elapse and stopped being
-    once a round grew more observation work to do — the same lesson
-    tests/test_acceptance.py wrote down, with numbers.
+    scenarios are about, so waiting on the wire (rather than asserting after a
+    fixed number of rounds) keeps the claim about consent. The round count is
+    now only a safety net: the wait itself is the pacer's clock, advanced by the
+    gate that round reported, so "the check waited long enough" no longer
+    depends on how fast this machine happens to be. That was the third
+    appearance of the same measurement defect in docs/KNOWN-FLAKINESS.md (§5),
+    and it is what M0.2 ⑦ was for.
     """
+    pace = 0.0
     for _ in range(rounds):
         if len(_sent(f)) >= at_least:
             return len(_sent(f))
-        _answer_the_round(f, texts)
+        pace = _gate(_answer_the_round(f, texts, pace_until=pace))
     return len(_sent(f))
 
 

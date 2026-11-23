@@ -39,9 +39,9 @@ from soc.core.shared.queue.store import Store, NEEDS_HUMAN, RETRYING
 TAIPEI = "Asia/Taipei"
 
 
-def at(hour, minute, day=11, month=11, year=2026, tz=TAIPEI):
+def at(hour, minute, second=0, day=11, month=11, year=2026, tz=TAIPEI):
     """A fixed instant, so a window or a day boundary can be asserted."""
-    return datetime(year, month, day, hour, minute,
+    return datetime(year, month, day, hour, minute, second,
                     tzinfo=ZoneInfo(tz)).timestamp()
 
 
@@ -179,6 +179,45 @@ def test_a_window_that_wraps_past_midnight_is_representable():
         assert "wait|require_human" in str(e), e
     else:
         raise AssertionError("an invented window action was accepted")
+
+
+def test_the_minute_you_wrote_is_inside_the_window():
+    """The shipped value for "always on" was `00:00-23:59`, and it really was
+    always on except for one minute a day.
+
+    `_in_range` compared second-of-day against `23:59:00` with a strict `<`,
+    so 23:59:00-23:59:59 counted as closed, and anything due there was
+    postponed to the next opening plus 60-1800 s of jitter. Under the old
+    code that minute was also invisible: `describe()` printed the range the
+    operator wrote, `doctor` said the window was open, and `status` reported
+    the deferral as a wait for active hours that had already begun.
+
+    The rule is now that the minute you wrote is inside: `09:00-17:00` admits
+    17:00:30 and closes at 17:01, `22:00-02:00` admits 02:00:30, and
+    `00:00-23:59` is the whole day without needing the `00:00-00:00`
+    abbreviation. Same reading a range has everywhere else in this tool, where
+    `daily_comment_cap = 40` means the 40th send is allowed, not refused."""
+    all_day = ActiveWindow(hours="00:00-23:59", tz=TAIPEI)
+    assert not all_day.all_day and not all_day.wraps, \
+        "still the explicit range the operator wrote, not a rewrite to 24h"
+    for hh, mm in ((23, 59), (0, 0), (12, 30)):
+        assert all_day.allowed(at(hh, mm, 30)), \
+            f"{hh:02d}:{mm:02d}:30 sits inside a window written 00:00-23:59"
+    assert all_day.next_open(at(23, 59, 30)) == at(23, 59, 30), \
+        "a send due at 23:59:30 waits for no opening: it is already open"
+
+    day = ActiveWindow(hours="09:00-17:00", tz=TAIPEI)
+    assert day.allowed(at(17, 0, 59)), "17:00:59 is inside the 17:00 minute"
+    assert not day.allowed(at(17, 1, 0)), \
+        "including a minute must not turn into including the next hour"
+    assert day.next_open(at(17, 1, 0)) == day.next_open(at(20, 0, 0)), \
+        "the close is a minute, not a drift into tomorrow"
+
+    night = ActiveWindow(hours="22:00-02:00", tz=TAIPEI)
+    assert night.allowed(at(2, 0, 30)), "a wrapped window closes at the end " \
+                                        "of the minute it names too"
+    assert not night.allowed(at(2, 1, 0)), \
+        "and the extension is 59 seconds, not an hour"
 
 
 def test_quiet_hours_hand_the_decision_to_a_person_instead_of_waiting(tmp_path):

@@ -10,17 +10,153 @@ selectors, secrets). Pacing knobs are scaled down (0.05s median instead of
 *shape* under test — log-normal gaps with a heavy tail — stays the same.
 """
 
+import inspect
 import json
 import sqlite3 as _sql
+import time
 from pathlib import Path
 
 import pytest
 
 from soc.core import cli
+from soc.core import pacer as pacer_mod
+from soc.core.shared.queue import runner as runner_mod
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = "tests/fixtures/events.jsonl"
 SCRAPER = "tests/fixtures/scraper_rows.jsonl"
+
+
+# ------------------------------------------------------------------ the clock
+class HarnessClock:
+    """The pacer's timeline: the wall clock plus an offset only the harness moves.
+
+    `time()` is `time.time() + offset`, so a module that never calls `advance()`
+    sees exactly the wall clock it always saw — the patch is a door, not a new
+    tempo. Advancing costs nothing, which is the whole point: it is the harness
+    saying "the agent came back N seconds later", and the only way a check can
+    watch a pacer gap (1500 s median in `config/config.toml`) without spending a
+    wall clock waiting for one.
+    """
+
+    def __init__(self, wall=time.time):
+        self._wall = wall
+        self._offset = 0.0
+
+    def time(self):
+        return self._wall() + self._offset
+
+    def advance(self, seconds):
+        self._offset += float(seconds)
+        return self._offset
+
+    @property
+    def offset(self):
+        return self._offset
+
+
+class ModuleClock:
+    """Stands in for the `time` module inside exactly one module: `time()`
+    answers on the harness clock and every other name (`sleep`, `monotonic`,
+    `strftime`, ...) keeps answering from the real module.
+
+    Patching the stdlib `time` module would move the clock under pytest, capsys,
+    sqlite and every other timer in the process. Patching this object, on the one
+    module that decides when an action may leave the queue, moves the clock for
+    the queue and nothing else.
+    """
+
+    def __init__(self, clock, real=time):
+        self.clock = clock
+        self._real = real
+
+    def time(self):
+        return self.clock.time()
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+def pace_advance(pace_until, now, floor_s=1.0, cap_s=120.0, margin_s=0.25):
+    """How much pacer clock the next round gets handed, and why these bounds.
+
+    `pace_until` is the gate the *previous* round already reported: `fb2 step
+    --json` embeds the pacer snapshot in its `drain` block, so picking the wait
+    from it costs no extra verb call. What that buys is the promise these wait
+    helpers now make: the check waits until the **pacer's own clock** says the
+    gap passed, not until this machine happened to be fast enough — which is
+    what a round budget dressed up as (docs/KNOWN-FLAKINESS.md §5).
+
+      * `pace_until == 0`: no gate has ever been set (the first send of a
+        deployment, or a rehearsal round), so a small fixed step is all it needs;
+      * `margin_s` past the deadline is what "the gap is over" has to mean, so a
+        round landing exactly on the instant is not read as a pass;
+      * `floor_s` is the minimum a due-but-deferred round still moves, so no
+        check can stall by advancing nothing;
+      * `cap_s` is the safety net: no single round jumps more than two minutes of
+        pacer time, so a schedule that went pathological (a budget reschedule
+        hours out) keeps spinning in rounds instead of leaping over the very gap
+        the check was watching.
+    """
+    if not pace_until:
+        return floor_s
+    return min(max(floor_s, float(pace_until) - float(now) + margin_s), cap_s)
+
+
+def _default_slot(fn, name):
+    """Where `name`'s default lives inside `fn.__defaults__`.
+
+    That tuple holds the defaults of only the parameters that have one, in
+    order — so a hard-coded index rots the day somebody reorders a signature.
+    The caller checks the slot still holds `time.time`, which turns "the seam
+    moved" from a silent patch of the wrong argument into a red fixture.
+    """
+    params = inspect.signature(fn).parameters
+    with_defaults = [n for n, p in params.items()
+                     if p.default is not inspect.Parameter.empty
+                     and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+    return with_defaults.index(name)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def fake_clock():
+    """One pacer clock per test module, installed where the queue is decided.
+
+    Two patches, one clock:
+
+      * `runner.time` — the module *attribute*, so a call-time read of `time.`
+        inside the runner lands on the harness clock and the stdlib module is
+        left alone (the harness must not own the world's clock);
+      * the `now_fn` defaults both constructors froze at import time. Writing
+        `def __init__(..., now_fn=time.time)` evaluates `time.time` once, while
+        the module is executed, and stores the object in `__kwdefaults__` /
+        `__defaults__`; patching the module attribute afterwards cannot reach
+        it. In-process `fb2 step` builds its `Pacer` without a `now_fn`, so the
+        runner-module patch alone would leave the wall clock in charge and every
+        `advance=` would change nothing anybody could observe. That is a real
+        trap in this seam, not a hypothetical: it is what made an earlier draft
+        of this fixture green while proving nothing.
+
+    Undo runs at the end of the module. None of this is true of a deployment:
+    production calls the same constructors with the same defaults, gets the wall
+    clock, and nobody there advances anything.
+    """
+    clock = HarnessClock()
+    mp = pytest.MonkeyPatch()
+    mp.setattr(runner_mod, "time", ModuleClock(clock))
+    rkw = runner_mod.Runner.__init__.__kwdefaults__
+    assert rkw.get("now_fn") is time.time, \
+        "Runner's now_fn default is no longer time.time: find the seam again " \
+        "before patching a clock through it"
+    mp.setitem(rkw, "now_fn", clock.time)
+    pd = pacer_mod.Pacer.__init__.__defaults__
+    slot = _default_slot(pacer_mod.Pacer.__init__, "now_fn")
+    assert pd[slot] is time.time, \
+        "Pacer's now_fn default is no longer time.time: find the seam again"
+    mp.setattr(pacer_mod.Pacer.__init__, "__defaults__",
+               pd[:slot] + (clock.time,) + pd[slot + 1:])
+    yield clock
+    mp.undo()
 
 GROUP = "https://www.facebook.com/groups/1234567890/"
 PAGE = "https://www.facebook.com/mom_talk/"
@@ -170,6 +306,16 @@ class Fb2:
         return Res(int(rc), *self.capsys.readouterr())
 
     # -- conveniences a round needs ----------------------------------------
+    @property
+    def clock(self):
+        """The clock this deployment's queue decides sends on, or None.
+
+        Read off the patch itself — `runner.time` *is* the ModuleClock — rather
+        than from a second handle, so a helper can never hold a clock the runner
+        does not. `round(advance=...)` needs it.
+        """
+        return getattr(runner_mod.time, "clock", None)
+
     def setup(self, persona="gentle_auntie", scope=(GROUP, PAGE, STAR),
               consent=True, note="test harness: settings read and agreed to"):
         """A deployment an operator would actually run.
@@ -207,7 +353,23 @@ class Fb2:
             flags += [f"--{key.replace('_', '-')}", str(val)]
         return self("answer", order_id, *flags, json=True)
 
-    def round(self, *extra):
+    def round(self, *extra, advance=0):
+        """One `fb2 step`, optionally after handing the pacer some more clock.
+
+        `advance=N` seconds is the harness saying "the operator came back N
+        seconds later": the pacer's own clock jumps by N before the round runs,
+        so a planned gap either elapses inside this round or the round reports
+        what it is still waiting for. No wall clock is spent waiting, and no
+        shipped pacing number had to shrink to make the wait short. Default 0:
+        every caller that exists today gets exactly the round it always got.
+        """
+        if advance:
+            clock = self.clock
+            if clock is None:
+                raise AssertionError(
+                    "round(advance=) needs the module-scoped fake_clock "
+                    "fixture — the queue has no harness clock to advance")
+            clock.advance(advance)
         return self("step", *extra, json=True)
 
     def triage_orders(self):
