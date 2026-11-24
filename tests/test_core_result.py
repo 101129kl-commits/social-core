@@ -47,6 +47,10 @@ months before an account and a 2FA code exist.
 
 import ast
 import json
+import os
+import shutil
+import subprocess
+import sysconfig
 from pathlib import Path
 
 import pytest
@@ -62,6 +66,57 @@ from soc.core.dialect import CORE, FB2, PTT
 # name, not a voice, so feeding a command name to `dialect.rc_for` would raise on
 # the check that exists to prove the wiring agrees.
 SCRIPT_VOICE = {"fb2": FB2, "ptt": PTT, "soc": CORE}
+
+# The three names as somebody actually types them, once installed. A check here
+# spawns the real console-script shims (Windows wraps an entry point in its own
+# .exe, which is a layer no in-process wrapper call can reach); when the suite
+# runs against a source checkout that nobody installed, the shims are absent and
+# the check says so instead of pretending the wiring was proven.
+def _shim_paths():
+    """Where each installed command lives: PATH first, then the Scripts dirs.
+
+    A user install drops the shims in a directory the installer itself warns is
+    usually not on PATH, so `shutil.which` alone would skip this check on a box
+    that *does* have them — and skipping behind a green count is exactly the
+    false assurance this repo keeps refusing. The layer under test is the
+    installed shim itself (an entry point setuptools resolves, a banner, an exit
+    number), not how a shell happened to find it, so looking in the Scripts
+    directories is fair; `pip show -f` names the same place.
+    """
+    found = {}
+    suffix = ".exe" if os.name == "nt" else ""
+    for name in SCRIPT_VOICE:
+        path = shutil.which(name)
+        if not path:
+            for scheme in (f"{os.name}_user", f"{os.name}_local", None):
+                try:
+                    d = (sysconfig.get_path("scripts", scheme) if scheme
+                         else sysconfig.get_path("scripts"))
+                except Exception:            # an unknown scheme is not a failure
+                    continue
+                cand = Path(d or "/nonexistent") / f"{name}{suffix}"
+                if cand.is_file():
+                    path = str(cand)
+                    break
+        found[name] = path
+    return found
+
+
+SHIM_PATHS = _shim_paths()
+SHIMS = [n for n, p in SHIM_PATHS.items() if p]
+# This box's default console code page is cp950 and the tool prints Traditional
+# Chinese, so a child started without these would emit bytes this file cannot
+# decode as UTF-8 — ⑤ recorded the same hazard for its subprocess probe. The
+# check measures the installed shim, not the code page, so the environment is
+# fixed here rather than tolerated with errors="replace", which would swallow a
+# genuine encoding bug in the tool.
+CHILD_ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+NEED_SHIMS = pytest.mark.skipif(
+    len(SHIMS) < len(SCRIPT_VOICE),
+    reason="install the distribution (`pip install -e .`) to exercise the "
+           "installed shims; the harness runs the same three commands "
+           "in-process either way",
+)
 
 # ---------------------------------------------------------------- the table
 def test_the_table_is_the_only_thing_allowed_to_pick_a_number():
@@ -1149,6 +1204,44 @@ def test_a_fault_before_the_verb_prints_exactly_one_thing(tmp_path, capsys):
             f"an unloadable platform must stop with a refusal ({dialect_flag}), " \
             f"got rc {rc}")
         assert rc != 0, "an unloadable platform never means success"
+
+
+@NEED_SHIMS
+def test_the_installed_shims_answer_as_the_wrappers_promise():
+    """A real console script is not a function call.
+
+    On Windows setuptools writes a small .exe that imports the entry point and
+    calls it, so "the wrapper works when I call it" and "typing `ptt` in a
+    terminal works" are two claims — the second one had never been measured
+    when ⑤'s wiring shipped, and an installed shim can fail on its own (a
+    mistargeted entry point, a bad shebang path, a name that collides with
+    something already on the PATH).
+
+    This spawns each installed command once for `--version` (the prog line names
+    the command, which is what a person reads when they wonder whether they
+    installed the right thing) and once for a bad verb (each name's own number,
+    and no traceback). Skipped when the distribution is not installed, so the
+    suite stays runnable from a source checkout.
+    """
+    for name, voice in SCRIPT_VOICE.items():
+        done = subprocess.run([SHIM_PATHS[name], "--version"],
+                              capture_output=True, text=True, encoding="utf-8",
+                              env=CHILD_ENV)
+        assert done.returncode == 0, (name, done.returncode, done.stderr[:200])
+        assert done.stdout.strip().startswith(f"{name} "), (
+            f"{name} --version prints {done.stdout!r}: a shim whose banner "
+            "names a different command reads like the wrong tool was "
+            "installed, which is the same disagreeing-contract class this "
+            "file keeps catching")
+        bad = subprocess.run([SHIM_PATHS[name], "no-such-verb"],
+                             capture_output=True, text=True, encoding="utf-8",
+                             env=CHILD_ENV)
+        want = dialect.rc_for(voice, result.USAGE)
+        assert bad.returncode == want, \
+            (f"{name} bad verb: installed shim exited {bad.returncode}, "
+             f"the table says {want} for voice {voice!r}")
+        assert "Traceback" not in bad.stderr, (name, bad.stderr[-400:])
+        assert "argument verb" in bad.stderr, (name, bad.stderr[:200])
 
 
 def test_the_document_quotes_the_same_numbers_the_table_holds():

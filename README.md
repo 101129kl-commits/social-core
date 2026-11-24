@@ -22,9 +22,11 @@
 
 ## 跑測試
 ```bash
-python -m pytest -q            # 129 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音、pack 旋鈕、節奏分布與可重現排程)
+python -m pytest -q            # 130 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音、pack 旋鈕、節奏分布與可重現排程)
 python -m soc.core doctor --json   # 免安裝、離線:缺什麼列什麼(含可執行順序的 punch list)
 pip install -e .                   # 装完出現三個指令:`fb2`(Facebook 口音)、`ptt`(PTT 的 envelope)、`soc`(中立形状,給跨平台工具讀)
+                                   # 注意:user install 的 Scripts 目錄常常不在 PATH 上(pip 會警告),
+                                   # 那時就用全路徑叫它,或把它加進 PATH;測試裡的 shim 守則兩處都會找
 SOC_PACING_DEBUG=1 python -m pytest -q -s tests/test_acceptance.py::test_send_gaps_are_uneven_and_nothing_blocks
 ```
 

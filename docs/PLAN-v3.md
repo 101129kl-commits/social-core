@@ -267,7 +267,24 @@ dedup、style profile、prompt 渲染、queue、pacer、gate 三档、consent、
   代為包裝,所以在 `ptt`/`soc` 下那層 envelope 沒有 verb 自己的 reason code(`watch --json`
   尤其明顯:envelope 包著 `{}`);逐 verb 遷移列入 M2 之前處理。另外随附的 `ptt`/`soc`
   只在製程内drive過,真的「装到 PATH 上的 shim」(Windows 的 setuptools console-script)
-  還沒被任何測試跑過 —— 要用 `pip install -e .` 後的真指令測一次才算數。
+  還沒被任何測試跑過 —— 已用 `pip install -e . --no-deps` 装上後實測:`fb2/ptt/soc
+  --version` 各自打出自己名字的 banner、rc 0;壞 verb 給 **1/4/4**、第一行是
+  `usage: fb2|ptt|soc …`(你打的那個名字)、stderr 無 `Traceback`;`ptt no-such-verb
+  --json` 的 stdout 是可解析 envelope(`error.code=usage_verb`、body 內無 `rc`);
+  `ptt status --json` 的 `data.output.chosen_by` = “the console script's own voice”;
+  `soc status --json` 帶 `rc:1`/`reason_code=deployment_broken`/`mapping: none …`;
+  `fb2 status --json` 仍是 domain payload(無 `ok` key,沒被重新包);`fb2 doctor --json`
+  經真 shim 仍是 23 項、仍那 5 個未部署失敗,`ptt doctor --json` 則是 PTT envelope
+  (`error.code=deployment_broken`、`next_action.verb=login`)—— 兩者的資訊內容相同,
+  只是形狀不同,⑤ 的承诺在「真指令」這層也成立。現在還多了一道守:
+  `test_the_installed_shims_answer_as_the_wrappers_promise`(只有三個名字都找得到才跑,
+  否則 skip 並講明理由;找名字時不只看 PATH,也看 sysconfig 的 Scripts 目錄 —— 这台機器
+  上 pip 自己就會警告 user Scripts 不在 PATH,只靠 `shutil.which` 會在「其實裝了 shim」的
+  機器上永遠 skip,而用綠色數字冒充保證正是這 repo 一路拒絕的事;守的是 shim 本體:entry
+  point 指向、banner、出口數字,不是 shell 怎麼找到它)。子行程一律 `PYTHONUTF8=1`+
+  `PYTHONIOENCODING=utf-8` 且 strict 解碼,免得 cp950 把工具自己的中文輸出啾掉後又拿
+  `errors="replace"` 把真的編碼 bug 一起吞了。這層守是在**已安装**的这台機器上跑的;
+  沒装的機器會 skip 並說明,所以它不會把未装的環境誤报成綠。全樹 **130 項**。
   **本輪已實作(⑥,2026-07-29)**:pack 可以貢獻自己的旋鈕,而且**section 就是 pack
   自己的 id**(`[ptt] min_push_gap_s`、`[fake] require_board_prefix`)。manifest 多出
   `knobs()` 回 `{section: {key: entry}}`,entry 一律用 `knobs.pack_knob(...)` 蓋;
