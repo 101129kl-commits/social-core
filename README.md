@@ -4,6 +4,11 @@
 **一个确定性核心**加 **N 個平台 pack**。每個平台只負責三件事:
 **① 抓內容 → ② 用 work order 準備回覆(大脑在工具外面)→ ③ 透過排程佇列傳回平台**。
 
+已註冊的 pack(`[platform] id` 的三個備選項):`facebook`(providers 已在 pack 裡)、
+`fake`(測試骨架,自報旋鈕與 byte 上限)、`ptt`(**M1-a 已註冊的 pack**:文法、
+口音、`[ptt]` 旋鈕、big5 byte 上限、命名空間原子、`pace_class` 全部由它宣告;
+readers、writers 與 PTT 自己的動詞**還沒接**,核心也不認識「PTT」這個字)。
+
 - 實作契約:`docs/PLAN-v3.md`（decision-complete;範圍外的东西在
   `docs/DEFERRED-NEXT-ROUND.md`）
 - 繼承下來的行為契約:`docs/PROTOCOL.md`（fb2 的 8 步一輪、28 動詞、rc 0/1/2/5）
@@ -14,7 +19,7 @@
 |---|---|---|
 | M0.1 | fb2 引擎搬進 `soc/core`、providers 進 packs、import/entry-points 改路徑 | **完成**（59/59 連兩跑全綠；全樹 byte-compile 通過；`soc.core doctor` 離線可跑、rc=1 與舊樹同因:未部署）|
 | M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | **部分完成**:① per-kind 額度 + 平台總量、② 跨午夜視窗 + `out_of_window_action`、③ 容器文法整包搬到 pack(`soc/core/packs.py` + `[platform] id`)、④ 閘門 `tier|hold|block` + 原子註冊表(`soc/core/atoms.py`,平台規則改由 pack 宣告)、⑤ 一套內部答案 `CoreResult` + 原因詞表 + **一张 rc 對照表**決定三種口音(`soc/core/result.py`、`soc/core/dialect.py`;pack 自報 `voice`,`--dialect`/`$SOC_DIALECT`/`[output] dialect`/script 覆寫;用法錯誤不再借 argparse 的 2;順帶把 config 的 `raise SystemExit` 改成載入時點名欄位的 `ConfigError`、補齊 `[limits]` 數字的載入時驗證、以及 `allowed()`/`config show` 兩份各自為政的清單)已做;⑥ pack 自己的旋鈕(`knobs()`,section 就是 pack id;`[fake] min_push_gap_s` 之類的東西部過同一套 `explain`/`set`/`show`/驗證/consent/`doctor`/`status`,核心不必認識平台名;載入時法則順帶抓到 ④ 寫在模組層、引擎從沒讀過的 `text_limits()`)已做;⑦ 節奏驗收改可重現(`Pacer` 可注入 `now_fn`/`sampler`/`rng`;統計斷言搬到 n=20,000 的 `tests/test_pacing_distribution.py`;驗收改問 pacer 自己那把鐘,`round(advance=…)` 讓排程鐘前进而不是花壁鐘等;順帶抓到**生產蟲**:`00:00-23:59` 的 `_in_range` 用嚴格 `<`,害每天最後一分钟是關的、工作被無聲推到明天)已做。細節見 `docs/PLAN-v3.md` |
-| M1 | PTT pack（抓取 → triage/gen → PyPtt 寫入 + 回讀驗證） | 待做 |
+| M1 | PTT pack（抓取 → triage/gen → PyPtt 寫入 + 回讀驗證） | **骨架完成**（M1-a）：PTT pack 已註冊（`[platform] id` 的備選項現在是 `facebook`/`fake`/`ptt`），由它自己帶進容器文法（③，15 個 samples 全過不動點法則，外站 host 回「不能放的地方」）、PTT 口音（⑤）、七顆 `[ptt]` 旋鈕（⑥，前四顆 guarded，數字全抄自凍結的 `D:/ptt-skill`）、big5 byte 上限（④：push/comment 42、default 20000）與 7 顆 `ptt.*` 原子（PTT 部署上共 18 顆 = core 11 + pack 7，6 顆能答 `block`），以及 `pace_class()`（9 種動作，發文 `immediate`，irreversible 一律 `hold`）——**`pace_class` 與 `[ptt]` 的數字目前是「宣告、尚未被核心 consumption」**；核心的唯一改變是 `packs.OPTIONAL_CALLABLES` 多一行通用的 `"pace_class"`，`soc/core/` 沒學任何平台名。抓取（ingest）與發布（PyPtt writers + 回讀）、PTT 的動詞、實機寫入與 2FA 未做；取樣與計數見 `docs/PLAN-v3.md` 的 M1 段與 `docs/KNOWN-FLAKINESS.md`，可測邊界見 `docs/PTT-API.md` |
 | M2 | Facebook pack（providers/scope/notables/consent/persona） | 待做 |
 | M3 | 共用層(identities、consent 索引、跨平台當日軟上限) | 待做 |
 | M4 | `mastodon` 骨架 pack 用 conformance 證明「新增平台不動核心」 | 待做 |
@@ -22,7 +27,7 @@
 
 ## 跑測試
 ```bash
-python -m pytest -q            # 130 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音、pack 旋鈕、節奏分布與可重現排程)
+python -m pytest -q            # 142 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音、pack 旋鈕、節奏分布與可重現排程 + M1-a 的 PTT pack：容器文法與口音、七顆 `[ptt]` 旋鈕與 consent、big5 byte 上限與命名空間原子、`pace_class` 的載入時驗證，以及節奏尺改成「對照同一跑的空白輪」後的那組取樣控制)
 python -m soc.core doctor --json   # 免安裝、離線:缺什麼列什麼(含可執行順序的 punch list)
 pip install -e .                   # 装完出現三個指令:`fb2`(Facebook 口音)、`ptt`(PTT 的 envelope)、`soc`(中立形状,給跨平台工具讀)
                                    # 注意:user install 的 Scripts 目錄常常不在 PATH 上(pip 會警告),

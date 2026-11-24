@@ -396,6 +396,42 @@ contribution was wired. A claim in a file and a behaviour in another file, with
 nobody required to compare them, is the same leak ③ found in the container
 grammar; it just moved to a friendlier place.
 
+A registered pack the core has never met now exists: `ptt`, chosen through
+`[platform] id` exactly like `facebook` and `fake`, and it owns the same four
+things, each under the law that added it. The grammar (③): `board/<name>`,
+`user/<u>`, `other/aid:…`, fifteen `container_samples()` that each satisfy ③'s
+fixed-point law, and a foreign host coming back as unaddressable rather than as
+one enormous container. Its voice (⑤): the PTT envelope and its rc 0/1/2/3/4.
+Its dials (⑥): seven — `min_push_gap_s` 30, `min_post_gap_s` 600,
+`max_push_bytes` 42, `max_title_bytes` 44, `require_board_prefix`,
+`require_read_back`, `send_caps` — four of them guarded (`min_push_gap_s`,
+`min_post_gap_s`, `max_push_bytes`, `require_read_back`) and therefore inside
+the consent snapshot, three deliberately not, and every number copied out of the
+frozen reference rather than invented here. Its physics (④): `text_limits` in
+the unit the site measures, push and comment at **42 big5 bytes** and `default`
+at 20000 — which is why a rejection names the unit the report names ("50 big5
+bytes", and how many Chinese characters fit in 42) — and the namespaced atoms
+beside it: 18 atoms in force on a PTT deployment, 11 core and 7 from `ptt`, 6
+able to answer `block`.
+
+`pace_class()` is a fifth contribution, new to this law: 9 write kinds, 發文
+`immediate` (an article does not ride the lognormal clock) and every
+irreversible kind opening at `hold`. Stated plainly, not implied — because a
+promise a reader has to infer is the leak ③ and ⑥ were about:
+**`pace_class()` and the `[ptt]` numbers are declared and not yet consumed by
+the core.** The core validates that `pace_class` is callable and then never
+asks it; nothing reads `min_push_gap_s`, `min_post_gap_s` or `send_caps` when it
+decides when a send may leave; and `[ptt] send_caps` sits beside the core's own
+`[limits] send_caps` without outranking it. The byte limits *are* obeyed,
+because ④ turns them into atoms at load — the distinction is not pedantry, so
+the pack says it out loud in its module and in the hook's own docstring, and
+here, instead of letting a number in a file read like a behaviour. And the
+extensibility claim M1 exists to test, in one sentence: the core gained exactly
+**one generic line** — `"pace_class"` added to `packs.OPTIONAL_CALLABLES`, so
+the load-time law checks it is callable the way it checks `text_limits`,
+`gate_atoms` and `knobs` — and no platform vocabulary anywhere else: no board,
+no big5, no 42.
+
 Bindings are per purpose, never global:
 
 ```toml
@@ -799,6 +835,35 @@ two rows in one queue.
     one registered its own fixture pack; and no core source file names a
     pack-contributed key, with the allowlist deliberately empty and a row that
     stops matching failing on purpose (tests/test_pack_knobs.py).
+| 18. | **M1-a a platform the core has never met** | the shipped `ptt` pack
+    registers through the same spec string its entry point uses, and every door
+    the core owns — the container law, `config explain`/`set`/`show`, type
+    validation, the consent baseline and its re-grant, `doctor`'s `gate atoms`
+    row, `status`, the top-level-key question, the gate's three tiers — answers
+    for PTT's board names, Big5-byte limits, push interval and pacing classes
+    while no core source file names a PTT word; a board's required prefix can
+    only ever `hold`, because reading its categories needs a login
+    (`post_kind_list`) this box does not have, and an unread rule is a hold and
+    never a pass. What this does **not** yet prove: PTT readers, writers,
+    providers and verbs; the core consuming `pace_class`; the `[ptt]` numbers
+    being obeyed at send time; `[ptt] send_caps` outranking the core's own
+    `[limits] send_caps`; and any live write at all, 2FA included
+    (`docs/DEFERRED-NEXT-ROUND.md` D1/D7). The four ways these checks stayed
+    green while being wrong are fixed at the layer that lied, not in the prose:
+    `_title_of()` fed a *string* into a dict-only loop, so both title atoms
+    answered "no title" forever and an atom with no opinion looked exactly like
+    an atom that passed; `config explain` assertions grepped prose while the
+    printer says `needs your agreement` yes or no for every knob, so a substring
+    test fails on a correct answer (guardedness is read from the payload, as ④
+    and ⑥ do it); a consent red blamed the core for a check that never created
+    a baseline plus a `conftest.setup()` that read fb2's `["hash"]` path, so a
+    PTT-voice deployment could not be onboarded at all (fixed with a `payload()`
+    door that unwraps only a real envelope, and a re-grant, because without a
+    release step nothing can tell "released" from "stuck in dry-run forever");
+    and a grep of `doctor` for a sentence no doctor check prints now asserts the
+    `gate atoms` row that really does list the pack's atoms and byte limits
+    (tests/test_ptt_pack.py, `docs/PTT-API.md` — the inventory of what the
+    installed PyPtt can and cannot do for the writers still to come).
 
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,

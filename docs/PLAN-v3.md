@@ -492,6 +492,75 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
 - **M1 PTT pack**:三段落打通(讀取 ingest → triage/gen → PyPtt writer + 回讀＝
   `unverified`)、Big5 validator、policy → gate 規則包、PTT 方言與 rc 表、新動詞、
   `policy migrate`、ledger 匯入。
+  **本輪已實作(M1-a,2026-07-30)**:M1 的第一刀不是把 PTT 接上去,是把
+  「新增平台不必讓核心認識它」這句話變成**可測**的東西。`soc/platforms/ptt/`
+  帶進文法(③:`board/<name>`、`user/<u>`、`other/aid:…`,15 個 samples 每個
+  都過 ③ 的不動點法則;外站 host 回來是「不能放的地方」而不是「一個超大板」
+  —— ③ 那個塌陷的鏡像)、口音(⑤,PTT 的 envelope 與 rc 0/1/2/3/4)、七顆
+  旋鈕(⑥:`min_push_gap_s` 30、`min_post_gap_s` 600、`max_push_bytes` 42、
+  `max_title_bytes` 44、`require_board_prefix`、`require_read_back`、
+  `send_caps`;前四顆 guarded、三顆不是,每個數字都是從凍結的 `D:/ptt-skill`
+  抄下來而不是這邊編的)、物理(④:push/comment 42 **big5 bytes**、default
+  20000,加 7 顆 `ptt.*` 原子,其中 6 顆能答 `block`;PTT 部署上一口氣 18 顆
+  = core 11 + pack 7)與 `pace_class()`(9 種寫入動作:發文 `immediate`,每個
+  irreversible 都從 `hold` 開,`gap_s`/`gap_knob` 把數字的出處一併交出去)。
+  **不變式(這條才是 M1 的存在理由)**:核心只多了**一行通用碼**——
+  `packs.OPTIONAL_CALLABLES` 裡的 `"pace_class"`,讓載入時法則照樣檢查它可呼
+  喚 —— `soc/core/` 裡沒有一個平台名、沒有 big5、沒有 42、沒有板名;`git diff
+  --stat` 就是這條宣稱的收據。
+  **為什麼位元組上限是常量而間隔才是旋鈕**:`text_limits()` 在 pack **載入時**
+  被呼叫,而那時 `config.load` 還沒有可讀的綁定(`packs.bind()` 跑在 `_validate`
+  之後);一個在建立限制時讀不到、卻宣稱能調的旋鈕,等於一條沒人能在檔案裡預測
+  效果的規則,所以物理留在 pack,間隔(發送時才被原子與 M1-c 的寫手讀)才是旋鈕。
+  **宣告 ≠ 遵守,而且要自己講出來**:`pace_class()` 與所有 `[ptt]` 數字目前**都
+  沒被核心 consumption**(核心只驗證它能呼喚、之後從不問它;發送時沒人讀
+  `min_push_gap_s`/`min_post_gap_s`/`send_caps`;`[ptt] send_caps` 與核心的
+  `[limits] send_caps` 並存而不取代它)——生效的只有 ④ 的位元組上限,因為它在
+  載入時就被蓋成原子。這是 ③/⑥ 抓過的同一條縫(檔裡有一條、碼裡沒人讀),所以
+  pack 在模組 docstring、hook 自己的 docstring 與 PROTOCOL §5 都明寫,而不是讓
+  讀者從檔名推有没有接。另:`post_kind_list` 要先 login 才讀得到(本機沒有 PTT
+  帳號),所以板規前綴那顆原子**只能 hold**——一題沒讀到的規則不是滿足,是待問。
+  **四個「綠但錯」**(每個都修在說謊的那一層,並寫「當初為什麼看起來沒事」):
+  (a) `_title_of()` 把**字串**塞進只吃 dict 的迴圈,於是兩顆讀標題的原子永遠回
+  「沒有標題」——一個**沒意見**的原子看起來跟一個**過關**的原子一模一樣;(b)
+  `config explain` 的斷言是散文子字串,而印表機對**每個**旋鈕都印同一句
+  `needs your agreement`(要或不都要印),所以子字串測試會在**正確答案**上失敗,
+  現在改從 payload 讀 guarded(④/⑥ 早就是這麼讀的);(c) consent 那條紅看起來
+  像核心壞了,其實是測試從來沒建 baseline,加上 `conftest.setup()` 讀的是 fb2 的
+  `["hash"]` 路徑——一個 PTT 口音的部署**根本無法 onboard**;修法是只拆真
+  envelope 的 `payload()` 門(`ok` 加上 `command`/`verb` 才拆;fb2 自己 `answer`
+  的 payload 有 `ok` 沒 `command`,原樣通過),而且該檢查現在會**重新同意**——
+  沒有 release 這一步,沒有任何檢查能分辨「已放行」跟「永遠卡在 dry-run」;
+  (d) 去 `doctor` 輸出裡 grep `contributes` 的斷言匹配到 0 行,因為那句話住在
+  `packs.atoms_note()` 而沒有任何 doctor 檢查印它——改成斷言 doctor 的
+  `gate atoms` 那行,它真的會印 pack contributed 的原子與位元組上限。順帶把單位
+  統一成 `big5 bytes`(與 `limits_report()` 同拼法):操作者要照 fix 那行去修剪,
+  那行就得報報告裡那個單位。
+  **節奏的尺換了,門檻沒動**:per-round 那條界原本是絕對壁鐘常數
+  `0.45 × MEDIAN = 0.405 s`(一台機器、一天裡訂的),本週讀 0.388–0.492(10 次
+  過 3/10);把 `ptt` pack 從註冊表除名的控制跑仍紅(0.4532),干擾排除、是機器
+  負荷;同一台機器同一天較大量到 0.270–0.291。儀器現在先量自己的底:同一份設定
+  的空 feed 迴圈,一輪什麼都不做 0.132–0.220 s(平均 0.166),斷言改成
+  `per_round ≤ 4 × idle_round`;n=10 的合法比值 1.97–2.55(平均 2.31),退化控制
+  (每輪真的睡一個 median)6.30x、睡一個 mean(1.15 s)8.06x,而 0.45 s/0.2 s 的
+  短睡 3.55x/2.07x **刻意不紅**;`k=4` 因此同時比最壞的正常讀值高 1.57 倍、比最
+  溫和的退化讀值低 1.57 倍。**不變性才是重點**:改完之後 `per_round` 飄回 0.288
+  而比值仍是 2.36。MEDIAN/FLOOR/σ/間隔斷言/`[limits]`/輪次預算/pacer 的 rng 與
+  分布一個都沒放寬,`0.405` 仍算仍印(仍進每次失敗訊息)只是不再斷言;取樣記錄在
+  `docs/KNOWN-FLAKINESS.md`。退化控制住在既有檢查**裡面**,所以它沒有新增測試
+  函式——這是全樹 142 而不是 143 的原因(README 那個數字跟著測量走,不是算術)。
+  驗證:`tests/test_ptt_pack.py` **12 項**(全程離線,而且全部跑在**隨附**的
+  manifest 上 —— 用 entry point 那字串 register,才讓 ④ 的 shadowed-hook 法則
+  對真 pack 生效而不是對該檔自己寫的 fixture pack 生效)、全樹 **142 項全綠 /
+  0 紅 / 0 跳**(連跑三次一樣)、六個 pack/口音/接線檔合起來 73 項、`compileall`
+  乾淨;本部署 `config_problems: []`、平台仍 facebook、`known: [facebook, fake,
+  ptt]`、`doctor` 仍 23 項與原本那 5 個未部署失敗、stderr 空。
+  **刻意還沒接的清單**(M1-b/M1-c,別從檔名推):readers、writers、providers 與
+  PTT 自己的動詞;抓取 ingest 與發布(PyPtt 寫入 + 回讀 = `unverified`);核心去
+  consumption `pace_class` 並把它映射到排程器;`[ptt]` 的間隔數字在發送時被遵守;
+  `[ptt] send_caps` 與 `[limits] send_caps` 誰赢;實機寫入與 2FA(本機沒帳號,
+  `docs/PTT-API.md` §5 記了什麼能離線测、什麼不能,範圍在
+  `docs/DEFERRED-NEXT-ROUND.md` 的 D1/D7)。
 - **M2 Facebook pack**:browser/api providers、scope/notables/refusals、
   consent + guarded diff、persona/goal 對接共用 persona。
 - **M3 共用層**:`ledger.db`(identities、spend 總量、consent_index)、
