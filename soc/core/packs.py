@@ -79,7 +79,8 @@ OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
                       # pack that had to put them in `[limits]` would be asking
                       # the core to host one platform's vocabulary again — ③'s
                       # whole argument, one layer up.
-                      "knobs")
+                      "knobs",
+                      "pace_class")
 
 
 OPTIONAL_STRS = ("voice",)      # which output accent the pack speaks (⑤)

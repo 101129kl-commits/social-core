@@ -250,6 +250,74 @@ SENTENCES = (
 )
 
 
+# What the loop's cost bound may be divided by, and what it may be multiplied
+# by. Both numbers come from measurements taken in this file, not from a guess:
+# an empty round costs 0.132-0.220 s on this box (mean 0.166 s, ten samples),
+# the busy loop below reads 1.97-2.55 empty rounds over n=10 runs, and a round
+# that waits out one real gap measures 6.3 (a median's worth of waiting) to 8.1
+# (a mean's worth). 4 is therefore simultaneously 1.57x above the worst
+# legitimate reading and 1.57x below the mildest degenerate one — the middle of
+# the band, which is exactly where this instrument belongs. The whole history of
+# why this bound stopped being an absolute constant is in
+# docs/KNOWN-FLAKINESS.md.
+BASELINE_ROUNDS = 5         # per sample; the loop is bracketed by two of them
+ROUND_COST_MULTIPLE = 4     # "several times an empty round", nothing stricter
+
+
+def _idle_deployment(tmp_path, capsys, median, floor):
+    """The pacing scenario's deployment with an empty feed: nothing arrives,
+    so nothing queues and nothing is ever due to leave.
+
+    Every round it runs makes the same two calls a round of the pacing loop
+    makes (`step`, then `status`), on the same injected pacer clock, through the
+    same in-process CLI, with the same config — and with no orders to answer, no
+    draft to write and no send to perform. That is what this machine costs when
+    a round does nothing but exist, and it is the only number the loop's cost
+    bound is allowed to be measured against.
+    """
+    feed = tmp_path / "idle" / "feed.jsonl"
+    feed.parent.mkdir(parents=True, exist_ok=True)
+    feed.write_text("", encoding="utf-8")
+    d = Fb2(tmp_path / "idle", capsys, cfg_text(
+        events=feed.as_posix(), median_gap_s=str(median), gap_sigma="0.7",
+        gap_floor_s=str(floor), hourly_soft_cap="99",
+        gate_extra="hold_first_seen_author = false"))
+    d.setup()
+    return d
+
+
+def _round_cost(d, rounds, wait=0.0):
+    """Wall-clock seconds per round on a deployment with nothing due.
+
+    `rounds` is small because the sample is not the point; two samples taken on
+    either side of the busy loop bracket how fast this box is running *right
+    now*, and the bound below reads the more expensive of the two so a lull in
+    the middle of a run cannot tighten the bound and turn a healthy loop red
+    (measured: the two samples of the same run differ by up to 1.5x — 0.2051 s
+    against 0.1342 s — which is a load drift, not a behaviour difference).
+
+    `wait` is real wall-clock time spent *inside* every round: 0.0 measures the
+    empty round, and the scenario's median measures what a pacer that blocked
+    instead of deferring would cost, which is the case the bound exists to
+    catch. Only the check that asks for `wait` ever sleeps.
+    """
+    clock = d.clock
+    assert clock is not None, \
+        "no harness clock: the empty-round baseline runs on that clock too"
+    began = time.time()
+    for _ in range(rounds):
+        clock.advance(pace_advance(0.0, clock.time()))
+        if wait:
+            time.sleep(wait)
+        step = d.json("step")
+        assert "drain" in step, \
+            f"an idle round stopped answering its drain: {step}"
+        st = d.json("status")
+        assert "pacer" in st, \
+            f"an idle round stopped answering its pacer: {st}"
+    return (time.time() - began) / rounds
+
+
 def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
     """The whole point of the rewrite: human-looking gaps for free, and a
     pacer that defers rather than blocking the agent. 22 fake sends inside
@@ -385,6 +453,17 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
             (kind, author, norm, text, url, ext, now,
              f"{kind}|{ext}|{norm}|{text[:120]}"))
     f.db().commit()
+    # (a) THE INSTRUMENT, NORMALISED TO THE MACHINE. Before this loop is run,
+    # this box is asked what one of its empty rounds costs, because "did a
+    # round spend real time inside itself?" is only answerable against a floor
+    # measured on the same box in the same minute. The bound this replaced was
+    # `0.45 * MEDIAN` = 0.405 s, a constant chosen on one machine on one day:
+    # the same loop read 0.270-0.291 s a round earlier today and 0.388-0.492 s
+    # now, with nobody having touched a pacing knob, and the 0.405 s line sat
+    # inside that band (7 reds in 10). Against a measured floor the same two
+    # states come out at the same place: 1.97-2.55 empty rounds either way.
+    idle = _idle_deployment(tmp_path, capsys, MEDIAN, FLOOR)
+    idle_before = _round_cost(idle, BASELINE_ROUNDS)
     t0, spins, sends = time.time(), 0, 0     # wall clock, deliberately: below
     clock = f.clock                # the clock this deployment paces its queue on
     assert clock is not None, \
@@ -469,7 +548,20 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
     assert len(texts) >= 15, f"too few real comments to judge: {len(texts)}"
     assert len(set(texts)) == len(texts), "100% unique outgoing text"
     cv = f.json("status")["pacer"]["gap_audit_cv"]
-    per_round = (time.time() - t0) / spins
+    per_round = (time.time() - t0) / spins    # frozen before any more measuring
+    idle_after = _round_cost(idle, BASELINE_ROUNDS)
+    idle_round = max(idle_before, idle_after)
+    cost_bound = ROUND_COST_MULTIPLE * idle_round
+    absolute_constant = 0.45 * MEDIAN    # the number this bound replaced: it
+                                         # is printed, it is no longer asserted
+    if os.environ.get("SOC_PACING_DEBUG"):
+        print(f"\nSOC_PACING_DEBUG idle_round={idle_round:.3f}s "
+              f"({idle_before:.3f}s before the loop / {idle_after:.3f}s after, "
+              f"{BASELINE_ROUNDS} rounds each) per_round={per_round:.3f}s "
+              f"ratio={per_round / idle_round:.2f}x bound={cost_bound:.3f}s "
+              f"({ROUND_COST_MULTIPLE}x an empty round) "
+              f"old_constant={absolute_constant:.3f}s rounds={spins} "
+              f"sends={sends}", file=sys.__stderr__)
     # The CV is only evidence about the PACER if the loop is not what produced
     # the intervals. A send can happen only on a round after pace_until
     # expires, so a realized gap is the sampled gap clamped upward by the round
@@ -480,18 +572,33 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
     # On the injected clock the round base collapsed: 20 sends now take ~21
     # rounds instead of the ~330 wall-clock rounds this loop used to spin, so
     # `per_round` is now (the one round that answers ~31 orders, ~1.4 s, plus 20
-    # cheap rounds) / 21 — measured 0.226-0.255 s across ten consecutive runs,
-    # against this 0.405 s bound. Neither the estimator nor the bound moved; the
-    # denominator did, and the claim it carries is unchanged: no round sleeps
-    # its way through a gap. It is the one number here that still has to be read
-    # as a wall-clock instrument, because "did a round block?" is a question
-    # about wall clock and no harness offset can answer it.
-    assert per_round <= 0.45 * MEDIAN, \
-        f"the loop, not the distribution, is spacing the sends: " \
-        f"{per_round:.2f}s per round against a {MEDIAN}s median " \
-        f"({spins} rounds for {sends} sends). Find what a round does before " \
-        f"moving the median or the threshold."
+    # cheap rounds) / 21. What that denominator means turned out to depend on
+    # the machine: the same loop measured 0.270-0.291 s a round in the morning
+    # and 0.388-0.492 s in the afternoon of the same day, and the constant it
+    # was compared against (0.405 s) had been chosen where the loop happened to
+    # cost about 0.27. So the bound is now a multiple of an empty round
+    # measured in this very run — a round that costs 4 times what a round with
+    # nothing to do costs is doing real waiting, and the number of empty rounds
+    # a box can afford is not a fact about the pacing. The claim it carries is
+    # unchanged: no round sleeps its way through a gap. It is still read from
+    # the wall clock, because "did a round block?" is a question about wall
+    # clock and no harness offset can answer it; only the *ruler* moved, from a
+    # constant left behind by one afternoon to this box's own floor.
+    assert per_round <= cost_bound, (
+        f"the loop, not the distribution, is spacing the sends: "
+        f"{per_round:.2f}s per round against a {MEDIAN}s median, which is "
+        f"{per_round / idle_round:.1f}x the cost of an empty round measured in "
+        f"this run ({idle_round:.3f}s: {idle_before:.3f}s before the loop, "
+        f"{idle_after:.3f}s after it, {BASELINE_ROUNDS} rounds each) where the "
+        f"bound is {ROUND_COST_MULTIPLE}x that = {cost_bound:.2f}s "
+        f"({spins} rounds for {sends} sends). The constant this rule replaced "
+        f"was {absolute_constant:.3f}s, priced on one box on one day, and it "
+        f"is quoted here so the two instruments stay comparable. Find what a "
+        f"round does before moving the median or the multiple.")
     why = (f"gap_audit_cv={cv} per_round={per_round:.2f}s "
+           f"idle_round={idle_round:.3f}s "
+           f"ratio={per_round / idle_round:.2f}x "
+           f"cost_bound={cost_bound:.2f}s "
            f"rounds={spins} sends={sends} deferred={deferred}")
     assert cv is not None, f"no audit stream to quote for the record: {why}"
     # (c) The gap claims are now measured on the clock that decided them, and
@@ -538,13 +645,44 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
     # rounds qualify, and ~87 % of the gaps this scenario samples are longer
     # than a second — so 15 is five rounds of slack, not a coin flip. The other
     # half of the old claim ("a deferred round must return at once") is carried
-    # by the wall-clock cost bound above, which no harness offset can hide.
+    # by the wall-clock cost bound above — a multiple of an empty round
+    # measured in this very run — which no harness offset can hide.
     assert deferred >= 15, f"the pacer never held ready work: {why}"
     # the two append-only streams are the proof, not a status field:
     # action_queued says the gate accepted a draft and the writer took it,
     # "done" is the pacer's own record of when each send left
     assert f.audit('"event": "done"') >= 20,         "the audit stream is what gap_audit_cv measures"
     assert time.time() - t0 < 180, f"{spins} rounds took too long"
+    # (e) DOES THE NORMALISED BOUND STILL BITE? A bound that follows the machine
+    # is only an instrument if a round that really waits still goes red on it,
+    # so measure that round rather than assuming it: the same idle deployment,
+    # the same two calls per round, and inside each round a `time.sleep(MEDIAN)`
+    # — the wall time a pacer that blocked instead of deferring would spend
+    # waiting out one gap of this scenario's median. Added to a round that
+    # already costs an empty round, the claim under test is
+    # `wait + idle_round > ROUND_COST_MULTIPLE * idle_round`, so it bites
+    # whenever an empty round is cheaper than MEDIAN / (ROUND_COST_MULTIPLE - 1)
+    # = 0.30 s (measured here: empty rounds 0.132-0.220 s, so the arithmetic
+    # has 1.5x of room). Measured on this box, a waiting round costs 1.046 s a
+    # median and 1.338 s a mean (a 0.45 s nap is 0.590 s and is *not* meant to
+    # be red, since it is under the bound): 6.3-8.1 empty rounds against a
+    # multiple of 4, with the loop's legitimate 1.97-2.55 sitting 1.57x under it
+    # and the waiting round 1.57-2.0x over. The instrument separates them.
+    # Nothing in the loop above sleeps; only this measurement does, and only
+    # after the loop's own wall clock has been frozen and asserted.
+    waiting_round = _round_cost(idle, 4, wait=MEDIAN)
+    assert waiting_round > cost_bound, (
+        f"a round that waits out a gap is no longer red under the cost rule: "
+        f"it measured {waiting_round:.3f}s a round against a bound of "
+        f"{cost_bound:.3f}s ({ROUND_COST_MULTIPLE}x an empty round of "
+        f"{idle_round:.3f}s, sampled {idle_before:.3f}s / {idle_after:.3f}s). "
+        f"A bound that cannot catch a {MEDIAN}s wait has stopped being an "
+        f"instrument: lower the multiple, do not raise this expectation.")
+    if os.environ.get("SOC_PACING_DEBUG"):
+        print(f"\nSOC_PACING_DEBUG waiting_round={waiting_round:.3f}s "
+              f"(one {MEDIAN}s wait inside each round) idle_round="
+              f"{idle_round:.3f}s ratio={waiting_round / idle_round:.2f}x "
+              f"bound={cost_bound:.3f}s", file=sys.__stderr__)
 
 
 # ------------------------------------------------- 5. reads: budget and scope

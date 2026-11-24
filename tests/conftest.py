@@ -281,6 +281,31 @@ class Res:
         return f"rc={self.rc}\n--- stdout ---\n{self.out}--- stderr ---\n{self.err}"
 
 
+def payload(body):
+    """The domain payload a verb actually answered with, in any of the three
+    accents (⑤). `fb2` prints a verb's dict verbatim, so `consent grant`'s
+    `hash` sits at the top level; `ptt` (and the neutral `soc`) wrap everything,
+    so the same field lives at `data.hash` and the top level holds
+    `ok`/`command`/`meta`. Reading one accent's field path on a deployment that
+    speaks another is the ⑤ hazard this repo warned about, and the version that
+    bit here is the quiet one: rc 0, `ok: true`, and nothing where the reader
+    looked — a consent grant that "worked" while no agreement was ever stored.
+
+    A no-op for the voice that wraps nothing: `wraps = False` means there is no
+    `command`/`verb` key in a successful answer, so fb2 bodies come back
+    untouched and the 130 checks that read `fb2` shapes read exactly what they
+    read before. The test for "is this an envelope" names the wrapping voices'
+    own keys rather than `ok`, because fb2's `answer` is a result and does print
+    an `ok` key while still keeping its payload at `data`.
+    """
+    if not isinstance(body, dict):
+        return body or {}
+    wrapped = "ok" in body and ("command" in body or "verb" in body)
+    if not wrapped:
+        return body or {}
+    return body.get("data") or {}
+
+
 class Fb2:
     """One throwaway deployment; every call is a real `fb2 ...` invocation."""
 
@@ -346,13 +371,20 @@ class Fb2:
         if consent:
             r = self("consent", "grant", "--note", note, json=True)
             assert r.rc == 0, r
-            assert r.json["hash"], r
+            # Read through `payload`, not `r.json["hash"]`: a deployment whose
+            # `[platform]` pack speaks PTT answers this inside PTT's envelope,
+            # and the hash is at `data.hash` there. Left as a bare field path,
+            # this assert is the only reason a PTT deployment could not be
+            # *set up* by the harness at all — and an operator who agreed is
+            # what a "the dial moved after you agreed" check needs.
+            assert payload(r.json).get("hash"), \
+                f"consent grant answered without a hash: {r}"
         return self
 
     def tasks(self, kind=None):
         r = self("tasks", *(["--kind", kind] if kind else []), json=True)
         assert r.rc == 0, r
-        return r.json["tasks"]
+        return payload(r.json)["tasks"]   # ⑤: whichever voice, see `payload`
 
     def task(self, kind=None):
         rows = self.tasks(kind)
@@ -435,12 +467,12 @@ class Fb2:
     def status(self):
         r = self("status", json=True)
         assert r.rc == 0, r
-        return r.json
+        return payload(r.json)
 
     def pending(self):
         r = self("pending", json=True)
         assert r.rc == 0, r
-        return r.json["pending"]
+        return payload(r.json)["pending"]
 
     def notifications(self):
         return self.status()["unacknowledged"]
@@ -467,8 +499,13 @@ class Fb2:
 
     def json(self, *args):
         """Call the CLI with --json and hand back the parsed payload. The
-        tests talk to the tool the way an agent does; nothing internal."""
-        return self(*args, json=True).json
+        tests talk to the tool the way an agent does; nothing internal.
+
+        "The payload", not "the top level of stdout": read through `payload`,
+        so a caller written against an fb2 shape also works on a deployment
+        whose pack wraps its answers (⑤).
+        """
+        return payload(self(*args, json=True).json)
 
     def _fresh_read(self):
         """End the harness connection's read snapshot before reading it.

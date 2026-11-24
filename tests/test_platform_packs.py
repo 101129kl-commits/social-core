@@ -538,7 +538,13 @@ def test_the_platform_dial_is_explained_guarded_and_agrees_with_the_registry(
     assert st["id"] == "facebook" and st["ok"] and st["source"] == "default", \
         "status must name the platform AND who decided it, so a built-in " \
         "default never looks like an operator's choice"
-    assert "fake" in st["known"] and "ptt" not in st["known"], st
+    assert ("fake" in st["known"] and "facebook" in st["known"] and
+            st["known"] == sorted(packs.known())), st
+    # M1 registered `ptt` in `[project.entry-points."soc.platforms"]`, so a
+    # deployment whose install metadata is refreshed sees it as an alternative
+    # and one that runs with nothing installed sees only the built-ins. Either
+    # way `status` must print exactly the registry's own list, and this
+    # deployment still speaks Facebook.
 
 
 def test_doctor_reports_the_pack_that_is_in_force_with_its_own_law(live):
