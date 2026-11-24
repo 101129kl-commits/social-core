@@ -76,7 +76,13 @@ id = "facebook"
 # files define; `core` is the neutral shape for a caller watching several platforms
 # at once (it carries `reason_code`, a structured `next_action`, and the core rc
 # without translation). Empty means "speak whatever accent the platform pack above
-# declares", which is the point: switching `[platform] id` switches the voice with
+# declares", **but only for `python -m soc.core`**: the three installed commands
+# (`fb2`, `ptt`, `soc`) each carry their own accent by default, sitting under this
+# line and above the pack, because typing a name is asking for that accent on
+# purpose while this line is a standing decision. That is also why `fb2 status
+# --json` on this deployment reports `output.chosen_by` naming the pack — no script
+# name was typed and the file says nothing. The point of the pack layer remains:
+# switching `[platform] id` switches the accent with
 # it, so a PTT deployment answering in fb2's numbers would be the same leak ③
 # closed for containers, one layer up. The mapping itself is one table
 # (`soc/core/dialect.py`), and `fb2 status --json` prints it.

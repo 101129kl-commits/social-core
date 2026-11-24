@@ -26,6 +26,18 @@ things would otherwise go quietly wrong, and each is asserted here:
    forever. fb2 now exits 1 — which is what its own exit-code section has
    always said a bad verb or flag does — while PTT gets the rc 4 its contract
    defines.
+5. **A name that promises one voice while its answer speaks another.** The
+   distribution installs three commands — `fb2`, `ptt`, `soc` — and a command
+   name is the one voice layer known before any file is read. ⑤ wrote the
+   precedence into `bind` and tested it there, then stopped: the release shipped
+   one script, and the usage handler only ever consulted the flag and the
+   environment, so `ptt no-such-verb` answered in fb2's accent with fb2's 1 while
+   a healthy `ptt status` answered in PTT's. Both halves are asserted here:
+   `[project.scripts]` against the callables it names (a wrapper written but
+   never declared, or declared against the wrong voice, is a promise nobody can
+   keep), and each name's payload, `chosen_by`, and usage exit code run in
+   process. Same "silently wrong direction" class ⑤ and ⑥ wrote about, one seam
+   over: green tests, wrong contract.
 
 Nothing here needs a network, an account, or the real PTT pack: `soc/platforms/
 fake` declares PTT's accent (its vocabulary already is PTT's), which is how
@@ -33,6 +45,7 @@ fake` declares PTT's accent (its vocabulary already is PTT's), which is how
 months before an account and a 2FA code exist.
 """
 
+import ast
 import json
 from pathlib import Path
 
@@ -42,6 +55,13 @@ from conftest import Fb2, cfg_text
 from soc.core import cli, dialect, knobs, packs, result, verbs_data, \
     verbs_setup
 from soc.core.dialect import CORE, FB2, PTT
+
+# Which voice each installed command name speaks. The wrappers say it in code
+# (`dialect.FB2/PTT/CORE`), `pyproject.toml` says the names, and this map is what
+# lets a check compare the two instead of trusting either — `soc` is a command
+# name, not a voice, so feeding a command name to `dialect.rc_for` would raise on
+# the check that exists to prove the wiring agrees.
+SCRIPT_VOICE = {"fb2": FB2, "ptt": PTT, "soc": CORE}
 
 # ---------------------------------------------------------------- the table
 def test_the_table_is_the_only_thing_allowed_to_pick_a_number():
@@ -60,19 +80,19 @@ def test_the_table_is_the_only_thing_allowed_to_pick_a_number():
         result.USAGE: {FB2: 1, PTT: 4, CORE: 4},
         result.BUDGET: {FB2: 5, PTT: 1, CORE: 5},
     }
-    assert set(dialect.TABLE) == set(contract), \
+    assert set(dialect.TABLE) == set(contract), (
         "the dialect table grew or lost a core answer: every core rc needs a " \
-        "row before any verb is allowed to produce one"
+        "row before any verb is allowed to produce one")
     for core_rc, wants in sorted(contract.items()):
         row = dialect.TABLE[core_rc]
-        assert row.get("meaning"), \
+        assert row.get("meaning"), (
             f"core rc {core_rc} has a mapping but no stated meaning, so " \
             f"`--help`, `config explain` and this table have started " \
-            f"describing different things"
+            f"describing different things")
         for voice, want in wants.items():
-            assert dialect.rc_for(voice, core_rc) == want, \
+            assert dialect.rc_for(voice, core_rc) == want, (
                 f"core rc {core_rc} under {voice}: the contract says {want}, " \
-                f"the table says {dialect.rc_for(voice, core_rc)}"
+                f"the table says {dialect.rc_for(voice, core_rc)}")
     # the two rows a caller is most likely to misread, said out loud:
     assert dialect.rc_for(FB2, result.TRANSIENT) == 1 \
         and dialect.rc_for(PTT, result.TRANSIENT) == 3, \
@@ -96,28 +116,28 @@ def test_a_hole_in_the_table_is_refused_rather_than_answered_with_zero():
     """
     with pytest.raises(dialect.DialectError) as e:
         dialect.rc_for("carrier-pigeon", result.OK)
-    assert "carrier-pigeon" in str(e.value) and "fb2" in str(e.value), \
+    assert "carrier-pigeon" in str(e.value) and "fb2" in str(e.value), (
         "an invented voice has to be answered with the voices that exist, or " \
-        "the reader has to guess which spellings are real"
+        "the reader has to guess which spellings are real")
 
     with pytest.raises(dialect.DialectError) as e:
         dialect.rc_for(FB2, 42)
-    assert "row" in str(e.value).lower(), \
+    assert "row" in str(e.value).lower(), (
         "an rc with no row must say that a row has to be written; this is how " \
-        "a future core answer escapes the table"
+        "a future core answer escapes the table")
 
     saved = dialect.TABLE[result.HUMAN].pop(PTT)
     try:
         with pytest.raises(dialect.DialectError) as e:
             dialect.rc_for(PTT, result.HUMAN)
-        assert PTT in str(e.value), \
+        assert PTT in str(e.value), (
             "a row that lists fb2 and core but not ptt must not answer ptt " \
-            "with somebody else's number"
+            "with somebody else's number")
     finally:
         dialect.TABLE[result.HUMAN][PTT] = saved
-    assert dialect.rc_for(PTT, result.HUMAN) == saved, \
+    assert dialect.rc_for(PTT, result.HUMAN) == saved, (
         "the test that pokes at the shared table has to put it back exactly: " \
-        "a half-restored mapping would be a permanent lie about a contract"
+        "a half-restored mapping would be a permanent lie about a contract")
 
 
 def test_the_reason_table_and_the_core_answers_cannot_disagree():
@@ -129,27 +149,27 @@ def test_the_reason_table_and_the_core_answers_cannot_disagree():
     numbers a caller branches on would be allowed to describe different events.
     """
     for reason, (core_rc, retryable, human_job) in result.REASONS.items():
-        assert core_rc in result.CORE_RCS, \
+        assert core_rc in result.CORE_RCS, (
             f"{reason} points at core rc {core_rc}, which has no row and no " \
-            f"meaning: it would raise the moment a verb produced it"
-        assert isinstance(retryable, bool) and isinstance(human_job, bool), \
+            f"meaning: it would raise the moment a verb produced it")
+        assert isinstance(retryable, bool) and isinstance(human_job, bool), (
             f"{reason}'s flags have to be booleans; a None here would mean an " \
-            f"envelope that omits a decision it actually made"
+            f"envelope that omits a decision it actually made")
     with pytest.raises(KeyError) as e:
         result.build("author_is_hungry", "invented at the call site")
-    assert "REASONS" in str(e.value), \
+    assert "REASONS" in str(e.value), (
         "an unregistered reason must fail where it is written, not quietly " \
-        "default to rc 0 where nobody will look"
+        "default to rc 0 where nobody will look")
     with pytest.raises(ValueError) as e:
         result.build("needs_human", "a number picked by hand", rc=result.SOFT)
-    assert "belongs to core rc" in str(e.value), \
+    assert "belongs to core rc" in str(e.value), (
         "the same reason cannot be allowed two different answers: the table " \
-        "decides, and the error has to say so instead of shipping a coin flip"
+        "decides, and the error has to say so instead of shipping a coin flip")
     # `ok` is derived from rc, never stored beside it
     assert result.build("needs_human", "held").ok is False
-    assert result.build("done_needs_human", "held").ok is True, \
+    assert result.build("done_needs_human", "held").ok is True, (
         "an rc 0 that still owes a person something is a real shape here: a " \
-        "gate hold is not a failed command"
+        "gate hold is not a failed command")
     assert result.build("done_needs_human").human_job is True
     assert result.build("done").human_job is False
 
@@ -184,9 +204,9 @@ def test_fb2s_shipped_numbers_survive_the_table(tmp_path, capsys):
                                        providers_extra='fail_read = '
                                                        '{ feed = "budget" }'))
     f.setup()
-    assert f("step", json=True).rc == 5, \
+    assert f("step", json=True).rc == 5, (
         "the old code 5 still means 'stop reading today' in fb2's voice, even " \
-        "though the core answer is now `read_budget_spent`"
+        "though the core answer is now `read_budget_spent`")
 
     g = Fb2(tmp_path / "hold", capsys, cfg_text())
     g.setup()
@@ -197,15 +217,15 @@ def test_fb2s_shipped_numbers_survive_the_table(tmp_path, capsys):
     # an order that had already been routed to a person.
     held = g.answer_first("x" * 400)[0]
     assert held.rc == 2, held
-    assert held.json["reason_code"] in result.REASONS, \
+    assert held.json["reason_code"] in result.REASONS, (
         "the payload now says why in a machine-readable word instead of only in " \
-        "a sentence written for a person"
+        "a sentence written for a person")
 
     u = Fb2(tmp_path / "usage", capsys, cfg_text())
     u.setup()
-    assert u("ok", "99999", json=True).rc == 1, \
+    assert u("ok", "99999", json=True).rc == 1, (
         "no such draft stays rc 1 in fb2 — it is a soft failure, not a person's " \
-        "decision"
+        "decision")
 
     p = Fb2(tmp_path / "problems", capsys, cfg_text())
     p.setup()
@@ -213,9 +233,9 @@ def test_fb2s_shipped_numbers_survive_the_table(tmp_path, capsys):
                   'max_auto_len = 40\nhold_container_risk = "sideways"')
     bad = p("status", json=True)
     assert bad.rc == 1, bad
-    assert "hold_container_risk" in json.dumps(bad.json.get("config_problems")), \
+    assert "hold_container_risk" in json.dumps(bad.json.get("config_problems")), (
         "and the body still names the key: ⑤ moved who picks the number, it " \
-        "did not move what an operator is told"
+        "did not move what an operator is told")
     # ①②'s `choices` fence is what turns this into a named problem rather than a
     # value that loads and then surprises the queue at send time.
     assert p("doctor", json=True).rc == 1, \
@@ -241,17 +261,17 @@ def test_fb2s_shipped_numbers_survive_the_table(tmp_path, capsys):
     c = json.loads(neutral.out)
     assert c["ok"] is False and c["reason_code"] == "config_type", c
     assert "daily_comment_cap" in c["msg"], c
-    assert c["retryable"] is False, \
+    assert c["retryable"] is False, (
         "a caller that retries a bad config value the way it retries a rate " \
-        "limit is how a deployment ends up retrying a person's job forever"
+        "limit is how a deployment ends up retrying a person's job forever")
     pt = t("--dialect", PTT, "status", json=True)
     assert pt.rc == 1, pt
     q = json.loads(pt.out)
     assert q["error"]["code"] == "config_type", q
-    assert "daily_comment_cap" in q["error"]["message"], \
+    assert "daily_comment_cap" in q["error"]["message"], (
         "PTT puts the words in `error.message` where the neutral voice keeps " \
         "`msg` at the top level: two contracts, same facts, and the key has to " \
-        "be nameable from either one"
+        "be nameable from either one")
     assert q["meta"]["elapsed_ms"] >= 0, q
 
 
@@ -267,10 +287,10 @@ def test_the_un_deployed_deployment_still_answers_one(tmp_path, capsys):
         assert r.rc == 1, (voice, r)
         body = json.loads(r.out)
         assert body["ok"] is False, body
-        assert body["data"]["checks"] or voice == CORE, \
+        assert body["data"]["checks"] or voice == CORE, (
             f"{voice}'s envelope has to carry the punch list, not drop it: a " \
             f"caller that switches voice should get the same facts in a " \
-            f"different shape, never fewer facts"
+            f"different shape, never fewer facts")
 
 
 # ------------------------------------------------------ three accents, one run
@@ -291,39 +311,39 @@ def test_the_accents_describe_the_same_run_in_different_shapes(tmp_path,
     plain = f("status", json=True)
     assert plain.rc == 0, plain
     body = json.loads(plain.out)
-    assert "ok" not in body, \
+    assert "ok" not in body, (
         "fb2's `status` body stays a domain payload; a voice flag that " \
         "re-nested it would break every existing reader, and 30+ tests plus two " \
-        "skill files are those readers"
+        "skill files are those readers")
     assert ("config_problems" in body and "consent" in body
             and "pending_drafts" in body), sorted(body)
-    assert body["output"]["voice"] == FB2 and body["output"]["rc_table"], \
+    assert body["output"]["voice"] == FB2 and body["output"]["rc_table"], (
         "⑤'s new `output` block is what makes the voice a fact a reader can " \
-        "see instead of a shape they have to infer by diffing two payloads"
+        "see instead of a shape they have to infer by diffing two payloads")
 
     core = f("--dialect", CORE, "status", json=True)
     assert core.rc == 0, core
     c = json.loads(core.out)
     assert c["ok"] is True and c["rc"] == 0, c
-    assert c["mapping"].startswith("none"), \
+    assert c["mapping"].startswith("none"), (
         "`--dialect core` is defined as no translation, and the payload says so " \
-        "instead of leaving a reader to infer it"
+        "instead of leaving a reader to infer it")
     assert c["reason_code"] in result.REASONS, c
-    assert c["data"]["config_problems"] == [], \
+    assert c["data"]["config_problems"] == [], (
         "the domain payload becomes the envelope's data, it is not thrown " \
-        "away"
+        "away")
 
     p = f("--dialect", PTT, "status", json=True)
     q = json.loads(p.out)
     assert q["command"] == "status", q
-    assert "rc" not in q, \
+    assert "rc" not in q, (
         "PTT's contract (quoted from its own lib/output.py) keeps rc as the " \
         "exit code and never as a field; a caller that starts reading a field " \
-        "for what it has always read from rc has been lied to"
+        "for what it has always read from rc has been lied to")
     assert q["meta"]["elapsed_ms"] >= 0, q
-    assert "warning" not in q or isinstance(q["warning"], list), \
+    assert "warning" not in q or isinstance(q["warning"], list), (
         "PTT spells its warning list singular and omits optional keys rather " \
-        "than sending nulls — both are quoted from the shipped contract"
+        "than sending nulls — both are quoted from the shipped contract")
     assert q["data"]["pending_drafts"] is not None, q
 
 
@@ -348,15 +368,15 @@ def test_the_envelope_and_the_exit_code_cannot_disagree(tmp_path, capsys):
                 or (body.get("error") or {}).get("code")
             assert code == "config_type", (voice, body)
             if voice == CORE:
-                assert body["mapping"].startswith("none"), \
+                assert body["mapping"].startswith("none"), (
                     "the neutral voice has to say it did not translate in the " \
                     "failure shape too: a reader should not meet two key sets for " \
                     "one voice, and 'was this number converted?' is a question " \
-                    "worth asking of any answer"
+                    "worth asking of any answer")
                 assert "human_job" in body, body
-            assert "out_of_window_action" in json.dumps(body), \
+            assert "out_of_window_action" in json.dumps(body), (
                 f"{voice}'s envelope has to name the key, not just say that " \
-                f"something in the file was wrong"
+                f"something in the file was wrong")
     # onboarded first, then a knob goes bad underneath the deployment: this is the
     # case that used to print a healthy-looking body and exit 1, because the print
     # and the number were two decisions made in two places.
@@ -368,22 +388,22 @@ def test_the_envelope_and_the_exit_code_cannot_disagree(tmp_path, capsys):
     assert fb.rc == 1, fb
     assert fb.rc == 1, fb
     c = json.loads(f("--dialect", CORE, "status", json=True).out)
-    assert c["ok"] is False, \
+    assert c["ok"] is False, (
         "the neutral body now agrees with the exit code: rc 1 and ok:false, " \
-        "not a green light followed by a nonzero exit"
+        "not a green light followed by a nonzero exit")
     assert c["reason_code"] == "deployment_broken", c
-    assert c["next_action"]["verb"], \
+    assert c["next_action"]["verb"], (
         "a body that reports a problem without saying what to do about it is " \
-        "the reason dashboards got built outside this tool"
-    assert c["rc"] == 1 and dialect.rc_for(FB2, c["rc"]) == fb.rc, \
+        "the reason dashboards got built outside this tool")
+    assert c["rc"] == 1 and dialect.rc_for(FB2, c["rc"]) == fb.rc, (
         "the printed rc and the process rc must be the same decision viewed " \
-        "through one table"
+        "through one table")
     pt = json.loads(f("--dialect", PTT, "status", json=True).out)
     assert pt["ok"] is False and pt["error"]["code"] == "deployment_broken", pt
-    assert pt["error"]["retryable"] is False, \
+    assert pt["error"]["retryable"] is False, (
         "PTT's contract carries `retryable` in the error object; a caller that " \
         "retries a configuration problem is how a deployment ends up retrying " \
-        "a person's job forever"
+        "a person's job forever")
 
 
 # ---------------------------------------------------------------- who chooses
@@ -413,19 +433,19 @@ def test_the_pack_names_the_voice_and_the_operator_outranks_it(tmp_path,
     st = f("status", json=True)
     assert st.rc == 0, st
     body = json.loads(st.out)
-    assert body["command"] == "status", \
+    assert body["command"] == "status", (
         "the pack declared the accent, so the accent changed with the platform " \
-        "— and nobody in the core had to know that Facebook answers in fb2"
+        "— and nobody in the core had to know that Facebook answers in fb2")
     assert body["data"]["output"]["voice"] == PTT, body["data"]["output"]
     assert "pack" in body["data"]["output"]["chosen_by"], body["data"]["output"]
 
     # rc 4, in PTT's language, for the same mistake fb2 answers with 1
     usage = f("--dialect", PTT, "not-a-verb", json=True)
     assert usage.rc == 4, (usage.out, usage.err)
-    assert f("--dialect", FB2, "not-a-verb", json=True).rc == 1, \
+    assert f("--dialect", FB2, "not-a-verb", json=True).rc == 1, (
         "the same core answer has to arrive as 1 for fb2 and 4 for PTT: those " \
         "are the two numbers their respective contracts define for 'you asked " \
-        "wrong'"
+        "wrong'")
     assert json.loads(f("--dialect", FB2, "status",
                        json=True).out).get("pending_drafts") is not None, \
         "a caller that asks once outranks the pack for that one call"
@@ -492,12 +512,12 @@ def test_a_documented_knob_is_invisible_to_no_door(tmp_path, capsys):
             path = knobs.key_path(section, key)
             got = knobs.find_path(path)
             assert got == (section, key), (path, got, section, key)
-            assert key in knobs.allowed(section), \
+            assert key in knobs.allowed(section), (
                 f"{path} is documented in the registry, but " \
                 f"`allowed({section!r})` does not list it: `config set`, " \
                 f"`config explain` and `config show` would tell an operator " \
                 f"that a knob their own build documents, validates in `coerce` " \
-                f"and snapshots for consent does not exist"
+                f"and snapshots for consent does not exist")
     # and the live doors, in a deployment that never wrote the section down:
     # `explain` has to find the knob anyway, because the knob has a default and a
     # meaning whether or not the file mentions it
@@ -509,9 +529,9 @@ def test_a_documented_knob_is_invisible_to_no_door(tmp_path, capsys):
     assert "fb2" in (explained.json["choices"] or []), explained.json
     shown = f("config", "show", json=True)
     assert shown.rc == 0, shown
-    assert "output" in json.dumps(shown.json), \
+    assert "output" in json.dumps(shown.json), (
         "`config show` has to list the section `explain` just described, or the " \
-        "knob is findable but not listable — half a door"
+        "knob is findable but not listable — half a door")
 
 
 def test_the_console_script_voice_lands_between_config_and_pack(tmp_path):
@@ -531,9 +551,9 @@ def test_the_console_script_voice_lands_between_config_and_pack(tmp_path):
     cfg = cfg_mod.load(config=str(conf), state=str(home / "state"))
     assert cfg.platform == "facebook" and dialect.known()
     st = dialect.bind(cfg, script_default=CORE)
-    assert st["voice"] == CORE, \
+    assert st["voice"] == CORE, (
         "a script that exists to speak the neutral shape must not be outranked " \
-        "by the platform pack"
+        "by the platform pack")
     assert "console script" in st["source"], st
     cfg.output["dialect"] = FB2
     st = dialect.bind(cfg, script_default=CORE)
@@ -543,10 +563,331 @@ def test_the_console_script_voice_lands_between_config_and_pack(tmp_path):
     st = dialect.bind(cfg, flag=PTT, script_default=CORE)
     assert st["voice"] == PTT and "flag" in st["source"], st
     st = dialect.bind(cfg)
-    assert st["voice"] == FB2 and "pack" in st["source"], \
+    assert st["voice"] == FB2 and "pack" in st["source"], (
         "with no operator decision at all the pack's own voice answers, and " \
         "`status` reports that as the reason — a built-in default that reads " \
-        "like a human decision is how ③'s `platform_source` bug started"
+        "like a human decision is how ③'s `platform_source` bug started")
+
+
+def test_the_distribution_ships_three_names_and_they_resolve():
+    """`[project.scripts]` and the callables it points at, both, in one test.
+
+    ⑤ wrote the script layer into `dialect.bind` and proved it there, and the
+    release still declared one command (`fb2 = "soc.core.cli:main"`), so the
+    promise was true of a function and false of the thing an operator installs.
+    A unit test cannot see that gap from either side: it takes the wrapper for the
+    wiring. This reads the file pip reads.
+
+    Two directions of the same mistake are caught here:
+
+    * **wrapper written, never declared** — the callables exist, `pip install`
+      hands out one command, and the second voice is only reachable by typing
+      `--dialect` (which is how ⑤ shipped: correct code, unusable from a shell);
+    * **declared, but against the wrong voice** — `ptt` bound to `main_soc` would
+      still be one green test and one red one depending on which half you looked
+      at, so the mapping is asserted name-by-name and every target is resolved
+      through `importlib`/`getattr` rather than compared as a string.
+
+    The module spelling is checked the same way: `python -m soc.core` must pass no
+    voice at all, because that absence is what leaves a pack's declared `voice` a
+    job to do (§3). And each wrapper's own docstring has to state where its voice
+    sits in the ladder — the ladder is the contract, and a script whose help
+    cannot say what loses to what is a script people guess about.
+    """
+    import importlib
+    import inspect
+    import tomllib
+
+    home = Path(__file__).resolve().parents[1]
+    with (home / "pyproject.toml").open("rb") as fh:
+        declared = tomllib.load(fh)["project"]["scripts"]
+    assert declared == {"fb2": "soc.core.cli:main_fb2",
+                        "ptt": "soc.core.cli:main_ptt",
+                        "soc": "soc.core.cli:main_soc"}, (
+        "[project.scripts] is the contract an operator types: three names, "
+        "three voices, one wrapper each — and every test that speaks of "
+        "`fb2`/`ptt`/`soc` as commands reads this same stanza")
+
+    for name, target in sorted(declared.items()):
+        mod_name, sep, attr = str(target).partition(":")
+        assert sep, f"`{name}` = {target!r} is not `module:callable`"
+        mod = importlib.import_module(mod_name)
+        fn = getattr(mod, attr, None)
+        assert callable(fn), (
+            f"`{name}` is declared as {target}, which does not resolve: the "
+            "distribution installs a command that dies on import")
+        params = inspect.signature(fn).parameters
+        assert params.get("argv") is not None \
+            and params["argv"].default is None, (
+            f"{attr} has to take argv with a default of None: a caller must be "
+            "able to drive an installed command in-process, and an installed "
+            "command calls it with nothing and reads sys.argv")
+        doc = inspect.getdoc(fn) or ""
+        for must in ("--dialect", "$SOC_DIALECT", "[output] dialect", "pack",
+                     "python -m soc.core", f"`{SCRIPT_VOICE[name]}`"):
+            assert must in doc, (
+                f"{attr}'s docstring no longer says {must!r} — where a script's "
+                "voice sits in the ladder, and what the module spelling does "
+                "instead, is the part a reader needs and the part a wrapper "
+                "without a docstring hides")
+
+    src = inspect.getsource(importlib.import_module("soc.core.__main__"))
+    tree = ast.parse(src)
+    calls = [n for n in ast.walk(tree)
+             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "main"]
+    assert calls and all(not c.args and not c.keywords for c in calls), (
+        "`python -m soc.core` must call main() with nothing at all — no argv, " \
+        "no script_voice: a module run has no name to speak, which is what keeps " \
+        "the pack layer alive for the module spelling. This pins the call itself, " \
+        "not the prose about it: a docstring is free to promise the absence while " \
+        "the contract stays green")
+    assert "main()" in src, "the module spelling still runs the same main"
+
+
+def test_each_installed_name_answers_in_the_shape_it_claims(tmp_path, capsys):
+    """The same healthy deployment, the same verb, three real commands.
+
+    The deployment is onboarded through the plain module spelling first because
+    that is what an operator does, and because `consent grant` answers in the
+    voice in force — a wrapper would hand the harness an envelope where it reads
+    `hash`, which is ⑤ working correctly and the harness reading fb2 field paths.
+
+    What each name promises, and what would be wrong if the wiring drifted:
+
+    * `fb2` — no envelope at all: `pending_drafts` and `config_problems` stay at
+      the top level for every reader that exists today, and `ok`/`command` do not
+      appear where they were never.
+    * `ptt` — the frozen envelope: `command`/`meta`, no `rc` in the body, and on a
+      broken deployment an `error` object with `retryable` and a `next_action`,
+      with the facts still in `data`.
+    * `soc` — the neutral envelope: the core's own number, `reason_code`, and a
+      `mapping` that says out loud that nothing was translated.
+
+    All three say so in `output.chosen_by`: "the console script's own voice".
+    A payload that changed shape without naming the layer that changed it is the
+    trap ③ wrote `platform_source` to avoid.
+    """
+    f = Fb2(tmp_path, capsys, cfg_text())
+    f.setup()
+
+    fb = f("status", json=True, entry=cli.main_fb2)
+    assert fb.rc == 0, fb
+    body = fb.json
+    assert "ok" not in body and "command" not in body, (
+        "`fb2` is the voice that re-wraps nothing: a wrapper that started "
+        "nesting would break the two skill files and the 30+ tests that read "
+        "these paths today")
+    assert body["config_problems"] == [] \
+        and body["pending_drafts"] is not None, sorted(body)
+    assert body["output"]["voice"] == FB2, body["output"]
+    assert body["output"]["chosen_by"] == "the console script's own voice", \
+        body["output"]
+
+    pt = f("status", json=True, entry=cli.main_ptt)
+    assert pt.rc == 0, pt
+    body = pt.json
+    assert body["ok"] is True and body["command"] == "status", body
+    assert "rc" not in body, (
+        "PTT reads the number from the exit code and never from a field; a "
+        "wrapper that added one has started lying to a caller that never looked "
+        "at the body for it")
+    assert body["meta"]["elapsed_ms"] >= 0, body
+    assert body["data"]["output"]["voice"] == PTT, body["data"]["output"]
+    assert body["data"]["output"]["chosen_by"] == \
+        "the console script's own voice", body["data"]["output"]
+
+    so = f("status", json=True, entry=cli.main_soc)
+    assert so.rc == 0, so
+    body = so.json
+    assert body["ok"] is True and body["rc"] == 0, body
+    assert body["reason_code"] in result.REASONS, body
+    assert body["mapping"].startswith("none"), (
+        "`soc` is defined as no translation, and the body has to say so instead "
+        "of leaving a reader to infer it from the absence of a key")
+    assert body["data"]["config_problems"] == [], body
+    assert body["data"]["output"]["voice"] == CORE, body["data"]["output"]
+
+    # Same three names, one broken deployment: this is where the wrapping voices
+    # earn their keep, because `error`/`next_action` are what a caller acts on and
+    # `data` is what it still gets to keep. A `ptt` whose failure carries only a
+    # code would be strictly less useful than `fb2 doctor`, which prints the whole
+    # punch list and exits 1.
+    _break_config(f, "max_auto_len = 40",
+                  'max_auto_len = 40\nhold_container_risk = "sideways"')
+    pt = f("status", json=True, entry=cli.main_ptt)
+    assert pt.rc == dialect.rc_for(PTT, result.SOFT), pt
+    body = pt.json
+    assert body["ok"] is False and body["error"]["code"] == "deployment_broken", body
+    assert body["error"]["retryable"] is False, body
+    assert body["error"]["next_action"]["verb"], body
+    assert "hold_container_risk" in json.dumps(body["data"]), body
+    assert "rc" not in body, body
+
+    so = f("status", json=True, entry=cli.main_soc)
+    assert so.rc == result.SOFT, so
+    body = so.json
+    assert body["ok"] is False and body["rc"] == result.SOFT, body
+    assert body["reason_code"] == "deployment_broken", body
+    assert body["mapping"].startswith("none"), body
+    assert body["next_action"]["verb"], body
+
+
+def test_an_operator_outranks_a_script_name_and_a_script_outranks_the_pack(
+        tmp_path, capsys, monkeypatch):
+    """The script layer landed, and it did not crowd out the three above it.
+
+    ⑤'s precedence is a ladder, not a set of defaults, and a fourth default added
+    at the bottom could silently swallow the layers above it — the way a `sudo`
+    rule added below three others changes which one fires. Each rung here is asked
+    on its own, against the `ptt`/`soc` names, because the interesting question is
+    never "does the script win alone" (it always does, with nothing above it) but
+    "does it still lose to the thing that should".
+
+    And the bottom rung has to still be there: `python -m soc.core` names no
+    voice, so on the fake pack — whose declared accent *is* PTT's — a module run
+    still answers in the pack's voice and says the pack chose it. Three new
+    defaults landing at the top of the ladder would have made that impossible,
+    which is why this is one assertion here rather than a hope.
+    """
+    f = Fb2(tmp_path, capsys, cfg_text())
+    f.setup()
+
+    # A flag typed once beats a name typed all day: the person asking is here.
+    fb = f("--dialect", FB2, "status", json=True, entry=cli.main_ptt)
+    assert fb.rc == 0, fb
+    body = fb.json
+    assert "command" not in body \
+        and body["pending_drafts"] is not None, (
+        "`--dialect fb2` against the ptt command has to give the un-wrapped "
+        "shape, or the flag is a hint rather than an instruction")
+    assert "flag" in body["output"]["chosen_by"], body["output"]
+
+    # The environment, which is what a wrapper script and a cron line set.
+    monkeypatch.setenv(dialect.ENV_VAR, CORE)
+    body = f("status", json=True, entry=cli.main_ptt).json
+    assert body["reason_code"] in result.REASONS, body
+    assert "SOC_DIALECT" in body["data"]["output"]["chosen_by"], \
+        body["data"]["output"]
+    # ...and the flag still beats the environment from inside a script too, which
+    # is the whole reason a wrapper cannot simply assert its own voice.
+    env_body = f("--dialect", PTT, "status", json=True, entry=cli.main_soc).json
+    assert env_body["command"] == "status" and \
+        "flag" in env_body["data"]["output"]["chosen_by"], env_body
+    monkeypatch.delenv(dialect.ENV_VAR)
+
+    # One line in config.toml is a standing decision about this deployment, and
+    # outranks whichever command happened to be in the PATH entry: that is the
+    # escape hatch for tooling written against the old shape, and it now has to
+    # outrank a script name as well as a pack's — otherwise `pip install -e .`
+    # would take away a control the operator already had.
+    g = Fb2(tmp_path / "pinned", capsys,
+            cfg_text(tables_extra='[output]\ndialect = "fb2"\n'))
+    g.setup()
+    for entry, name in ((cli.main_ptt, "ptt"), (cli.main_soc, "soc")):
+        body = g("status", json=True, entry=entry).json
+        assert "ok" not in body and body["pending_drafts"] is not None, (
+            f"`{name}` on a deployment that wrote `dialect = \"fb2\"` must keep "
+            "the old shape: the override is the escape hatch, not a suggestion")
+        assert "config" in body["output"]["chosen_by"], body["output"]
+
+    # The pack layer is still down there doing its job, and a module run is the
+    # spelling that reaches it: the fake pack declares PTT's accent, so a plain
+    # `python -m soc.core status` answers in PTT's shape, naming the pack.
+    fake = Fb2(tmp_path / "pttish", capsys,
+               cfg_text(tables_extra='[platform]\nid = "fake"\n'))
+    fake.setup(scope=("board/gossiping",), consent=False)
+    body = fake("status", json=True).json
+    assert body["command"] == "status", \
+        "the pack still decides for the module spelling"
+    out = body["data"]["output"]
+    assert out["voice"] == PTT and "pack" in out["chosen_by"], out
+    assert "console script" not in out["chosen_by"], out
+    # and the same deployment, typed as a name: the script is one rung above the
+    # pack, which is what makes `fb2 status` on a PTT-ish pack a *deliberate*
+    # request for the shipped shape rather than an accident of the platform table
+    body = fake("status", json=True, entry=cli.main_fb2).json
+    assert body["pending_drafts"] is not None, \
+        "`fb2` has to beat the fake pack's ptt, or the script layer is dead code"
+    assert body["output"]["voice"] == FB2 and \
+        body["output"]["chosen_by"] == "the console script's own voice", \
+        body["output"]
+
+
+def test_each_command_exits_its_own_number_for_a_bad_verb(tmp_path, capsys):
+    """`ptt no-such-verb` was fb2's answer, in fb2's number, on fb2's stream.
+
+    This is the bug the wiring exposed, and it is the one ⑤ already wrote about:
+    the usage handler resolves the voice from layers that need no file, because
+    argparse fails before the config is readable — and a command's *name* is one
+    of those layers, known before anything is read. It just never got threaded
+    in, so only `--dialect` and `$SOC_DIALECT` could reach the handler. The shape
+    was right and the contract wrong, and the suite stayed green because the
+    module spelling had been tested with the flag.
+
+    Three things are asserted per name, all of which the bug got wrong at once:
+    the number (fb2 1, ptt 4, soc 4 — the table, not a habit), argparse's own
+    line on stderr (it names the bad verb and lists the verbs that exist, which
+    beats any sentence this file could write), and `Traceback` being absent — the
+    check that caught ⑤'s first attempt, where `rc_for("")` raised inside the
+    handler built to stop handlers raising, and fb2's 1 arrived from an
+    unhandled exception anyway, so a passing assertion hid a stack trace. With
+    `--json` the stream itself is the difference: fb2 keeps stdout empty for
+    whoever pipes it, while `ptt`/`soc` put their failure envelope there, because
+    prose on stdout is exactly where a caller that asked for machine-readable
+    output dies.
+
+    No deployment is needed: argparse fails before `App()` opens one, and that is
+    part of what makes this handler special — the file that would name a voice may
+    not be readable at all. The harness runs the wrappers in-process anyway, for
+    the same reason every other check here does: the alternative is a subprocess
+    per voice, and `_prescan` already reads the argv list `main` was handed.
+    """
+    f = Fb2(tmp_path, capsys, cfg_text())
+    for entry, name, want in ((cli.main_fb2, "fb2", 1),
+                              (cli.main_ptt, "ptt", 4),
+                              (cli.main_soc, "soc", 4)):
+        assert want == dialect.rc_for(SCRIPT_VOICE[name], result.USAGE), \
+            "the number under test has to be the table's, not a copy of it"
+        r = f("no-such-verb", entry=entry)
+        assert r.rc == want, f"{name} no-such-verb: expected {want}\n{r}"
+        assert "argument verb" in r.err, (
+            f"{name}: argparse's own line must survive on stderr, not be "
+            "replaced by something I could have written wrong\n" + r.err[-200:])
+        assert name in r.err.splitlines()[0], (
+            f"{name}: the usage line names a different command than the one "
+            "somebody typed, and that reads like they opened the wrong tool — "
+            "answering in one accent while complaining in another is the same "
+            "disagreeing-contract class this file exists to catch\n"
+            + r.err[:160])
+        assert "Traceback" not in r.err, (
+            f"{name}: the rc alone would not have caught the handler raising "\
+            "(an unhandled exception exits 1, which is the number fb2 expects); "\
+            "this is the assertion that makes the promise real\n" + r.err[-400:])
+
+    # fb2's habit: empty stdout, one line on stderr, its own number.
+    fb = f("no-such-verb", json=True, entry=cli.main_fb2)
+    assert fb.rc == 1 and not fb.out.strip(), fb
+    assert "argument verb" in fb.err and "fb2:" in fb.err, fb.err
+
+    for entry, name in ((cli.main_ptt, "ptt"), (cli.main_soc, "soc")):
+        r = f("no-such-verb", json=True, entry=entry)
+        assert r.rc == dialect.rc_for(SCRIPT_VOICE[name], result.USAGE), r
+        body = json.loads(r.out)          # raises on prose, which is the point
+        assert body["ok"] is False, body
+        code = (body.get("error") or {}).get("code") or body.get("reason_code")
+        assert str(code).startswith("usage"), body
+        retryable = (body.get("error") or {}).get("retryable") \
+            if name == "ptt" else body.get("retryable")
+        assert retryable is False, (
+            f"{name}: a typo does not get better by itself, and a caller that "\
+            "retries anything nonzero would retry this forever")
+        if name == PTT:
+            assert set(body) == {"ok", "command", "error", "meta"}, body
+            assert "rc" not in body and "rc" not in body["error"], body
+        else:
+            assert set(body) == {"ok", "verb", "reason_code", "msg", "rc",
+                                 "retryable", "human_job", "mapping"}, body
+            assert body["rc"] == 4 and body["mapping"].startswith("none"), body
 
 
 def test_an_unknown_voice_is_a_diagnostic_not_a_traceback(tmp_path, capsys):
@@ -565,9 +906,9 @@ def test_an_unknown_voice_is_a_diagnostic_not_a_traceback(tmp_path, capsys):
     f.setup()
     r = f("--dialect", "carrier-pigeon", "status", json=True)
     assert r.rc == 1, r
-    assert not r.out.strip(), \
+    assert not r.out.strip(), (
         "fb2's habit is an empty stdout and one line of instruction on stderr; " \
-        "a voice that cannot be used must not invent a body nobody asked for"
+        "a voice that cannot be used must not invent a body nobody asked for")
     assert "carrier-pigeon" in r.err and "ptt" in r.err and "core" in r.err, \
         r.err
 
@@ -582,28 +923,28 @@ def test_an_unknown_voice_is_a_diagnostic_not_a_traceback(tmp_path, capsys):
     out = st.json["output"]
     assert out["voice"] == dialect.FB2 and "pack" in out["chosen_by"], out
     assert "quack" in out["refused"], out
-    assert len(out["rc_table"]) == len(dialect.TABLE), \
+    assert len(out["rc_table"]) == len(dialect.TABLE), (
         "the screen that explains the numbers has to still explain them when the " \
-        "file that would have chosen a voice is the thing that is broken"
+        "file that would have chosen a voice is the thing that is broken")
     dr = g("doctor", json=True)
     row = next(c for c in dr.json["checks"] if c["name"] == "output voice")
     assert row["ok"], row
     warns = dr.json.get("warnings", [])
-    assert any("quack" in w for w in warns), \
+    assert any("quack" in w for w in warns), (
         f"doctor's warnings were {warns!r} — the doc says a refused written " \
         "voice shows up in four places (the registry, `status`, `doctor`, and " \
         "stderr), and a claim in a doc that no test checks is a claim that " \
-        "quietly stops being true"
+        "quietly stops being true")
     refused = g("config", "set", "output.dialect", "quack", json=True)
     assert refused.rc == 1, refused
     assert "fb2" in refused.err and "core" in refused.err, refused.err
     explained = g("config", "explain", "output.dialect", json=True)
     assert explained.rc == 0, explained
     d = explained.json
-    assert d["guarded"] is False, \
+    assert d["guarded"] is False, (
         "choosing an accent cannot put anything on the wire, so it must not be " \
         "held hostage by a consent re-agreement — and it must not be described " \
-        "as guarded when it isn't"
+        "as guarded when it isn't")
     assert "fb2" in (d["choices"] or []) and "" in (d["choices"] or []), d
     assert "never what gets sent" in d["why"] or "never what gets" in d["why"], \
         d["why"]
@@ -637,15 +978,15 @@ def test_the_real_command_line_answers_in_the_accent_it_was_given():
         p = subprocess.run(cmd + ["no-such-verb"], capture_output=True, text=True,
                            encoding="utf-8", cwd=root, env=env)
         assert p.returncode == want, p.stderr[-200:]
-        assert "argument verb" in p.stderr, \
+        assert "argument verb" in p.stderr, (
             "argparse's line — the one that lists the verbs — must survive, not be " \
-            "replaced by a sentence I could have written wrong: " + p.stderr[-200:]
-        assert "Traceback" not in p.stderr, \
+            "replaced by a sentence I could have written wrong: " + p.stderr[-200:])
+        assert "Traceback" not in p.stderr, (
             "this module's own promise, in its own words: a caller that mistyped " \
             "a verb is not being sent a stack trace about it. The rc alone would " \
             "not have caught the handler raising, because an unhandled exception " \
             "exits 1 anyway — the number fb2 expects, so the mistake hid behind a " \
-            "passing assertion"
+            "passing assertion")
         if stdout_line:
             assert "usage error" in p.stdout and f"exit {want}" in p.stdout, p.stdout
         else:
@@ -711,9 +1052,9 @@ def test_a_pack_that_invents_a_voice_is_refused_when_it_loads():
             packs.resolve("voiceless")
         msg = str(e.value)
         assert "carrier-pigeon" in msg and "ptt" in msg and "core" in msg, msg
-        assert "exit code" in msg, \
+        assert "exit code" in msg, (
             "the message has to say what is at stake — an invented voice is an " \
-            "invented exit code, which is a contract nobody agreed to"
+            "invented exit code, which is a contract nobody agreed to")
     finally:
         packs.unregister("voiceless")
 
@@ -729,9 +1070,9 @@ def test_the_printers_are_one_function_not_three_copies():
     """
     assert cli._show is verbs_setup._show is dialect.show
     assert verbs_data._show is dialect.show
-    assert dialect.payload_for is not dialect.show, \
+    assert dialect.payload_for is not dialect.show, (
         "shape and printing are still two functions: a verb's human lines come " \
-        "from the verb, and only the JSON shape is shared"
+        "from the verb, and only the JSON shape is shared")
 
 
 # ------------------------------------------------------- what a fault looks in
@@ -755,26 +1096,26 @@ def test_a_spent_read_allowance_answers_in_all_three_languages(tmp_path,
     fb = f("step", json=True)
     assert fb.rc == 5, fb
     body = json.loads(fb.out)
-    assert body["scout"]["stop_kind"] == "budget", \
+    assert body["scout"]["stop_kind"] == "budget", (
         "fb2's round payload is untouched: a reader that looks at the nested " \
-        "field today still finds it"
+        "field today still finds it")
 
     core = json.loads(f("--dialect", CORE, "step", json=True).out)
     assert core["rc"] == 5 and core["reason_code"] == "read_budget_spent", core
     assert core["ok"] is False, core
-    assert core["next_action"]["verb"], \
+    assert core["next_action"]["verb"], (
         "the neutral voice has to say what to do next, not just what stopped: " \
         "'stop patrolling today; sends are unaffected' is the whole content of " \
-        "the old exit-code-5 documentation, and it used to live only there"
+        "the old exit-code-5 documentation, and it used to live only there")
 
     pt = f("--dialect", PTT, "step", json=True)
     assert pt.rc == 1, (pt.out, pt.err)
     q = json.loads(pt.out)
     assert q["ok"] is False and q["error"]["code"] == "read_budget_spent", q
-    assert q["error"]["next_action"], \
+    assert q["error"]["next_action"], (
         "PTT's contract puts the instruction in the error object; rc 1 alone " \
         "would leave a PTT caller to guess that this particular soft failure " \
-        "means 'do not read today' rather than 'change what you did'"
+        "means 'do not read today' rather than 'change what you did'")
 
 
 def test_a_fault_before_the_verb_prints_exactly_one_thing(tmp_path, capsys):
@@ -804,9 +1145,9 @@ def test_a_fault_before_the_verb_prints_exactly_one_thing(tmp_path, capsys):
                                   "groups/1234567", "--json"])
         except SystemExit as e:                 # `die`/usage paths raise
             rc = e.code if isinstance(e.code, int) else 1
-        assert rc in (1, 2), \
+        assert rc in (1, 2), (
             f"an unloadable platform must stop with a refusal ({dialect_flag}), " \
-            f"got rc {rc}"
+            f"got rc {rc}")
         assert rc != 0, "an unloadable platform never means success"
 
 
@@ -847,16 +1188,16 @@ def test_the_document_quotes_the_same_numbers_the_table_holds():
         "`soc/core/dialect.py::TABLE`; column order in both is fb2, PTT, core "
         "— and the doc's prose says it came from this table, so one of them "
         "is now describing a contract nobody shipped")
-    assert "--dialect core" in seg and "no mapping" in seg, \
+    assert "--dialect core" in seg and "no mapping" in seg, (
         "the section has to say what `--dialect core` does to the number, or " \
-        "the column heading is decorative"
-    assert "argparse" in seg, \
+        "the column heading is decorative")
+    assert "argparse" in seg, (
         "⑤'s most visible fix (a usage error used to leak rc 2, which means " \
         "'a human must decide' in fb2's language) has to be written down where " \
-        "a caller reads exit codes, not only in a commit message"
-    assert "The rc language layer" in seg, \
+        "a caller reads exit codes, not only in a commit message")
+    assert "The rc language layer" in seg, (
         "the section has to own the three-voice design in prose, or the " \
-        "mapping's four columns look like somebody's guess"
+        "mapping's four columns look like somebody's guess")
 
 
 def _leading_int(cell):

@@ -331,7 +331,19 @@ def cmd_resume(app, a):
 
 
 # ------------------------------------------------------------------ plumbing
-def build_parser():
+def build_parser(prog="fb2"):
+    """The argument tree, named after the command somebody typed.
+
+    `prog` is not cosmetic: it is what every argparse usage line and error
+    prefix says, so a person who typed `ptt awnser 7` and got back `fb2:
+    error: argument verb…` would reasonably conclude they were in the wrong
+    tool — while a healthy `ptt status` had just answered them in PTT's shape.
+    Two halves of one command's contract disagreeing is the same silently-wrong-
+    direction class this repo keeps meeting (③'s containers, ⑥'s knobs, ⑦'s
+    audit clock), so the name in the error line follows the name on the keyboard.
+    The module spelling passes nothing and keeps `fb2`, which is why the docs can
+    keep writing a daily round as `fb2 step` for both of those spellings.
+    """
     common = argparse.ArgumentParser(add_help=False)
     g = common.add_argument_group("deployment (no absolute paths: the repo "
                                   "locates itself)")
@@ -366,11 +378,14 @@ def build_parser():
                         "in one table; `fb2 config explain output.dialect "
                         "--json` prints it")
     ap = argparse.ArgumentParser(
-        prog="fb2", parents=[common],
-        description="Facebook engagement core: deterministic tooling; the "
-                    "intelligence comes from outside. Daily loop: `fb2 step` "
-                    "-> `fb2 answer` -> `fb2 ok|no` -> `fb2 ack`.")
-    ap.add_argument("--version", action="version", version=f"fb2 {__version__}")
+        prog=prog, parents=[common],
+        description="Engagement core: deterministic tooling; the intelligence "
+                    "comes from outside, and the platform a run talks to is "
+                    "chosen by `[platform] id`. Daily loop: `%s step` -> "
+                    "`%s answer` -> `%s ok|no` -> `%s ack`." % (prog, prog,
+                                                                prog, prog))
+    ap.add_argument("--version", action="version",
+                    version=f"{prog} {__version__}")
     ap.error = _remembering_error(ap)    # its message is the best description of
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="verb")
 
@@ -506,18 +521,24 @@ def _prescan(argv):
     return voice, ("--json" in argv or "-j" in argv)
 
 
-def _prescan_dialect(argv):
+def _prescan_dialect(argv, script_default=None):
     """The voice a usage error should answer in, found without a config load.
 
     argparse can fail before any of this process knows what its config says, and
     a usage error is exactly the case where the caller most needs the number its
     own contract defines — PTT's rc 4 for a bad argument is a different
     instruction from fb2's rc 1. So look for the only layers that are readable
-    without loading anything: the flag itself, then the environment. Everything
-    else (config file, pack) may not even be parseable at this point, and a
-    caller that mistyped a verb is not being sent a stack trace about it.
+    without loading anything: the flag itself, then the environment, then the
+    console script that was typed (`script_default`, because a script's name is
+    known before a single file is read, and leaving it out made `ptt
+    no-such-verb` answer in fb2's accent with fb2's 1). Everything else (config
+    file, pack) may not even be parseable at this point, and a caller that
+    mistyped a verb is not being sent a stack trace about it.
     """
-    return _prescan(argv)[0] or dialect.FB2
+    for want in (_prescan(argv)[0], str(script_default or "").strip().lower()):
+        if want in dialect.known():
+            return str(want)
+    return dialect.FB2
 
 
 def _remembering_error(ap):
@@ -547,14 +568,23 @@ def _remembering_error(ap):
 def main(argv=None, *, script_voice=None):
     """One process, one result, one dialect decision.
 
-    `script_voice` is how a second console script (M1's `ptt`, M3's `soc`) says
-    "this script speaks this accent unless the operator overrode it", without
-    the core or the pack having to know which script was typed. It sits below the
+    `script_voice` is how a console script (`main_fb2`, `main_ptt`, `main_soc` —
+    the three names this distribution installs) says "this script speaks this
+    accent unless the operator overrode it", without the core or the pack having
+    to know which script was typed. `python -m soc.core` passes none, on
+    purpose. It sits below the
     flag, the environment and the config file, and above the platform pack — run
     `soc status` on a Facebook deployment and you asked for the neutral shape on
     purpose; setting `[output] dialect` says so louder than the script name.
     """
-    parser = build_parser()
+    # The name on the keyboard is a layer that needs no file, same as the
+    # `--dialect` flag and `$SOC_DIALECT` (see the SystemExit handler below, and
+    # docs/PROTOCOL.md §3): the voice an answer arrives in, and the name printed
+    # in a usage error, must come from the same layers or a `ptt` that answers in
+    # PTT's shape while complaining in fb2's is one contract speaking two accents.
+    prog = {dialect.FB2: "fb2", dialect.PTT: "ptt",
+            dialect.CORE: "soc"}.get(script_voice, "fb2")
+    parser = build_parser(prog)
     if argv is None:
         # `_prescan_dialect(argv)` below has to see the same command line argparse
         # sees. Passing None means argparse reads `sys.argv[1:]` itself, and a
@@ -580,8 +610,13 @@ def main(argv=None, *, script_voice=None):
         # whose first half means different things to its two callers — which is how
         # this got it wrong the first time: `rc_for("")` raised inside the handler
         # that exists to stop handlers raising, and fb2's expected 1 came out of a
-        # traceback rather than out of the table.
-        voice = _prescan_dialect(argv)
+        # traceback rather than out of the table. What the wiring of the three
+        # console scripts then caught was the same bug one layer over: the script's
+        # name is *also* a layer that needs no file, so `ptt no-such-verb` printed
+        # and exited like fb2 (1, one line on stderr) while a healthy `ptt status`
+        # answered in PTT's shape — two halves of one script's contract disagreeing,
+        # green, exactly the class ⑤/⑥ call a silently wrong direction.
+        voice = _prescan_dialect(argv, script_default=script_voice)
         want_json = _prescan(argv)[1]
         # argparse has written its own line to stderr, and that line is the only
         # description of this failure worth reading: it names the bad verb and
@@ -730,6 +765,63 @@ def main(argv=None, *, script_voice=None):
     finally:
         if app is not None:
             app.close()
+
+
+# --------------------------------------------------------------- script voices
+# The distribution installs three names, and a name is a voice claim made before
+# any file is read: `fb2` speaks the shipped accent, `ptt` speaks PTT's frozen
+# envelope, `soc` speaks the neutral one (docs/PROTOCOL.md §3). Each wrapper is
+# three lines because the ladder itself lives in `dialect.bind`: one ladder for
+# all six layers, where six scripts each deciding for themselves is how the two
+# halves of one deployment start disagreeing about who wins. A script's voice
+# sits under `--dialect`, under `$SOC_DIALECT`, and under a written
+# `[output] dialect` — the person typing a flag is standing right there, and a
+# line in config.toml is a standing decision about this deployment, so both
+# outrank whichever name happened to be typed — and over the platform pack,
+# because `soc status` against a Facebook deployment is a deliberate ask for the
+# neutral shape. `python -m soc.core` passes no voice of its own, deliberately:
+# running a module is not typing a name, so there the config and the pack decide
+# the accent, which is exactly what leaves a pack's declared `voice` a job to do.
+# Each wrapper takes argv so a test can drive an installed name in-process the
+# same way it drives `main`; the installed scripts call it with nothing.
+
+
+def main_fb2(argv=None):
+    """`fb2` — the shipped accent: 28 verbs, rc 0/1/2/5, domain-shaped payloads.
+
+    This script's voice is `fb2`, which sits below `--dialect`, `$SOC_DIALECT`
+    and `[output] dialect`, and above the platform pack's `voice`. The module
+    spelling (`python -m soc.core`) claims no voice of its own on purpose, so
+    there the pack is what answers. A usage failure exits this script 1, on
+    stderr, with stdout left empty for whatever pipes it.
+    """
+    return main(argv, script_voice=dialect.FB2)
+
+
+def main_ptt(argv=None):
+    """`ptt` — PTT's frozen envelope: `{ok, command, meta, data, warning,
+    next_action}`, rc as the exit code and never as a field, 4 for a usage error.
+
+    This script's voice is `ptt`: below `--dialect`, `$SOC_DIALECT` and
+    `[output] dialect`, above the pack's `voice`. Until M1's PTT pack lands the
+    verbs are still the 28 this core has, so what the name pins down is the shape
+    and the numbers a PTT caller writes its reader against. `python -m soc.core`
+    claims no voice, which is what leaves the pack's `voice` a job to do.
+    """
+    return main(argv, script_voice=dialect.PTT)
+
+
+def main_soc(argv=None):
+    """`soc` — the neutral voice: the core's own rc unmapped, `reason_code` and
+    `mapping` in the body, 4 for a usage failure, one shape for every platform.
+
+    This script's voice is `core`, below `--dialect`, `$SOC_DIALECT` and
+    `[output] dialect`, above the pack's `voice` — whoever typed `soc` asked for
+    a shape that does not translate, on purpose. `python -m soc.core` passes no
+    voice at all, so that spelling is where the pack's own `voice` still has a
+    job to do.
+    """
+    return main(argv, script_voice=dialect.CORE)
 
 
 if __name__ == "__main__":

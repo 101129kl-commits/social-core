@@ -22,12 +22,17 @@ facebook = ["playwright>=1.40"]
 ptt = ["PyPtt==2.3.19"]
 test = ["pytest>=7"]
 
-# One console script per platform voice (docs/PLAN-v3.md): `fb2` keeps the
-# 28 verbs and rc 0/1/2/5, `ptt` keeps its 21 subcommands and rc 0/1/2/3/4,
-# `soc` reads the shared cross-platform ledger. `ptt`/`soc` appear when their
-# milestones land (M1/M3); declaring them now would break `pip install -e .`.
+# One console script per platform voice (docs/PLAN-v3.md, docs/PROTOCOL.md §3):
+# `fb2` keeps the 28 verbs and rc 0/1/2/5, `ptt` speaks PTT's envelope and its
+# 0/1/2/3/4, `soc` speaks the neutral shape. Each is a thin wrapper that hands
+# its own voice to the same precedence ladder in `dialect.bind` — below
+# `--dialect`, `$SOC_DIALECT` and `[output] dialect`, above the platform pack —
+# so a PTT deployment's callers can be written against their own contract before
+# the pack exists, and `python -m soc.core` still answers in the pack's voice.
 [project.scripts]
-fb2 = "soc.core.cli:main"
+fb2 = "soc.core.cli:main_fb2"
+ptt = "soc.core.cli:main_ptt"
+soc = "soc.core.cli:main_soc"
 
 # A pack registers one name in "soc.platforms"; a third party can also add a
 # reader/writer to an existing platform by registering in the same groups the

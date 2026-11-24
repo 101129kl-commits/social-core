@@ -232,8 +232,17 @@ its contract has always read it from the exit code, and the neutral
 never fewer facts.
 
 **Who chooses the voice, in order:** `--dialect`, then `$SOC_DIALECT`, then
-`[output] dialect` in the layered config, then the console script's own voice (M3's
-`soc` exists to speak `core`), then the active platform pack's `voice`, then fb2.
+`[output] dialect` in the layered config, then the console script's own voice, then
+the active platform pack's `voice`, then fb2. The distribution ships three names —
+`fb2`, `ptt`, `soc` — and each is a voice claim made before any file is read: typing
+`ptt` is somebody asking for PTT's accent on purpose, while a line in config.toml is
+a standing decision and therefore outranks a script name. `python -m soc.core` claims
+**no** accent of its own, deliberately: a module run is not a name typed at a prompt,
+so with nothing in the file and nothing exported it answers in whatever accent the
+pack declares — which is the only reason a pack's `voice` field still has a job to
+do, and `fb2 status --json` on such a deployment prints `output.chosen_by` naming the
+pack, not a script. A fourth voice would be the pack's own (`soc/platforms/...`),
+and a pack that invents one is refused when it loads.
 `status --json` prints `output.voice` and `output.chosen_by`, so a reader never has to
 diff two payloads to work out why the shape changed; ③ made the neighbouring mistake
 with `platform_source`, where a built-in default read like a human decision. Switching
@@ -284,7 +293,9 @@ answers rather than complaints.
 A usage failure is the one answer no verb produced: argparse stops the run before the
 voice ladder can read the config, before a pack is loaded, before anything exists to
 report. So `main` asks the same table for the number, using only the layers that need
-no file (`--dialect`, then `$SOC_DIALECT`, then the platform's own default), and the
+no file (`--dialect`, then `$SOC_DIALECT`, then the name of the command that was
+typed — a script name is known before any file is opened, so it is one of these
+layers too; the module spelling contributes none and falls back to fb2), and the
 broken layer is deliberately *not* the one that defines the number — a failure to pick
 an accent cannot be described in that accent. The stream follows the voice: fb2 keeps
 its old shape exactly (empty stdout, argparse's line on stderr, an exit number), while
@@ -752,7 +763,12 @@ two rows in one queue.
     voice's number, and a missing row, a missing voice or a hole inside a row raises
     instead of answering 0; the accent comes from the platform pack and can be
     overruled by flag, environment, config file or console script in that order, with
-    `status` printing which layer spoke; a `--dialect` typo is refused outright while a
+    `status` printing which layer spoke; the three installed names each exit their own
+    number for a bad verb (`fb2` 1, `ptt` 4, `soc` 4) with no traceback, each prints
+    the name somebody typed in its usage line rather than `fb2`'s, and each `--json`
+    failure envelope is parseable while fb2 keeps stdout empty; the manifest's
+    `[project.scripts]` stanza and the wrappers' docstrings are checked against each
+    other so a command cannot be declared without a voice or wired to the wrong one, a `--dialect` typo is refused outright while a
     typo written in config.toml falls back and reports itself everywhere; the printed
     envelope and the process exit are one decision, and a failed verdict still carries
     its `data` so a caller that changes voice never gets fewer facts; every documented

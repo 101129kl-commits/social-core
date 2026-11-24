@@ -294,13 +294,24 @@ class Fb2:
         self.capsys = capsys
         self.text = text
 
-    def __call__(self, *args, json=False):
+    def __call__(self, *args, json=False, entry=None):
+        """One real command line, run in-process.
+
+        `entry` is the callable that receives argv: `cli.main` by default, or one
+        of the three console-script wrappers (`cli.main_fb2` / `main_ptt` /
+        `main_soc`) when a test wants the installed name rather than the module
+        spelling. Passing the callable, not its name, means a wrapper that was
+        never written fails right here instead of becoming an `AttributeError`
+        inside some later assertion — and it keeps one copy of how a deployment is
+        addressed (`--config`/`--state`, `--json`, the `SystemExit` fb2's loud
+        failures raise), which is the same argument ⑤ makes against three `_show`.
+        """
         argv = ["--config", str(self.config), "--state", str(self.state)]
         argv += [str(a) for a in args]
         if json:
             argv.append("--json")
         try:
-            rc = cli.main(argv) or 0
+            rc = (entry or cli.main)(argv) or 0
         except SystemExit as e:            # fb2's loud failures: rc + one line
             rc = e.code if isinstance(e.code, int) else 1
         return Res(int(rc), *self.capsys.readouterr())

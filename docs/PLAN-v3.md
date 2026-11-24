@@ -238,6 +238,36 @@ dedup、style profile、prompt 渲染、queue、pacer、gate 三档、consent、
   ptt 讓 `core 4 → ptt 4` 與 `core 5 → ptt 1 + next_action` 這雨條在「還沒有一組 PTT
   帳密與 2FA」之前就能測。全樹 109 項連跑多次,其中節奏類擲硬紙的觀察與 `_until_sent`
   的輪次預算見 `docs/KNOWN-FLAKINESS.md`。
+  **⑤ 的事後補刀(同一天稍晚,2026-07-29)**:三個 console script 現在真的落地了
+  (`pip install -e .` 交出 `fb2` / `ptt` / `soc`,同一分發、同一顆核心),`pyproject.toml`
+  裡那句「ptt/soc 等他們的里程碑再宣告」也跟著改掉。**接點早就預留好了**(`main(argv,
+  script_voice=…)`、`dialect.bind(script_default=…)`),缺的只是三個薄 wrapper 與宣告。
+  補刀抓到兩個「兩半合同約互相打臉」的 case,都是同一類 ⑤/⑥/⑦ 一路在講的無聲錯方向:
+  (a) **usage handler 沒把指令名當成「不需要檔案的層」** —— `--dialect ptt no-such-verb`
+  會拿到 PTT 的 4,而 `ptt no-such-verb`(口音由指令名決定)卻拿到 fb2 的 1、stdout 空:
+  正常的 `ptt status` 已經在用 PTT 的形狀回答,抱怨時卻換回 fb2 的數字與流。修法是把
+  `script_default` 也餵給 `_prescan_dialect`(並對 `dialect.known()` 過濾,免得一個陌生
+  的 script 口音在 handler 裡 raise);前後實測:ptt `--json` 壞 verb 1 → **4** 且 stdout
+  是可解析的 failure envelope、soc 1 → **4**、fb2 仍是 1 且 stdout 空。(b) **`prog` 永遠寫
+  死 `fb2`** —— 打 `ptt awnser 7` 看到的是 `fb2: error: argument verb…`,讀起來像「我開了
+  錯的 tool」;現在 `build_parser(prog)` 由指令名推(fb2→`fb2`、ptt→`ptt`、
+  core→`soc`),連 daily-loop 那句例子也跟着換名,描述文字改平台中立(`[platform] id` 才決定
+  這一輪是哪個平台);`python -m soc.core` 不帶名字所以仍是 `fb2`,這也讓文件裡寫
+  `fb2 step` 對兩種拼法都成立。**指令名與 pack 的關係寫死在測試裡**:`[project.scripts]`
+  的 stanza 與三個 wrapper 的 docstring 互查(宣告了卻沒接到 voice、或接到錯的 voice 都會紅),
+  三個名字各自的 usage 數字(1/4/4)、stderr 不得出現 `Traceback`、`--json` 下 ptt/soc 的
+  stdout 必須可解析而 fb2 仍空,以及「操作者永遠大過指令名、指令名大過 pack」的階梯,
+  全部走 in-process 的真 wrapper(`conftest.Fb2(..., entry=cli.main_ptt)`),不靠 subprocess。
+  **`python -m soc.core` 刻意不宣告口音**,這才是 pack 的 `voice` 還有事做的理由;部署
+  實測:`status --json` 的 `output.chosen_by` 現在是「the platform pack's own voice」
+  (fb2 語音、`config_problems: []`),三項測試前此都沒能證明這條路徑活著。驗證:
+  `tests/test_core_result.py` 17 → **21 項**,全樹 **129 項**,連跑三次全綠;
+  `doctor` 仍 23 項、仍那 5 個未部署失敗、stderr 空;新增行全 ≤88。
+  仍待辦(老實記錄,不藏):多數 verb 還是回傳舊式 int/`flow.R`,由 `result.normalize()`
+  代為包裝,所以在 `ptt`/`soc` 下那層 envelope 沒有 verb 自己的 reason code(`watch --json`
+  尤其明顯:envelope 包著 `{}`);逐 verb 遷移列入 M2 之前處理。另外随附的 `ptt`/`soc`
+  只在製程内drive過,真的「装到 PATH 上的 shim」(Windows 的 setuptools console-script)
+  還沒被任何測試跑過 —— 要用 `pip install -e .` 後的真指令測一次才算數。
   **本輪已實作(⑥,2026-07-29)**:pack 可以貢獻自己的旋鈕,而且**section 就是 pack
   自己的 id**(`[ptt] min_push_gap_s`、`[fake] require_board_prefix`)。manifest 多出
   `knobs()` 回 `{section: {key: entry}}`,entry 一律用 `knobs.pack_knob(...)` 蓋;
