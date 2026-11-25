@@ -1,0 +1,15 @@
+# PTT rows in PyPtt's own shapes (M1-b). `kind` says what the row is:
+# article -> a post on a board (get_post_list), push -> a comment under that
+# article (get_post_comments). Board names are deliberately mixed-case so the
+# pack's container law has to do the lowercasing, and one push carries no
+# board at all (it must be reported, never filed under the wrong board).
+{"kind":"article","board":"Gossiping","aid":"M.1700000000.A12.A0F.html","title":"[问卦] 週六見面記得帶水果","content":["有沒有人要一起","地點在車站"],"author":"老王","date":"2023-11-14","url":"https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.A0F.html"}
+{"kind":"article","board":"gossiping","aid":"M.1700000001.B13.B1E.html","title":"[闲聊] 下午有人在吗","content":["在线的举个手"],"author":"小李","date":"2023-11-14","url":"https://www.ptt.cc/bbs/gossiping/M.1700000001.B13.B1E.html"}
+{"kind":"article","board":"Gossiping","aid":"M.1700000002.C14.C1F.html","title":"[删除] 已处理的旧文","content":[""],"author":"admin","date":"2023-11-14","typestatus":"-","url":"https://www.ptt.cc/bbs/Gossiping/M.1700000002.C14.C1F.html"}
+{"kind":"article","board":"Gossiping","aid":"M.1700000003.D15.D20.html","title":"[外站] 这篇文章的链接不是 ptt","content":["标题照常,容器仍要是 board/gossiping"],"author":"外链员","date":"2023-11-15","url":"https://example.com/somewhere-else.html"}
+{"kind":"push","board":"gossiping","aid":"M.1700000000.A12.A0F.html","type":"→","author":"老王","content":"支持,我帶水果","ip":"1.2.3.4","time":"10:31","url":"https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.A0F.html"}
+{"kind":"push","board":"gossiping","aid":"M.1700000000.A12.A0F.html","type":"↓","author":"Alice","content":"噓一下","ip":"1.2.3.5","time":"10:32","url":"https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.A0F.html"}
+{"kind":"push","board":"Gossiping","aid":"M.1700000000.A12.A0F.html","type":"→","author":"陳㑮明","content":"推一個(這個名字進不了 Big5)","ip":"1.2.3.6","time":"10:33","url":"https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.A0F.html"}
+{"kind":"push","board":"gossiping","aid":"M.1700000001.B13.B1E.html","type":"→","author":"Carol","content":"推","ip":"1.2.3.7","time":"10:34","url":"https://www.ptt.cc/bbs/gossiping/M.1700000001.B13.B1E.html"}
+{"kind":"push","aid":"M.1700000000.A12.A0F.html","type":"→","author":"Dave","content":"這一則根本沒有板","ip":"1.2.3.8","time":"10:35"}
+{"kind":"push","board":"gossiping","aid":"M.1700000000.A12.A0F.html","type":"→","author":"老王","content":"支持,我帶水果","ip":"1.2.3.4","time":"10:36","url":"https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.A0F.html"}
