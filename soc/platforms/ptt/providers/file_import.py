@@ -48,22 +48,13 @@ fine while being wrong:
 """
 
 import json
-import re
 
 from soc.core import packs
 from soc.core.providers.base import ProviderError
 from soc.core.providers.rowmap import to_canonical_many
+from soc.platforms.ptt.providers import rows
 
-# `M.<unix>.<hex>.<rank>.html` — the article id PTT puts in the URL. The epoch
-# inside it is the only reliable timestamp a push row ever gets (PTT shows a
-# push time as a clock label, and a label like "10:31" has no date at all), so
-# the article's own id dates the comments hanging under it.
-_AID_EPOCH = re.compile(r"M\.(\d{9,12})\.")
-
-KIND_MAP = {"article": "post", "push": "comment", "reply": "notification",
-            "person": "person"}
 ALLOWED = ("file", "feed", "comments", "encoding")
-PTT_ARTICLE_URL = "https://www.ptt.cc/bbs/{board}/{aid}.html"
 
 
 class PttFileReader:
@@ -156,70 +147,16 @@ class PttFileReader:
         return self._rows
 
     def _map(self, raw):
-        """One PTT row -> a canonical row plus a reason it could not be
-        placed. Returns (None, reason) rather than inventing a container."""
-        if not isinstance(raw, dict):
-            return None, f"{type(raw).__name__} row, not an object"
-        kind = KIND_MAP.get(str(raw.get("kind") or "article").lower())
-        if kind is None:
-            return None, f"unknown kind {raw.get('kind')!r}"
-        board = str(raw.get("board") or "").strip()
-        aid = str(raw.get("aid") or "").strip()
-        author = str(raw.get("author") or "").strip()
-        url = str(raw.get("url") or "").strip()
-        push_type = str(raw.get("type") or "").strip()
-        content = raw.get("content")
-        if isinstance(content, (list, tuple)):
-            content = " ".join(str(c) for c in content if str(c).strip())
-        content = str(content or "").strip()
-        if not board:
-            return None, (f"{kind} row (aid={aid or '?'}) carries no board, "
-                          f"so it has no container; patrol files rows under "
-                          f"the container it is patrolling, so keeping it "
-                          f"would hang it on the wrong board")
-        container = str(self.pack().container_key(board) or "")
-        if not container or container.startswith("other/"):
-            return None, (f"{kind} row names board {board!r}, which the PTT "
-                          f"container law cannot place (key="
-                          f"{container or '?'})")
-        if kind == "post":
-            text = str(raw.get("title") or "").strip()
-            if content:
-                text = f"{text}\n{content}" if text else content
-            external_id = aid.lower()
-            if not url and aid:
-                url = PTT_ARTICLE_URL.format(board=board, aid=aid)
-            respond_to = "post"
-            label = str(raw.get("date") or raw.get("time") or "").strip()
-        else:
-            text = content or (f"({push_type})" if push_type else "")
-            label = str(raw.get("time") or raw.get("date") or "").strip()
-            # The id has to identify THIS push, not its article: the article
-            # id alone (which is what rowmap would pull out of the url) merges
-            # a second push made minutes later, and an empty id merges every
-            # url-less push on the board into one event. The clock label is
-            # what separates them, and it is never used alone, because a label
-            # like "10:31" carries no date.
-            bits = [aid.lower(), author.lower(), push_type]
-            if label:
-                bits.append(label)
-            external_id = "|".join(b for b in bits if b)
-            if not url and aid:
-                url = PTT_ARTICLE_URL.format(board=board, aid=aid)
-            respond_to = "comment"
-        if not (text or url or external_id):
-            return None, f"{kind} row on board {board!r} has no text, " \
-                         f"url or id — nothing to record"
-        hit = _AID_EPOCH.search(aid)
-        ts = float(hit.group(1)) if hit else 0.0
-        return {
-            "kind": kind, "author": author, "text": text, "url": url,
-            "external_id": external_id, "container_key": container,
-            "ts": ts, "time_label": label, "respond_to": respond_to,
-            "marker": push_type if kind == "comment" else "",
-            "raw": {k: v for k, v in raw.items() if isinstance(
-                v, (str, int, float, bool, list))},
-        }, ""
+        """PTT's own field names -> a canonical row, via the one mapper
+        both PTT readers share.
+
+        Not a private copy on purpose: `ptt` (PyPtt) and `ptt_file` read
+        the same shapes, and a second copy of a mapping is how one reader
+        gets fixed while the other goes on misfiling rows. The reasons a row
+        cannot be placed, and why a push id carries the push's own clock
+        label, live in `soc/platforms/ptt/providers/rows.py`.
+        """
+        return rows.map_row(self.pack(), raw)
 
     # --------------------------------------------------------------- reads
     def read_feed(self, target, limit=20, cursor=None):

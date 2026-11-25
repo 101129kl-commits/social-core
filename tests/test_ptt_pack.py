@@ -590,17 +590,37 @@ def test_pace_class_covers_every_kind_and_holds_the_irreversible_ones(
 
 def test_the_pack_is_registered_as_a_pack_only_and_the_core_never_names_it(
         tmp_path, capsys, ptt_pack):
-    """pyproject registers one thing; the core still knows nothing."""
+    """What the distribution wires up, and what the core is still blind to.
+
+    M1-a registered the pack; M1-b legitimately added a *reader* named `ptt`,
+    plus its offline twin `ptt_file`, to `soc.readers`. That is packaging, not
+    the core learning a platform: the core reaches either name only through the
+    provider registry, exactly as it reaches `browser` or `fake`. Two earlier
+    workers argued about whether adding a reader would break this check, and
+    both were half right — registering `ptt_file` would not (the clause looked
+    for `ptt = ` with a space, and `ptt_file = ` does not match), while
+    registering a reader literally named `ptt` does. So the prohibition is now
+    stated where the truth is: a registration belongs in `pyproject.toml`, a
+    name in the core's executed strings does not.
+    """
     text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     platforms = text.split('[project.entry-points."soc.platforms"]')[1]
     platforms = platforms.split("[project.entry-points")[0]
     assert 'ptt = "soc.platforms.ptt:Pack"' in platforms, platforms
-    assert "providers" not in platforms and "reader" not in platforms, \
-        "M1-a adds a pack, not readers/writers (M1-b/c) and not providers"
-    assert 'ptt = "soc.platforms.ptt' not in \
-        text.split('[project.entry-points."soc.readers"]')[1][:400]
-    assert 'ptt = "soc.platforms.ptt' not in \
-        text.split('[project.entry-points."soc.writers"]')[1][:400]
+    assert "providers" not in platforms and "reader" not in platforms, (
+        "the pack itself is one entry point; readers and writers belong to "
+        "their own groups (M1-b added readers, writers are M1-c)")
+    readers = text.split('[project.entry-points."soc.readers"]')[1][:400]
+    assert 'ptt = "soc.platforms.ptt.providers.live:PttReader"' in readers, (
+        "the live PTT reader must be registered where the distribution says "
+        "so — BUILTIN alone would only prove this process was patched")
+    assert 'ptt_file = "soc.platforms.ptt.providers.' in readers, (
+        "the offline reader must be registered too — its own check lives in "
+        "tests/test_ptt_ingest.py, which asserts the full spec string")
+    assert 'ptt = "soc.platforms.ptt' not in text.split(
+        '[project.entry-points."soc.writers"]')[1][:400], (
+            "M1-b is ingest only: a writer registered here would claim "
+            "publishing this milestone has not built")
 
     assert "ptt" not in packs.BUILTIN, \
         "the built-in table is the core's list of platforms it grew up with"

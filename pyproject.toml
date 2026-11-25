@@ -49,6 +49,7 @@ file_import = "soc.platforms.fake.file_import:FileImportReader"
 browser = "soc.platforms.facebook.providers.browser:BrowserReader"
 api = "soc.platforms.facebook.providers.api:ApiReader"
 ptt_file = "soc.platforms.ptt.providers.file_import:PttFileReader"
+ptt = "soc.platforms.ptt.providers.live:PttReader"
 
 [project.entry-points."soc.writers"]
 fake = "soc.platforms.fake.providers:FakeWriter"
