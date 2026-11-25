@@ -574,6 +574,61 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
   `docs/{deploy,live-check,PROTOCOL,checkpoint_decoder}.md` 搬成
   `docs/platform-facebook.md` + `docs/PROTOCOL-CORE.md`。
 
+
+  **M1-b 的地基(尚未實作,2026-07-30)**:這一刀我派了四次實作,四次都在
+  turn 預算內讀完就斷、一行碼也沒寫 ✗ —— 所以這節不是成果,是把四次讀到的
+  東西釘下来,免得下一次又從頭讀起。老實標「尚未實作」,不假裝動过。
+
+  抓取的七個已知陷阱(每條都要變成一個測試,不是變成註解):
+  1. `tests/conftest.py::answer_thread` 讀的是 `r.json["data"]`,而 `payload()`
+     刻意**不**拆 fb2 的 `answer` 那層(它的形状是 `ok/rc/msg/reason_code/data`,
+     沒有 `command`/`verb`)。只把它改走 `payload()` 會靜靜拿到 `(None, None)` ✓
+     所以那個門要同時認兩種形状,而且要把「同一個答案為什麼有兩種形状」講清楚。
+  2. `soc/core/scout.py::_patrol_container` 巡邏時**從來不帶 cursor**(永遠
+     `cursor=None`)✓ 所以「可續抓」只能在 provider 縫用「拿它回傳的 cursor 再叫
+     一次」來證明,不能假裝是巡邏路徑證明的;重巡時不去重的真是機制是
+     `state.add_event` 的 key `kind|external_id_or_url|norm(author)|text[:120]` ✓
+     兩條承諾要分開講,別讓測試看著像證明了其中一條。
+  3. PyPtt 的欄位名(`board`/`aid`/`date`/`content`/`type`/`ip`)在
+     `providers/rowmap.py` 裡不認識 ✓ 直接餵進去 `external_id` 會變空字串,同一
+     篇文章的兩則推播會塌成同一件事 ✓ 所以 pack 要自己先 mapping,並用 **pack 自己
+     的** `container_key`(推播的容器是 `board/<lower>`,`aid` 是 `other/aid:…` 且
+     永遠不是容器),外部 id 要能把同篇不同作者的推播分開。
+  4. `to_canonical_many` 會無聲丟掉沒 text/url/id 的行,而沒有 board 的行會被
+     塞給「每一張被巡的板」✓ 要用 provider 的 `problems`/`health()` 道報 —— 那道在
+     `soc/core/readers.py:212`(不是 `providers/__init__.py`,我 brief 裡寫錯过 ✗)。
+     但注意 `doctor.check()` 即使 `ok=True` 也會 append `problems` ✓ 於是那行無
+     board 的資料會**多一條 doctor 線** ✓ 驗收基線(23 項、5 個未部署失敗)要一併
+     講清楚,不能假裝無痕。
+  5. 前兩輪信誓旦旦說「加 `ptt_file` 到 `soc.readers` 會破 `test_ptt_pack.py:
+     600-601`」是**錯的** ✓ 那行找的是 `'ptt = "soc.platforms.ptt'`(含空格),
+     `ptt_file = ` 對不上 ✓。教訓:被兩輪都「確認」過的事實仍然要自己查一次源頭。
+  6. 這台機器的 entry point  metadata 讀自 `social_core/egg-info/entry_points.txt`,
+     它對 `pyproject.toml` 是**旧的** ✓ 所以新增的 `soc.readers` 線在 in-process
+     看不見 ✓ 測試要 in-process 註冊(monkeypatch `providers.BUILTIN["read"]`,
+     conftest 已有這個模式)+ 另外單獨斷言 pyproject 本文,並在註解裡說明兩者必須
+     一致 —— 否則一個過時的 egg-info 會讓綠跑證明不到任何事。
+  7. 計數陷阱:`-q -rA` 不會印結尾的 `N passed` ✓ 而且 warnings 摘要帶兩行續行,
+     naive grep 會得到 144 ✓ 要數 `^PASSED`/`^FAILED`/`^SKIPPED` ✓。
+
+  順帶把一個**我自己允許過的過度宣稱**改對:PROTOCOL §13 row 18 原本寫「no core
+  source file names a PTT word」,實測 `soc/core/` 裡有 **57 處 `ptt` 字串** ✓ 但它
+  們讲的是**口音**(`--dialect ptt`、prog 名字、⑤ 的 rc 欄位)—— 那跟板名、byte
+  規則、旋鈕鍵名是兩回事,也是唯一一個平台名可以合法進入核心的地方 ✓。正確的狹隘
+  版本由測試用**會執行的字串**守著(docstring 不算),所以 row 18 現在寫的是「核心
+  不點名 PTT 的旋鈕、板名或 byte 規則」✓。row 17 講的是另一件事(pack 貢獻的鍵名),
+  那條是真的 ✓ 沒動。
+
+  下一刀要寫的東西部:`tests/fixtures/ptt_rows.jsonl`(文章 3、推播 4 涵蓋同篇不同
+  作者/Big5 不可編碼作者/`↓`/刪除篇/外站連結/無 board 各一,板名故意大小混雜以壓
+  測降法則)、`soc/platforms/ptt/providers/file_import.py`(`ptt_file`)、
+  `providers/live.py`(`ptt`,PyPtt 在方法內 import、不在模組層;失敗要用
+  `result.REASONS` 裡**已存在**的名字落地,缺名字才是唯一允許的核心改動;輪次內
+  不睡、2FA 一律 needs-human 且绝不可 prompt)、PTT 部署 harness(`[platform]
+  id = ptt` + 自己的 state 目錄 + `ptt_file` 當 reader,走現成的 triage/gen helper)、
+  `tests/test_ptt_ingest.py`,以及上面 1-7 每條對應的斷言。派工方式也要改:四輪的
+  brief 都要求「讀完整個 repo」,預算全花在 grounding ✗ → 下一刀一次只做一件小事
+  (先 fixture + `ptt_file` + harness smoke),不要再把五份交付物塞進同一輪。
 ## 測試與驗證情境(必須全綠)
 1. 舊檢查一個都不能掉:fb2 的 59 項離線(PROTOCOL §13 那 14 組行為)+ ptt 的
    62 個 policy 情境(改成「PTT 規則包 → gate 三档」的對照測試)。

@@ -841,7 +841,13 @@ two rows in one queue.
     validation, the consent baseline and its re-grant, `doctor`'s `gate atoms`
     row, `status`, the top-level-key question, the gate's three tiers — answers
     for PTT's board names, Big5-byte limits, push interval and pacing classes
-    while no core source file names a PTT word; a board's required prefix can
+    while no core file names a PTT **dial, board name or byte rule** (measured:
+    57 mentions of the string `ptt` do live in `soc/core/`, and they name the
+    *voice* — `--dialect ptt`, the prog name, ⑤'s rc column — which is a
+    different thing from platform physics, and is the one place a platform's
+    name is allowed to reach the core; a test enforces the narrow version, on
+    *executed* literals, so docstrings are not what keeps it honest); a
+    board's required prefix can
     only ever `hold`, because reading its categories needs a login
     (`post_kind_list`) this box does not have, and an unread rule is a hold and
     never a pass. What this does **not** yet prove: PTT readers, writers,
