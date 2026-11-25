@@ -440,10 +440,16 @@ Bindings are per purpose, never global:
 ```
 
 Providers are Python entry-points (`fb2.readers`, `fb2.writers`,
-`fb2.notifiers`); built-ins are `browser`, `api`, `file_import`, `fake`
-(readers) and `browser`, `api`, `fake` (writers). **No silent fallback**: a
+`fb2.notifiers`, plus the `soc.*` groups this distribution reads first);
+built-ins are `browser`, `api`, `file_import`, `fake` (readers) and `browser`,
+`api`, `fake` (writers), and a registered pack may add its own: `ptt_file`
+(offline rows) and `ptt` (PyPtt) arrive with the PTT pack in M1-b, resolved
+through the same registry as every other provider. **No silent fallback**: a
 purpose bound to a provider that cannot serve it is a `doctor` failure, because
 an unnoticed substitution shows up later as "why did half the replies stop?"
+— and the two PTT readers claim only `feed` and `comments` on purpose, so
+binding `replies` or `profile` to them is exactly that failure rather than a
+table of rows nobody fetched.
 
 ## 6. Gate
 
@@ -850,8 +856,9 @@ two rows in one queue.
     board's required prefix can
     only ever `hold`, because reading its categories needs a login
     (`post_kind_list`) this box does not have, and an unread rule is a hold and
-    never a pass. What this does **not** yet prove: PTT readers, writers,
-    providers and verbs; the core consuming `pace_class`; the `[ptt]` numbers
+    never a pass. What this does **not** yet prove: PTT writers, publishing and
+    verbs (its readers arrived with M1-b — see row 19); the core consuming
+    `pace_class`; the `[ptt]` numbers
     being obeyed at send time; `[ptt] send_caps` outranking the core's own
     `[limits] send_caps`; and any live write at all, 2FA included
     (`docs/DEFERRED-NEXT-ROUND.md` D1/D7). The four ways these checks stayed
@@ -870,6 +877,41 @@ two rows in one queue.
     `gate atoms` row that really does list the pack's atoms and byte limits
     (tests/test_ptt_pack.py, `docs/PTT-API.md` — the inventory of what the
     installed PyPtt can and cannot do for the writers still to come).
+| 19. | **M1-b ingest: a board becomes events** | `ptt_file` turns 10 fixture
+    rows in PyPtt's own shapes into events filed under `board/gossiping`; a
+    re-patrol adds nothing; a push row with no board is *named* through
+    `health()` instead of being filed under whichever board happened to be next
+    in line, and the round still returns rc 0 — a read failure never breaks the
+    round; an article id never becomes a container; and the epoch inside
+    `M.<unix>.<hex>` is what dates a push, because a clock label like "10:31"
+    has no date at all. `ptt` reads the same shapes live through PyPtt —
+    imported inside the call, never at module import, so a box without the
+    optional extra still runs every other platform and hears the install
+    command instead of an ImportError — and its failures arrive in words the
+    core already owns (`rate_limited`, `network`, `needs_credentials`,
+    `needs_human`, `out_of_scope`, `precondition` from `result.REASONS`), with
+    `time.sleep` measured as never called and `builtins.input` rigged to
+    explode: "does not sleep inside a read" and "does not prompt" are
+    measurements here, not intentions, and `WrongIDorPassword` is
+    `needs_credentials` rather than `rate_limited`, because an agent told to
+    retry later will hammer the login endpoint until PTT answers
+    `LoginTooOften`, which then reads like a different problem. Both readers
+    route through one mapper (`providers/rows.py`), checked with a spy and each
+    reader called separately, so a private copy would show up as an empty list
+    rather than as a sentence in a docstring — `file_import` lost 66 duplicated
+    lines and its 11 checks stayed green across the move, which is the evidence
+    the move changed nothing, not a claim. What this does **not** yet prove:
+    publishing — no writer is registered, and a reader named `ptt` is not one;
+    the comment pass that would turn pushes into events during a patrol is the
+    patrol's own promise and nothing here tests that the scout asks for it
+    (`read_comments` is tested at both providers; `scout._patrol_container`
+    never passes a cursor either, so paging is proven at the provider seam and
+    nowhere else); the core consuming `pace_class` or obeying the `[ptt]`
+    numbers at send time; and any live network read — `health()` says in as many
+    words that it did not attempt one, so a green `ok` there must never be read
+    as "PTT is reachable". Live write and 2FA stay deferred
+    (`docs/DEFERRED-NEXT-ROUND.md` D7). 12 checks in `tests/test_ptt_live.py`
+    plus the 11 in `tests/test_ptt_ingest.py` bring the suite from 142 to 165.
 
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,

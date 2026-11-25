@@ -629,6 +629,68 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
   `tests/test_ptt_ingest.py`,以及上面 1-7 每條對應的斷言。派工方式也要改:四輪的
   brief 都要求「讀完整個 repo」,預算全花在 grounding ✗ → 下一刀一次只做一件小事
   (先 fixture + `ptt_file` + harness smoke),不要再把五份交付物塞進同一輪。
+
+  **本輪已實作(M1-b,2026-07-30)**:這一刀分兩截做完 —— 離線 `ptt_file`(10 行
+  PTT 形状的 fixture)與線上 `ptt`(PyPtt),共 23 條檢查。不變量還是那一條:PTT
+  的行只經 pack 自己的文法與**一份共用 mapping**(`providers/rows.py`),核心不認識
+  平台名,只經註冊表碰到 `ptt`/`ptt_file` 這兩個名字。
+
+  抓到的五件事(每條都要變成測試,不是變成註解):
+  1. `health()` 先拷貝 `self.problems`、才去解析檔案 ✓ — 而 doctor 就是建一個**新**
+     實例,新實例在解析前清單是空的,所以答案永遠是 `ok: true, problems: []`,那則
+     沒有板的推播永遠看不見 ✗。這不是測試蟲、是生產蟲;先把載入做完再讀清單,理由
+     寫在 docstring 裡 — 不寫理由,下一個人就會把那兩行換回來。
+  2. reader 去追「全程序 active 的 pack」✗✗ — 在 conftest 綁著 facebook 的進程裡
+     `container_key("Gossiping")` 給出 `page/Gossiping`,與目標不符,於是 patrol 回報
+     **0 行、空 cursor**、不報錯 ✓:一個「安靜地什麼都沒有」的板。現在 provider 一律先
+     resolve 自己的 pack、沒註冊就 ProviderError 點名它,而不是借別人的前綴。
+  3. 我自己 docstring 舉了**錯的例子** ✓:不同作者的推播從來不會塌(dedup key 本來就含
+     作者)。真的塌有兩條:URL 解析出來的 id 認的是**文章**不是推播 → 同作者同文、隔幾
+     分鐘的第二次推播被無聲吞掉(PTT 自己顯示成兩則 ✓,fixture 第 5/10 行就是刻意這對
+     ✓);以及沒 URL 的推播 ext 全是空字串、彼此全部塌成一件事 ✓。於是 id = aid|作者|
+     類型|推播自己的時間標記:時間標記把兩則分開、但永不單獨用(「10:31」沒有日期 ✓),
+     日期靠 `M.<unix>…` 裡的 epoch — 那是推播唯一可靠的時間來源。這條用 A/B 證:同樣兩行
+     只走 rowmap 只得一個 id ✓、走 pack 得兩個 ✓ — 斷言的是機制,不是我講的故事。
+  4. probe 沒帶 `--config` ✓ → 讀到倉庫的 config、`platform_source: default` ✓、回答
+     `page/gossiping` ✓,卻像在跑 PTT ✓;測試 helper 只帶 `--config` 沒帶 `--state` ✓ →
+     查到 CLI 從未寫過的 DB ✓,四條事件斷言會**空轉通過** ✓。這是 ⑤「口音不是帶一個旗標
+     就夠」那條教訓換了面具:一個部署有 config、有 state、有口音,三個都是各自獨立的
+     旗標,測試要全帶。
+  5. 前兩輪 subagent 爭「加 reader 會不會破 `test_ptt_pack` 那條斷言」✓ 兩人各對一半 ✓:
+     加 `ptt_file = ` 不會破(它查的是含空格的 `ptt = ` ✓)、但名字就叫 `ptt` 的 reader
+     會破 ✓。斷言現在移到真相所在的位置:註冊屬於 `pyproject.toml`(改成正面斷言兩個
+     reader 都在那裡 ✓),被禁的是**核心裡的執行字串** ✓;writers 段仍禁 — M1-b 只做抓取,
+     在那裡註冊 writer 就是宣稱一個本輪沒蓋的承諾 ✓。
+
+  我自己的兩個語法瘡,都被工具抓到、不是被眼睛抓到 ✓:f-string 嵌引號(倉庫的最低 Python
+  版本不保證能嵌 ✓ 所以乾脆不嵌 ✓)、以及多行斷言訊息用背斜線續行 — `\` 只接**一條**物理
+  行 ✓,我的第三行訊息於是在 8 空格處變成一條新敘述 → 全樹收集失敗 ✓(0 passed / 1
+  collection error ✓)。這條教訓 ⑤ 已被咬過一次 ✓ 我又踩了第二次 ✓:規則寫在文件裡不會
+  自動執行。還有一件自傷:我把 `compileall` 的輸出導向 /dev/null ✓ SyntaxError 就此躲過
+  ✓、測試只含混地講 import → 從現在起 `compileall` 一律不藏輸出 ✓。
+
+  共用 mapping 的證明是行為性的、不是 docstring 說了算 ✓:在 `rows.map_row` 上放 spy、
+  兩個 reader 各自被單獨呼叫一次 ✓ 任何一邊的清單空了就代表它長了自己的拷貝 ✓。
+  `file_import` 減掉 66 行重複、那 11 條檢查全程綠 ✓ — 這才是「搬動沒改變行為」的證據,
+  不是我說的 ✓。線上 provider 三條規則各釘死:rate limit 結束這次讀而不睡(把 `time.sleep`
+  patch 起來斷言不曾被呼叫 ✓ = 量到的、不是「應該不會睡」✓);2FA 是人的工作、永不 prompt
+  (`builtins.input` 直接爆炸 ✓,排程的一輪沒有人坐在鍵盤前 ✓);失敗一律從
+  `result.REASONS` 已有的詞出發 ✓ — `WrongIDorPassword` 是 `needs_credentials`、不該翻譯成
+  `rate_limited`,否則 agent 讀到「稍後重試」就會狂敲登入端點、直到 PTT 回 `LoginTooOften`
+  ✓ 那看起來又像另一個問題了。缺 extra 時給安裝指令(`precondition`)✓、而不是從一輪「讀取
+  失敗不壞一輪」的規則裡逃出 ImportError ✓。
+
+  驗證數字 ✓:`tests/test_ptt_live.py` 12 條 + 離線 11 條 + `test_ptt_pack.py` 12 條 = 35
+  條同跑綠 ✓;全樹 153 → **165 passed / 0 failed / 0 skipped**(算術 153 + 12 ✓ 對得上 ✓);
+  新增行全 ≤88 ✓;部署面一樣不動 ✓(`config_problems: []`、23 checks、同那 5 個未部署失敗、
+  stderr 空、口音 fb2 ✓)。README 的計數先前停在 142 ✓、這輪才補回 165 ✓ — 老實說:中間那
+  兩刀提交時 README 是舊的 ✓,這不是過錯但要講出來,否則「文件一直對」會被當成事實 ✓。
+
+  刻意還沒做 ✓:writers 與回讀驗證、PTT 的動詞、核心消費 `pace_class`、`[ptt]` 數字在發送
+  時真的被服從、`[ptt] send_caps` 壓過核心 `[limits] send_caps`、實機寫入 + 2FA(D7 ✓);
+  還有一條要講清楚:推播要經巡邏的 comment pass 才會變成事件 — 兩個 provider 的
+  `read_comments` 都測過了 ✓,但「巡邏會去叫它」不是本輪的承諾,別讓測試看起來好像證明了
+  它 ✓。
 ## 測試與驗證情境(必須全綠)
 1. 舊檢查一個都不能掉:fb2 的 59 項離線(PROTOCOL §13 那 14 組行為)+ ptt 的
    62 個 policy 情境(改成「PTT 規則包 → gate 三档」的對照測試)。
