@@ -136,8 +136,15 @@ plus `UnregisteredUser` when the account is still a pending registration
 (`type, author, content, ip, time`) built at `_api_get_post.py:436-442` from
 lines that start with `推 ` / `噓 ` / `→ ` (`:396-403`). For M1-c that is a
 design constraint, not a detail: **one read gets the article and its pushes**,
-so a read-back verification (`require_read_back`) costs one `get_post`, and the
-push-count comparison should use `PostField.push_number`.
+so a read-back verification (`require_read_back`) costs one `get_post`, and that
+is exactly what M1-c's writer does. What it compares is still the sent text, not
+`PostField.push_number`: the comment rows' key names have never been read by this
+box (`get_post` needs a login, D7), so `publish.py::_find_text` scans any string
+value of a comment row instead of keying on one guessed name — a narrower match
+today would report "not there" every single time and turn every send into a
+human's job. Narrowing to these prefixes and to `push_number` is a live-box job;
+the looseness is a decision with its reason written in the code, not an
+oversight.
 
 `PostField.is_lock` (`data_type.py:97`) is what the site reports for a closed
 article, and the write path turns the same situation into `CantResponse`
@@ -210,9 +217,13 @@ simply gone.
 (`exceptions.py:5`). Everything is importable as `PyPtt.<Name>`
 (`__init__.py:7`). Messages come from `lang_zh_TW.py` / `lang_en_US.py` through
 `i18n.init` (`i18n.py:28-56`), so the *text* depends on the `language`
-constructor keyword while the *class* does not — M1-c must branch on the class,
-never on the sentence (the lesson ⑥ already recorded for a "spelling that meant
-the opposite").
+constructor keyword while the *class* does not — and M1-c did branch on the
+class, never on the sentence: the tables in
+`soc/platforms/ptt/providers/__init__.py` classify by `type(e).__name__`, for the
+reader and the writer alike (the lesson ⑥ already recorded for a "spelling that
+meant the opposite"). The keyword/class split itself is untouched by the push
+path, whose login passes only `ptt_id`/`ptt_pw`; it stays open for `post` and
+`mail`, which do take sign-file and anonymous keywords.
 
 **Needs login / credential state (never a retry; the site is fine, we are not):**
 
@@ -243,7 +254,8 @@ several should stop the run):**
 | `MultiThreadOperated` | `:137` | another session of the same account is live (`_api_util.py:772`); PTT is single-session, and `kick_other_session` (`PTT.py:220`, `_api_loginout.py:59-62,98`) decides whether we kick it |
 
 **Content or permission rejected by the site (a retry of the same text is a
-wasted attempt — this is the `block`/`hold` material for M1-c):**
+wasted attempt — material M1-c has partly handled at the wire, and which still
+waits to become gate `block`/`hold` checks):**
 
 | class | line | meaning |
 |---|---|---|
@@ -289,8 +301,18 @@ Offline, today, in this repo:
 | 推/噓/→, 發文, 回文, 刪除, 站內信, P 幣 | `comment`, `post`, `reply_post`, `del_post`, `mail`, `give_money` (§3) |
 | read-back verification, the 42-byte split behaviour on a real narrow board, `min_interval_between_comments` for a real board, `NoFastComment`, `UseTooManyResources`, `TwoFactorAuthRequired` | all site-shaped; none reproducible without a session |
 
-M1-c inherits two obligations from this inventory: **branch on exception
-classes, not on i18n text** (§4), and **never assume a push of over 42 bytes is
-one push** (§3). Both are encoded as pack knobs/atoms in
-`soc/platforms/ptt/__init__.py` so the engine can hold the draft before it
+Two obligations from this inventory are now met; one half of a third is not.
+**Branch on exception classes, not on i18n text** (§4): the tables in
+`soc/platforms/ptt/providers/__init__.py` classify by `type(e).__name__`, and the
+reader and the writer share that one classification. **Never assume a push of
+over 42 bytes is one push** (§3): enforced upstream of the writer, because the
+pack's byte atom answers `block` and an over-limit draft never reaches
+`publish.py` — the writer says so in its own docstring instead of re-deriving a
+budget that is the pack's to own. What is still open is the middle of that
+promise: the site answers listed below (a board's minimum interval, a locked
+thread) become reason words at the wire — `rate_limited:`, `needs_human:` — and
+are not yet gate checks run before the draft is queued. A table of site answers is
+not a policy until something reads it before the wire. Both obligations are still
+encoded as pack knobs/atoms in `soc/platforms/ptt/__init__.py` so the engine can
+hold the draft before it
 costs an attempt.
