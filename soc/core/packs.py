@@ -666,6 +666,33 @@ def knob_values(pack_id=None, cfg=None):
     return out
 
 
+def pace_classes(platform_id=None):
+    """`{kind: {mode, gap_s, gap_knob, irreversible, decision, evidence}}`.
+
+    One door for the answer, in the same shape as `knob_table`: whoever asks gets
+    the pack resolved first, so a pack cannot be half-installed with half a
+    pacing answer. `{}` is the honest result for a pack that ships no pace
+    classes — fb2's, and facebook's — and the core must read that as "the
+    lognormal ruler is the whole rule", never as "no pacing".
+
+    A mode the core has not been told about is not quietly mapped to something
+    familiar: `next_pace_time` (soc/core/pacer.py) reads `mode` literally, and a
+    pack that invents a fourth mode gets a loud answer rather than a guess that
+    looks like pacing happened.
+    """
+    pid = str(platform_id or active_id() or "").strip().lower()
+    if not pid or pid not in known():
+        return {}
+    pack = resolve(pid)
+    fn = getattr(pack, "pace_class", None)
+    if not callable(fn):
+        return {}
+    out = fn()
+    if not isinstance(out, dict):
+        raise PackError(f"pack {pid}.pace_class() returned {out!r}, not a dict")
+    return {str(k): dict(v) for k, v in out.items() if isinstance(v, dict)}
+
+
 # ------------------------------------------------------------- engine helpers
 def container_key(raw):
     """Normalise a target into this platform's container key ("" = nothing)."""

@@ -104,3 +104,84 @@ def test_a_pace_class_floor_and_the_dial_it_names_are_one_number():
     assert dialless == ["mail", "money", "reply"], (
         f"which kinds still have a floor with no dial is a claim about the pack; "
         f"got {dialless}")
+
+def test_the_pack_answer_reaches_the_pacer_and_the_runner(tmp_path):
+    """A dial an operator can turn, and a floor the engine can be shown to know.
+
+    Two halves are checked together because the law is one sentence: the pack
+    answers, the pacer asks. Checking only one of them leaves a gap where a
+    declared number and an ignored number look identical from the file.
+    """
+    from pathlib import Path
+
+    from soc.core import config as config_mod
+    from soc.core.pacer import Pacer
+    from soc.core.packs import pace_classes
+    from soc.core.state import State
+
+    root = Path(__file__).resolve().parents[1]
+
+    # the accessor's own law: no classes is a real answer, an unknown pack is a
+    # silence that must not raise, and the core reads modes literally
+    assert pace_classes("facebook") == {}, (
+        "facebook must still ship no pace classes, or fb2's ruler is no longer "
+        "the whole rule for it")
+    assert pace_classes("nosuchpack") == {}, (
+        "an unknown platform contributes nothing here; the one place that "
+        "judges a typo stays the place that already says so")
+    pc = pace_classes("ptt")
+    assert pc["push"]["gap_knob"] == "min_push_gap_s", pc["push"]
+    assert pc["post"]["mode"] == "immediate", pc["post"]
+
+    cfg = config_mod.load(str(root / "config" / "ptt.example.toml"),
+                          state=str(tmp_path / "st"))
+    st = State(cfg.paths.db, tz=cfg.tz, platform=cfg.platform)
+    p = Pacer(cfg, st)
+    assert p.pace_floor("push") == (30.0, False), p.pace_floor("push")
+    assert p.pace_floor("comment") == (30.0, False), (
+        "the core's own spelling of the same act must not be told 'unknown'")
+    assert p.pace_floor("post") == (600.0, True), p.pace_floor("post")
+    assert p.pace_floor("nosuchkind") == (0.0, False)
+    assert p.pace_floor("") == (0.0, False)
+
+    # the dial, not the class, is what an operator turns: the shipped example
+    # plus one extra line has to change the floor it answers, or the file is
+    # decoration
+    text = (root / "config" / "ptt.example.toml").read_text(encoding="utf-8")
+    text = text.replace("require_read_back = true",
+                        "require_read_back = true" + chr(10) + "min_push_gap_s = 45",
+                        1)
+    (tmp_path / "c.toml").write_text(text, encoding="utf-8")
+    cfg2 = config_mod.load(str(tmp_path / "c.toml"), state=str(tmp_path / "st2"))
+    p2 = Pacer(cfg2, State(cfg2.paths.db, tz=cfg2.tz, platform=cfg2.platform))
+    assert p2.pace_floor("push") == (45.0, False), p2.pace_floor("push")
+    assert p2.pace_floor("post") == (600.0, True), (
+        "the push dial must not leak onto the 發文 floor")
+
+
+def test_the_floor_only_ever_raises_the_wait_and_immediate_keeps_it():
+    """The whole scheduling decision, asked without a database or a provider.
+
+    Three lines inline in a send loop is where a rule like this hides, so the
+    rule is a function and the loop calls it.
+    """
+    from soc.core.shared.queue.runner import next_pace_time as nxt
+
+    # 100 + max(42, 0): an earlier draft of this line expected 140, which was my
+    # arithmetic, not the code's — the failure was in the test, so the test was
+    # fixed and the function was left alone
+    assert nxt(100.0, 42.0) == 142.0, "fb2's ruler alone: nothing was added"
+    assert nxt(100.0, 42.0, 30.0) == 142.0, (
+        "a floor lower than the ruler must not shorten fb2's wait")
+    assert nxt(100.0, 5.0, 30.0) == 130.0, (
+        "a site interval the ruler happened to roll under is not a licence")
+    assert nxt(100.0, 900.0, 600.0, True) == 700.0, (
+        "an immediate act drops the random sample, never the floor")
+    assert nxt(100.0, 1500.0, 30.0, False) == 1600.0
+
+    # and the wiring stays a wiring: the queue's own answer when no pack speaks
+    from soc.core.shared.queue.runner import Runner
+
+    assert "pace_floor" in Runner.__init__.__code__.co_varnames, (
+        "the runner must keep a pack floor as an optional seam; without it fb2 "
+        "and every packless platform take the old path unchanged")

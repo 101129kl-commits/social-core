@@ -133,12 +133,18 @@ class Pacer:
         # second spelling, in front of a round — which is exactly how the
         # vocabulary law drifted two slices ago. An operator whose platform name
         # is wrong gets one diagnostic, not a traceback from pacing.
-        pack_caps = {}
+        pack_vals = {}
         if cfg.platform in set(packs.known()):
-            pack_caps = (packs.knob_values(cfg.platform, cfg)
-                         .get("send_caps") or {})
+            pack_vals = packs.knob_values(cfg.platform, cfg)
+        pack_caps = pack_vals.get("send_caps") or {}
         caps, total, self.cap_origin = merge_caps(written, core_total,
                                                   pack_caps, cfg.platform)
+        # The pack's pace classes and the dial values they name are read once per
+        # deployment, not once per action: an operator's `[ptt] min_push_gap_s =
+        # 45` must mean the same thing to every send in this run, and reading it
+        # per action would let one send answer to a half-edited file.
+        self._pace = packs.pace_classes(cfg.platform)
+        self._pace_vals = pack_vals
         self.budget = Budget(str(st.path), self.identity,
                              daily_cap=int(self.limits.daily_comment_cap),
                              hourly_soft_cap=int(self.limits.hourly_soft_cap),
@@ -163,8 +169,43 @@ class Pacer:
                 self.store, self.identity, self.writers.executor,
                 audit=self.audit, sampler=self.sampler, budget=self.budget,
                 window=self.window, max_attempts=self.max_attempts,
-                now_fn=self._now_fn, rng=self._rng)
+                now_fn=self._now_fn, rng=self._rng,
+                pace_floor=self.pace_floor)
         return self._runner
+
+    # --------------------------------------------------------------- pacing
+    def pace_floor(self, kind):
+        """`(floor_seconds, immediate)` for one action kind, the pack's answer.
+
+        fb2 ships no pace classes and the facebook pack declares no knobs, so a
+        facebook deployment gets `(0.0, False)` and paces exactly as it did
+        before any of this existed: a pack's floor is an addition to fb2's
+        lognormal ruler, never a replacement for it, and the pacing guardians
+        (test_pacing_layers, test_pacing_distribution) are the evidence that
+        nothing was retuned here.
+
+        `immediate` comes from the pack saying "this act does not ride the
+        lognormal clock"; the floor still applies, because a site interval is not
+        a preference a random gap can satisfy.
+
+        The coarseness is stated rather than hidden. One identity is one login
+        and one clock, so a floor raised for one class also defers every other
+        class on this identity, while PTT's real intervals are per board. The
+        core cannot model that with a single timestamp, and splitting the clock
+        would let one account push twenty boards at once and still claim it is
+        inside its own pacing — so the coarse answer is the honest one, and the
+        limit belongs in the sentence, not in a silent optimisation.
+        """
+        row = self._pace.get(str(kind or "")) or {}
+        if not row:
+            return 0.0, False
+        floor_s = float(row.get("gap_s") or 0.0)
+        knob = str(row.get("gap_knob") or "")
+        if knob:
+            # the dial wins when it exists; the class number is what the dial's
+            # default was built from, and a check keeps the two from drifting
+            floor_s = float(self._pace_vals.get(knob, floor_s))
+        return floor_s, str(row.get("mode") or "") == "immediate"
 
     # ----------------------------------------------------------------- drain
     def drain(self, max_actions=None):
@@ -336,6 +377,11 @@ class Pacer:
             "total_daily_cap": int(self.budget.total_cap),
             "send_caps": dict(getattr(self.budget, "caps", {}) or {}),
             "cap_origins": dict(getattr(self, "cap_origin", {}) or {}),
+            "pace_floors": {k: float(v.get("gap_s") or 0.0)
+                            for k, v in (getattr(self, "_pace", {}) or {}).items()},
+            "pace_immediate": sorted(k for k, v
+                                     in (getattr(self, "_pace", {}) or {}).items()
+                                     if str(v.get("mode") or "") == "immediate"),
             "caps_left_today": self.budget.caps_remaining(now),
             "hourly_soft_cap": int(L.hourly_soft_cap),
             "median_gap_s": float(L.median_gap_s),

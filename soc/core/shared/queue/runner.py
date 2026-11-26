@@ -31,10 +31,29 @@ class Permanent(Exception):
     pass
 
 
+def next_pace_time(now, sample, floor_s=0.0, immediate=False):
+    """When the next send may go, given the ruler's sample and the pack's floor.
+
+    Kept as a plain function because it is the whole decision and it must be
+    testable without a database, a provider or a clock: three lines inline in a
+    loop are where a rule like this hides.
+
+    The floor only ever raises the wait — fb2's ruler stays fb2's ruler, and a
+    pack that names no floor changes nothing at all. `immediate` drops the
+    lognormal sample (a pack saying "this act does not ride the random clock",
+    which is PTT's answer for a 發文) but keeps the floor: a site interval is not
+    a preference a random gap can happen to satisfy.
+    """
+    base = float(now)
+    if immediate:
+        return base + max(0.0, float(floor_s or 0.0))
+    return base + max(float(sample), float(floor_s or 0.0))
+
+
 class Runner:
     def __init__(self, store, identity, executor, *, audit, sampler=None,
                  budget=None, window=None, max_attempts=3, rng=None,
-                 now_fn=time.time):
+                 now_fn=time.time, pace_floor=None):
         self.store = store
         self.identity = identity
         self.executor = executor
@@ -47,6 +66,11 @@ class Runner:
         # reproducible on its own seed, window jitter must not steal it
         self.rng = rng or random.Random()
         self._now = now_fn
+        # the platform pack's answer, asked per action kind: (floor_seconds,
+        # immediate). None keeps the old behaviour exactly, which is what fb2 and
+        # every pack without pace classes gets; passing a callable is the pack
+        # speaking, not the queue deciding for it.
+        self.pace_floor = pace_floor
 
     def _log(self, event, action, **kw):
         self.audit.write({"event": event, "id": action.id,
@@ -139,8 +163,14 @@ class Runner:
             st.finish(action.id, result)
             self._log("done", action, result=str(result))
             if self.sampler:
-                self.store.set_pace_until(self.identity,
-                                          self._now() + self.sampler.sample())
+                gap = float(self.sampler.sample())
+                floor_s, immediate = 0.0, False
+                if self.pace_floor is not None:
+                    pair = self.pace_floor(action.kind)
+                    floor_s, immediate = (float(pair[0]), bool(pair[1]))
+                self.store.set_pace_until(
+                    self.identity,
+                    next_pace_time(self._now(), gap, floor_s, immediate))
             return True
         return False
 
