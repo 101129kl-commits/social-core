@@ -977,7 +977,7 @@ two rows in one queue.
     0 failed / 0 skipped in three identical full runs; 59 checks green across the
     five PTT and pack files in any combination and order; deployment untouched
     (23 checks, the same five not-ok rows, 0 bytes on stderr); no added line over
-    88 characters, counted with python `len()` rather than byte-based `awk`.
+    88 characters, counted with python `len()` rather than byte-based `awk`. 本刀另出貨 `config/ptt.example.toml`：它的讀取綁定刻意用**離線檔讀器**，所以一個新副本不必先拿到帳號就能把骨架跑起來；它的 `[ptt]` 鍵全部經過載入器驗證（載入器不認識的 pack 鍵會直接 raise），而這份範例正是這樣被修對的——它原本帶了一個 `[scout] post_kind_list`，但核心從來沒有這個鑰（`ScoutCfg` 沒有它、也不在 `[scout]` 允許清單、沒有任何讀器消費它），文件本來就把它寫成「要登入才從 `get_board_info` 讀得到的看板事實」，所以這次錯的是我帶過來的筆記、不是文件（記憶不等於樹，本專案第三次）。範例只證明「PTT 部署可被載入、綁定落在 pack 給得出的目的上」，不證明實機寫入，也不證明整輪跑過（那一刀還沒做）
 
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,

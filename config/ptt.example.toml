@@ -1,0 +1,45 @@
+# PTT 部署範例 —— 複製成 config/config.toml(或讓 SOC_HOME 指向一個 PTT 的 state 根),
+# 然後填憑證、換看板名。這裡給的是**離線可跑**的讀取綁定,目的是讓一個新副本
+# 不必先拿到帳號就能把整輪跑起來(讀檔 -> 產稿 -> 閘 -> 排程 -> 送出)。
+#
+# 這份檔案只證明一件事:一個 PTT 部署能被核心載入、綁定與節奏都落在平台上。
+# 它**不**證明實機寫入 —— 那要用真實帳號與同 IP 的手動 2FA(docs/DEFERRED-NEXT-ROUND.md D7)。
+# 已完成與未證的完整清單在 docs/PROTOCOL.md §13 rows 18-20。
+
+[platform]
+id = "ptt"
+
+[persona]
+id = "ptt-demo"
+display_name = "範例帳號"
+
+# 讀取綁定刻意用離線檔讀器:换成 "ptt" 就是線上看板,但那时没有憑證會回報
+# needs_credentials(不是 rate_limited —— 帳號密碼錯不會被寫成被限速 ✓)。
+[read]
+feed = "ptt_file"
+comments = "ptt_file"
+
+# 寫入綁定四個 push 家族的目的。post/mail/delete/money 也能綁(pack 的 bind_names
+# 允許),但那個路徑還沒接,綁了會在送出時回報 precondition: 並明說「沒有发出」,
+# 絕不會回「已送出」骗人。
+[write]
+push = "ptt"
+boo = "ptt"
+arrow = "ptt"
+comment = "ptt"
+
+# 這裡**沒有** [scout] post_kind_list:核心沒有這個鑰(不在 ScoutCfg、也不在
+# [scout] 的允許清單),也沒有讀器消費它。`post_kind_list` 是從看板得來、要登入才讀
+# 得到的事實(get_board_info),不是操作者能設的設定 —— 清單缺失時 pack 的前綴 atom
+# 因此答 hold 而不是 allow。要讓巡邏與寫入口徑一致,用的是下面 [ptt] 那個覆蓋值。
+[ptt]
+# 憑證只能寫在這裡:fb2 的 provider 綁定有 env="VAR" 那條路,但平台自己的表在
+# ⑤ 明確禁止 env=(同一條規則不给第二種拼法),所以這裡沒有環境變數的捷徑。
+# 檔案裡放明文密碼 = 这是部署者自己的撿選責任,這份範例不自動幫你遮。
+ppt_id = "CHANGE-ME"
+ppt_pw = "CHANGE-ME"
+boards = ["Gossiping"]
+# 寫入者標記文章用哪幾類,必須與 [scout] 巡邏認定的種類一致,否則 patrol 巡邏的
+# 文章會和 writer 要回讀的文章不是同一批。
+read_post_kind = "1,4"
+post_kind_list = "3"
