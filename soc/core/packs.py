@@ -80,10 +80,52 @@ OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
                       # the core to host one platform's vocabulary again — ③'s
                       # whole argument, one layer up.
                       "knobs",
-                      "pace_class")
+                      "pace_class",
+                      # M1-c: which names may appear as `[read]`/`[write]` keys.
+                      # The core's own purpose list is the vocabulary it grew up
+                      # with (Facebook's), and a PTT deployment could not bind a
+                      # writer for a push until the pack got a say — see the
+                      # purpose law in soc/core/config.py.
+                      "bind_names")
 
 
 OPTIONAL_STRS = ("voice",)      # which output accent the pack speaks (⑤)
+
+
+def bind_names(platform_id):
+    """The `[read]`/`[write]` key names a platform's own pack allows.
+
+    The core's defaults are the vocabulary it grew up with — Facebook's
+    `page_comment`, `group_post`, `react`. Before M1-c the purpose law checked
+    against that list and nothing else, so `[write] push = "ptt"` was refused as
+    an unknown purpose while the config loaded: a PTT deployment could not bind a
+    writer for a push at all, which made PTT publishing impossible by law rather
+    than by omission, and nobody said so out loud (the answer was a ValueError at
+    load, not a diagnostic). The names a platform may bind now come from that
+    platform's pack — ③'s containers, ④'s hard rules, ⑥'s dials, and the write
+    vocabulary, again.
+
+    A pack that says nothing contributes nothing, so a mistyped `[platform] id`
+    still cannot make a bad key legal: the law stops being one platform's
+    vocabulary without becoming permission. Garbage from a pack shows up as an
+    unknown-purpose refusal at the door, which is the loud direction.
+    """
+    try:
+        manifest = resolve(str(platform_id or "").strip().lower())
+    except Exception:
+        return {}
+    hook = getattr(manifest, "bind_names", None)
+    if not callable(hook):
+        return {}
+    table = hook() or {}
+    if not isinstance(table, dict):
+        return {}
+    out = {}
+    for sect in ("read", "write"):
+        got = table.get(sect)
+        if got:
+            out[sect] = {str(v).strip().lower() for v in got}
+    return out
 
 
 class PackError(Exception):

@@ -492,12 +492,19 @@ def load(config=None, state=None, data=None, env=True):
                     for i, a in enumerate(raw.get("account", []))
                     if isinstance(a, dict)}
     c.identities.setdefault(c.identity, {"id": c.identity, "kind": "browser"})
-    for sect, known in (("read", ("feed", "comments", "replies", "profile",
-                                  "default")),
-                        ("write", ("comment", "reply", "post", "react",
-                                   "page_comment", "group_comment",
-                                   "reply_comment", "group_post", "page_post",
-                                   "no_send", "default"))):
+    # The names a platform may bind are now its pack's answer, not a constant
+    # in this file (see soc/core/packs.py::bind_names for why the law moved).
+    from . import packs as _packs        # late: the registry reads entry points,
+    core_names = {                       # and a pack can only be resolved while
+        "read": ("feed", "comments", "replies", "profile", "default"),
+        "write": ("comment", "reply", "post", "react", "page_comment",
+                  "group_comment", "reply_comment", "group_post", "page_post",
+                  "no_send", "default"),
+    }
+    extra = _packs.bind_names(str((raw.get("platform") or {})
+                                  .get("id") or ""))
+    for sect in ("read", "write"):
+        known = set(core_names[sect]) | extra.get(sect, set())
         table = dict(raw.get(sect) or {})
         for k in table:
             if k not in known:

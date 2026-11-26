@@ -311,10 +311,22 @@ def test_this_path_never_imports_pyptt(ptt):
     """The offline reader must not need the optional extra. If a module-level
     `import PyPtt` crept in, every one of these checks would pass on this box
     (PyPtt is installed here) and fail on a box without it — so what is
-    asserted is that the ingest path never touched it at all."""
+    asserted is that the ingest path never touched it at all.
+
+    The assertion measures the patrol rather than the whole process. The first
+    version asserted `"PyPtt" not in sys.modules`, which made this check depend on
+    what some other test file had imported first — a fact about test order, not
+    about the code under test — and it went red in M1-c once the write-side tests
+    began importing a module that itself pulls PyPtt. What the promise really says
+    is narrower and stronger: this patrol never reached for PyPtt, whatever else
+    the process has already done.
+    """
+    before = set(sys.modules)
     _patrol(ptt)
-    assert "PyPtt" not in sys.modules, sorted(
-        m for m in sys.modules if m.lower().startswith("pyptt"))
+    grown = sorted(m for m in set(sys.modules) - before
+                   if m.lower().startswith("pyptt"))
+    assert not grown, ("the ingest path pulled PyPtt into this process: "
+                       + ", ".join(grown))
 
 
 def test_the_reader_is_registered_and_the_core_still_blind(monkeypatch):

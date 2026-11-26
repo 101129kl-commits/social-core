@@ -403,6 +403,45 @@ def _deploy(tmp_path, name, tables_extra=""):
     return cfg_mod.load(config=str(conf), state=str(home / "state"))
 
 
+def test_the_write_vocabulary_is_the_packs_answer_not_a_core_constant():
+    """M1-c found that `[write] push = "ptt"` was refused at config load: the
+    purpose law knew only Facebook's write names, so publishing on PTT was
+    impossible *by law* rather than by omission — and the only sound of it was a
+    ValueError during config load, not a diagnostic anyone would have read as a
+    deployment problem.
+
+    What is guarded here is that the move changed nothing for fb2: Facebook's own
+    pack declares exactly the names the core used to ship, so no deployment gains
+    or loses a binding because the list changed address, and a pack that says
+    nothing (an unknown `[platform] id`) still cannot make a bad key legal — the
+    law stops being one platform's vocabulary without becoming permission. Only
+    platform-independent registry facts live here, because the pack registry is
+    module state that other tests shuffle (see the note below); the PTT side of
+    the same law is proven by a real config load, not by reading a table.
+
+    One thing this does NOT claim: the core's own defaults still apply to every
+    platform, so a PTT deployment can also bind `page_comment`. Withdrawing the
+    core list per platform is M2's question, and this file states what is true
+    now rather than what we would like it to be.
+    """
+    fb = packs.resolve("facebook").bind_names()
+    assert set(fb["write"]) == {"comment", "reply", "post", "react",
+                                "page_comment", "group_comment",
+                                "reply_comment", "group_post", "page_post"}, fb
+    assert packs.bind_names("facebook")["write"] >= set(fb["write"])
+    # No PTT asserts here on purpose. An earlier version of this check asked the
+    # registry for ptt's names, and it passed in the whole-suite order and failed
+    # in a five-file subset — the pack registry is module state that other tests
+    # register and unregister, so a check that leans on it is green by luck of
+    # ordering, not by construction. That fact is proven where it is actually
+    # used: tests/test_ptt_publish.py's send-path check loads a real config
+    # containing `[write] push = "ptt"`, and the loader only accepts that key if
+    # the pack's declared names are in the union — which is the law obeyed, not a
+    # description of a table.
+    assert packs.bind_names("no-such-platform") == {}, \
+        "a mistyped [platform] id must not make a bad key legal"
+
+
 def test_a_pack_the_core_has_never_seen_drives_the_scope_machinery(tmp_path,
                                                                    ptt_pack):
     cfg = _deploy(tmp_path, "ptt-deploy", '[platform]\nid = "ptt"\n')

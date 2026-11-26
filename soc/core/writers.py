@@ -209,10 +209,17 @@ class Writers:
         status = getattr(res, "status", "ok") or "ok"
         note = getattr(res, "note", "") or ""
         if status == "unverified":
+            # Neutral wording, on purpose. The old sentence said "in the DOM"
+            # and told the reader to "look at the profile", which was Facebook's
+            # platform speaking: on a PTT send it would have sent a human to a
+            # Facebook profile instead of the article. The core states the rule
+            # (no blind retry, because the send may already have landed); where
+            # to look is the provider's own sentence, carried in `note` — the
+            # same division as the byte budget and the container grammar.
             raise NeedsHuman(
-                "sent but not verifiable in the DOM — look at the profile "
-                "before retrying (a blind retry can double-post): "
-                f"{note}")
+                "sent but the provider could not verify it — check the "
+                "provider's own note below before retrying (a blind retry can "
+                f"double-post): {note}")
         return f"{name}:{getattr(res, 'ref', '') or status}{'; ' + note if note else ''}"
 
     # --------------------------------------------------------------- health

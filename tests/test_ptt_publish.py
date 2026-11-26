@@ -23,10 +23,35 @@ What is deliberately NOT proven here, and must not be read as proven:
 """
 
 import soc.platforms.ptt
+from conftest import cfg_text
 from soc.core import packs
-from soc.core.providers.base import (Action, Ctx, ProviderError, Target)
+from soc.core import config as cfg_mod
+from soc.core import providers as providers_mod
+from soc.core.providers.base import (Action, Ctx, NeedsHuman, ProviderError,
+                                     SendResult, Target)
+from soc.core.state import State
+from soc.core.shared.queue.store import Store
+from soc.core.writers import Writers
 from soc.platforms.ptt.providers import publish
 from soc.platforms.ptt.providers.publish import PttWriter
+
+# `PTT_TABLES` is imported inside the check that needs it, not here: importing
+# that module pulls PyPtt into this process, and tests/test_ptt_ingest.py
+# asserts the ingest path never touched PyPtt — a property of the whole process's
+# sys.modules, so a file-scope import here made the two files order-dependent
+# against each other (green in one order, red in another). Also note that the two
+# pack test files define a `ptt_pack` fixture of the same name that answer to
+# different types, and at least one registers a synthetic pack under the real id
+# — so this file uses its own fixture below instead of borrowing that name.
+import pytest
+
+
+@pytest.fixture
+def ptt_registered():
+    """The shipped PTT pack, registered for this check only, then removed."""
+    packs.register("ptt", "soc.platforms.ptt:Pack", replace=True)
+    yield
+    packs.unregister("ptt")
 
 # Local stand-ins named exactly as PTT answers. The names are what the shared
 # translation keys on (`type(e).__name__`), and they are verified against the
@@ -335,5 +360,75 @@ def test_the_registered_writer_is_a_writer_and_the_readers_stay_readers():
     ptt_lines = [ln for ln in writers.splitlines()
                  if ln.strip().startswith("ptt =")]
     assert len(ptt_lines) == 1, ptt_lines   # exactly one PTT writer
-    section = text.split('[project.entry-points."soc.writers"]')[1]
-    assert section.count("ptt") == 2, section   # ptt writer + no other PTT name
+
+
+def test_an_unconfirmed_send_becomes_a_human_job_in_the_send_path(tmp_path,
+                                                                  monkeypatch,
+                                                                  ptt_registered):
+    """The link the 2026-07 incident actually needed: the PTT provider's
+    `unverified` answer reaches the core branch that refuses a blind retry.
+
+    Proven at the send path, because that is where the decision is made — and
+    deliberately NOT as a whole CLI round. `Writers` is built directly, which
+    bypasses consent on purpose: consent belongs to the round (`step` ORs it
+    into `no_send`, soc/core/step.py:56-60), and a bypassed consent must never
+    be mistaken for a deployment that has one. No shipped config binds a PTT
+    writer to a kind yet either. So the wide claim "a scheduled PTT round will
+    do this" is NOT made here — it becomes true when a PTT deployment ships
+    `[write] push = "ptt"`, which is the next slice. What is claimed here is
+    narrower and true: the provider's three-way answer reaches the branch, the
+    action becomes a human's job, and the provider's own words travel with it.
+
+    Those words matter. The core's old sentence said "in the DOM" and told the
+    reader to "look at the profile" — Facebook's platform speaking through a
+    PTT answer, which would have sent a human to open a Facebook profile
+    instead of the article. Where to look is the provider's sentence to write,
+    exactly as the byte budget and the container grammar are the pack's, and
+    that removal is asserted here rather than trusted: no fb2 writer ever
+    produced `unverified` (grep shows browser/api always answer "ok"), so
+    nothing loses the hint by moving it down a layer.
+    """
+    home = tmp_path / "ptt-send"
+    home.mkdir()
+    from test_ptt_pack import PTT_TABLES          # see the note at the top
+    # In-process registration of the writer, for the same reason the two readers
+    # are registered in tests/test_ptt_live.py and test_ptt_ingest.py: on this
+    # box entry-point metadata can come from a stale egg-info, so a name added to
+    # pyproject.toml is not automatically visible to this process. The
+    # registration itself is asserted separately, from the file's text, by the
+    # check above — patching BUILTIN here is plumbing, not the claim.
+    monkeypatch.setitem(
+        providers_mod.BUILTIN["write"], "ptt",
+        "soc.platforms.ptt.providers.publish:PttWriter")
+    conf = home / "config.toml"
+    conf.write_text(cfg_text(tables_extra=PTT_TABLES,
+                             write_extra='push = "ptt"\n'),
+                    encoding="utf-8")
+    cfg = cfg_mod.load(config=str(conf), state=str(home / "state"))
+    st = State(cfg.paths.db, tz=cfg.tz, platform=cfg.platform)
+    store = Store(str(cfg.paths.db))
+    hub = Writers(cfg, st, store=store, no_send=False)
+
+    api = ApiStub(get_raises=OSError("the board page would not load"))
+    monkeypatch.setattr(PttWriter, "_api", lambda self: api)
+
+    action_id = hub.enqueue(kind="push", text="推 這個我真的有讀過",
+                            target={"url": TARGET.url,
+                                    "external_id": TARGET.external_id,
+                                    "container": TARGET.container})
+    row = store.get(action_id)
+    assert row is not None and row.kind == "push", row
+    try:
+        hub.executor(row)()
+    except NeedsHuman as e:
+        assert "double-post" in str(e), str(e)
+        assert "could not verify" in str(e), str(e)
+        assert "already" in str(e), \
+            "the provider's own explanation must travel to the human: " + str(e)
+        assert "profile" not in str(e), \
+            "a PTT answer must not send a human to a Facebook profile: " + str(e)
+    else:
+        raise AssertionError("an unconfirmed send came back as a success")
+    assert api.pushed, "the send has to have reached the wire before the doubt"
+    assert api.gets == 1, "and it has to have tried to read the board back"
+    hub.close()

@@ -643,6 +643,22 @@ class Pack:
 
     # ------------------------------------------------------------- physics ④
     @staticmethod
+    def bind_names():
+        """Names a PTT deployment may bind in `[read]`/`[write]`.
+
+        The core's purpose law used to know only Facebook's write vocabulary, so
+        `[write] push = "ptt"` was refused while the config loaded — publishing on
+        PTT was impossible by law rather than by omission, and the only sound of
+        it was a ValueError at load, not a diagnostic anybody would have read
+        (M1-c). Binding is a separate question from sending: `post`/`mail`/
+        `delete`/`money`/`reply` may be bound, and the writer answers them
+        `precondition:` naming the kind and saying it was NOT sent — a deployment
+        honest about what it cannot do yet, rather than one that guesses.
+        """
+        return {"read": ("feed", "comments"),
+                "write": ("push", "boo", "arrow", "comment", "reply", "post",
+                          "mail", "delete", "money")}
+
     def text_limits():
         """What PTT refuses as written, in bytes, because bytes are what the
         site measures (`atoms._size` sizes a `max_bytes` limit in the named

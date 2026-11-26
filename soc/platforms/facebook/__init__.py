@@ -100,6 +100,20 @@ class Pack:
 
 
     @staticmethod
+    def bind_names():
+        """Names this platform may bind in `[read]`/`[write]`.
+
+        Facebook's is the vocabulary the core grew up with, declared here rather
+        than hardcoded there. The union in `config.py` comes out identical, so no
+        fb2 deployment gains or loses a binding because of this move — and a test
+        asserts the declared list still covers every name the core used to ship,
+        so the copy cannot quietly shrink later.
+        """
+        return {"read": ("feed", "comments", "replies", "profile"),
+                "write": ("comment", "reply", "post", "react", "page_comment",
+                          "group_comment", "reply_comment", "group_post",
+                          "page_post")}
+
     def text_limits():
         """Facebook's answer to "what will the site refuse as written" is an empty
         table, and the empty table is a decision rather than an oversight.
