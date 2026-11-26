@@ -69,14 +69,15 @@ def test_the_shipped_ptt_example_loads_and_every_setting_it_carries_is_read():
     problems = list(cfg.problems())
     ghosts = sorted(p for p in problems
                     if "unknown key" in p or "does nothing" in p)
-    # exactly one ghost is tolerated, and it is a recorded DEFECT of the advisory
-    # layer rather than of the example: knobs.py still validates [write] keys
-    # against fb2's old vocabulary, so it calls push/boo/arrow unknown even
-    # though the load-time law accepts them (step (2) taught that law
-    # `Pack.bind_names`). This assertion is written as an equality on purpose:
-    # when that layer learns the pack answer, this check goes red and forces the
-    # exception to be deleted, instead of leaving a silent allowance behind.
-    assert len(ghosts) == 1 and ghosts[0].startswith("[write] unknown key(s)"), ghosts
+    # no ghost at all. The one ghost used to be tolerated here — knobs.py calling
+    # push/boo/arrow unknown keys — is gone, because the advisory now unions its
+    # vocabulary with packs.bind_names: the same pack answer the load-time law
+    # (config.py) already used, and the drift existed precisely because each place
+    # kept its own copy of the names. Still written as an equality, now on the
+    # empty set, so that losing the pack answer makes this red again instead of
+    # quietly excusing a ghost it once allowed.
+    assert ghosts == [], (
+        f"the advisory reports a ghost key on the PTT example: {ghosts}")
     stray = [p for p in problems if p not in ghosts and "provider" not in p]
     assert not stray, (
         "the example carries a problem nobody can blame on registration: "

@@ -981,7 +981,7 @@ two rows in one queue.
 
 順帶修掉本節上一版的錯誤宣稱：載入器**不會**拒絕未知的 pack 鍵，它把整張 `[ptt]` 原樣收進 raw，只有勸告層 `cfg.problems()` 把它列成 unknown key —— 換言之放錯地方的設定會**靜靜躺在檔案裡、誰也不讀**（看起來像設定、行為像沒發生，與 `post_kind_list` 同一種危險）。範例現在只放 pack 已驗證表裡的鍵，而且每個開關的值都必須等於 pack 宣告的預設（測試逐個比對，免得範例不自覺把閘門放弱、或替操作者動了節奏數字）。另外記一個真實陷阱：讀者與寫入者共用一張以 provider 名字為鍵的 opts 表，所以只有寫入者收的鍵（`require_read_back`）若寫進 `[providers.ptt]`，一旦同名也被綁為讀者就會被讀器拒絕 —— 範例因此把開關留在 `[ptt]`，共用表裡只放兩者都收的 `secret_env`。
 
-還有一個**尚未修的法律缺口**：勸告層（`knobs.py`）仍用 fb2 的舊詞彙驗 `[write]` 鍵，所以它把 `push/boo/arrow` 說成 unknown，儘管載入時那條法律早已接受它們（M1-c 的 `bind_names`）。範例的檢查把「只能剩這一條 ghost」寫成**等式**，於是那個層學會 pack 答案的那一天這條會轉紅、逼例外被刪掉，而不是留一個靜靜的放行。
+上一版記下的**法律缺口已修** ✓：勸告層（`knobs.py`）過去用 fb2 的舊詞彙驗 `[read]/[write]` 鍵，於是把 `push/boo/arrow` 說成 unknown，儘管載入層（`config.py`）早在 M1-c 就接受它們 —— **兩處各自留一份詞彙正是它們漂移的原因** ✓,現在 pack 那半的名字由 `packs.bind_names` 一处計算 ✓、兩層共用 ✓(各層自己的核心名字留在原地 ✓ 因為會隨平台改變的就是 pack 那半 ✓ 所以它絕不能複製 ✓)。範例的檢查也從「只能剩這一條 ghost」改成**對空集合的等式** ✓：上一版特意寫成等式而不是放行清單 ✓,所以在缺口修掉的那一天它如約轉紅 ✓、逼我把例外删掉 —— 這段就是那一天的記錄 ✓。範例現在剩的 3 條 problem 全是 `ptt`/`ptt_file` 未註冊的產物 ✓(這份 checkout 的 egg-info 是旧的 ✓ 已記病灶 ✓),不是範例自己的毛病 ✓;出貨的 facebook 配置仍然是 `problems = 0` ✓,合併词彙沒有弄壞它 ✓(facebook 的 union 等於原来的集合 ✓ 已有守檔 ✓)
 
 不證明：實機寫入（D7）、以及一整輪跑過 —— 剛實測 `step` 在這份範例上報 `scout.skipped = outside [scout] active_hours`、且 `persona: no active persona`（persona 是狀態側預設集，要 `persona use <preset>`，不是配置），所以整輪那一刀得先處理這兩件事
 

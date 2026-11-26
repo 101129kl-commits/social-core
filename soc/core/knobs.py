@@ -1174,8 +1174,11 @@ def _value_problem(section, key, value):
 
 def problems(cfg):
     """Unknown keys, wrong-typed values, and provider option keys that are
-    probably typos. Returns (problems, warnings): the first stops a send,
-    the second is worth reading out loud."""
+    probably typos. Returns (problems, warnings): the first stops a send, the
+    second is worth reading out loud."""
+    from . import packs as _packs       # late: the registry reads entry points,
+    # and a pack can only be resolved while the process can see them (the same
+    # lateness config.py uses for the identical reason)
     bad, warns = [], []
     legal = legal_top_level_sections()
     unknown = sorted(k for k in cfg.raw if k not in legal)
@@ -1225,8 +1228,18 @@ def problems(cfg):
     # to wonder why the platform seems to ignore its own dial.
     for sect in _all_pack_sections():
         written[sect] = cfg.raw.get(sect) or {}
+    # M1-d: the names a platform may bind are its pack's answer, and this
+    # advisory has to use the SAME answer the load-time law uses (config.py,
+    # which unions its own core names with packs.bind_names). The vocabulary
+    # drifted precisely because each place kept its own copy: the pack half is
+    # now computed by one function in one place, while each layer's own core
+    # names stay where they live — the pack answer is the part that changes per
+    # platform, so that is the part that must not be duplicated.
+    pack_names = _packs.bind_names(cfg.platform)
     for sect, row in written.items():
         legal = set(allowed(sect))
+        if sect in ("read", "write"):
+            legal |= pack_names.get(sect, set())
         ghost = sorted(k for k in row if k not in legal)
         if ghost:
             if sect in ("scout", "gate", "notify", "digest", "work", "consent",
