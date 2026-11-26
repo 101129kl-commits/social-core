@@ -38,8 +38,9 @@ def merge_caps(core_caps, core_total, pack_caps, pack_id=""):
     The tighter of the two wins, and that direction is a decision with two
     reasons rather than a habit. A site ceiling a platform needs (its own daily
     ceiling on the act it counts most) must not be erased by a human writing a
-    bigger number for a kind they were thinking about for some other reason; and a limit somebody
-    deliberately wrote down must not be loosened by a platform stating a smaller
+    bigger number for a kind they were thinking about for some other reason; and
+    a limit somebody deliberately wrote down must not be loosened by a platform
+    stating a smaller
     one it never meant as a limit. Neither direction alone is safe, so both are
     checked, and every kind keeps the provenance of whichever number won: when a
     send stops, `status` can say whose number it was answering, which is the

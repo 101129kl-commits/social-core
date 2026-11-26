@@ -96,7 +96,8 @@ def test_a_pace_class_floor_and_the_dial_it_names_are_one_number():
         if not knob:
             dialless.append(kind)
             continue
-        assert knob in knobs, f"{kind}: pace_class names a dial {knob!r} the pack never declares"
+        assert knob in knobs, (
+            f"{kind}: pace_class names a dial {knob!r} the pack never declares")
         assert int(row["gap_s"]) == int(knobs[knob]["default"]), (
             f"{kind}: floor {row['gap_s']} disagrees with [{knob}] = "
             f"{knobs[knob]['default']} — two sources, one number")
