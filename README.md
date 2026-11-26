@@ -27,7 +27,7 @@ readers、writers 與 PTT 自己的動詞**還沒接**,核心也不認識「PTT�
 
 ## 跑測試
 ```bash
-python -m pytest -q            # 184 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音、pack 旋鈕、節奏分布與可重現排程 + M1-a 的 PTT pack:容器文法與口音、七顆 `[ptt]` 旋鈕與 consent、big5 byte 上限與命名空間原子、`pace_class` 的載入時驗證,以及節奏尺改成「對照同一跑的空白輪」後的那組取樣控制、M1-b 的離線/線上讀取器與共用映射、M1-c 的 push 寫入端與「 landed / cannot tell / not there 」三口回答、把 `[read]/[write]` 可綁的名字交給 pack、M1-d 的 PTT 部署範例與透過真的 CLI 跑的整輪巡邏)
+python -m pytest -q            # 188 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音、pack 旋鈕、節奏分布與可重現排程 + M1-a 的 PTT pack:容器文法與口音、七顆 `[ptt]` 旋鈕與 consent、big5 byte 上限與命名空間原子、`pace_class` 的載入時驗證,以及節奏尺改成「對照同一跑的空白輪」後的那組取樣控制、M1-b 的離線/線上讀取器與共用映射、M1-c 的 push 寫入端與「 landed / cannot tell / not there 」三口回答、把 `[read]/[write]` 可綁的名字交給 pack、M1-d 的 PTT 部署範例與透過真的 CLI 跑的整輪巡邏)
 python -m soc.core doctor --json   # 免安裝、離線:缺什麼列什麼(含可執行順序的 punch list)
 pip install -e .                   # 装完出現三個指令:`fb2`(Facebook 口音)、`ptt`(PTT 的 envelope)、`soc`(中立形状,給跨平台工具讀)
                                    # 注意:user install 的 Scripts 目錄常常不在 PATH 上(pip 會警告),

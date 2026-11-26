@@ -30,6 +30,57 @@ from .shared.pacing.config import Limits
 from .shared.pacing.lognormal import LogNormalInterval
 from .shared.pacing.windows import ActiveWindow
 from .shared.queue.runner import Runner
+
+
+def merge_caps(core_caps, core_total, pack_caps, pack_id=""):
+    """One number per kind, from the human's `[limits]` and the platform's pack.
+
+    The tighter of the two wins, and that direction is a decision with two
+    reasons rather than a habit. A site ceiling a platform needs (its own daily
+    ceiling on the act it counts most) must not be erased by a human writing a
+    bigger number for a kind they were thinking about for some other reason; and a limit somebody
+    deliberately wrote down must not be loosened by a platform stating a smaller
+    one it never meant as a limit. Neither direction alone is safe, so both are
+    checked, and every kind keeps the provenance of whichever number won: when a
+    send stops, `status` can say whose number it was answering, which is the
+    difference between "budget exhausted" and a sentence an operator can act on.
+
+    Zero and unparseable values are skipped, not guessed at. The knob law and
+    the limits law have each already complained about such a value in their own
+    words; coercing junk into "no cap" here would make those two messages and
+    this behaviour disagree.
+    """
+    caps, origin = {}, {}
+    for kind, value in (core_caps or {}).items():
+        try:
+            caps[str(kind)] = int(value)
+            origin[str(kind)] = "[limits]"
+        except (TypeError, ValueError):
+            continue
+    try:
+        total = int(core_total) if core_total else None
+    except (TypeError, ValueError):
+        total = None
+    if total is not None:
+        origin["total"] = "[limits]"
+    label = f"[{pack_id}]" if pack_id else "[pack]"
+    for kind, value in sorted((pack_caps or {}).items()):
+        try:
+            pv = int(value)
+        except (TypeError, ValueError):
+            continue
+        if pv <= 0:
+            continue
+        if kind == "total":
+            if not total or pv < total:
+                total = pv
+                origin["total"] = label
+            continue
+        have = caps.get(str(kind))
+        if have is None or pv < have:
+            caps[str(kind)] = pv
+            origin[str(kind)] = label
+    return caps, total, origin
 from .shared.queue.store import Store
 from .util import day_str, jread
 
@@ -63,9 +114,30 @@ class Pacer:
             floor_s=float(self.limits.gap_floor_s))
         # per-kind caps arrive as [limits.send_caps]; a `total` key inside it
         # is the platform-wide day, otherwise the legacy scalar is. The kind
-        # names are the pack's vocabulary, not the core's.
-        caps = dict(self.limits.send_caps or {})
-        total = int(caps.pop("total", 0) or 0) or None
+        # names are the pack's vocabulary, not the core's — which is also why
+        # the pack's own ceilings are folded in here instead of being consulted
+        # by the platform somewhere else: one place decides the operative
+        # number, and `merge_caps` says whose number it was.
+        written = dict(self.limits.send_caps or {})
+        core_total = written.pop("total", 0)
+        from . import packs                # late, for the reason config.py and
+        # knobs.py give too: the registry reads entry points, and a pack can only
+        # be resolved while this process can see them. The deployment's own
+        # platform is named explicitly, because the process-wide active pack can
+        # be somebody else's in a test that bound one earlier.
+        # A platform this deployment does not recognise contributes nothing
+        # here. The one place that judges a mistyped `[platform] id` stays the
+        # place that already says so (`config set`, and `doctor`); making the
+        # pacer a second judge would put a second copy of that answer, in a
+        # second spelling, in front of a round — which is exactly how the
+        # vocabulary law drifted two slices ago. An operator whose platform name
+        # is wrong gets one diagnostic, not a traceback from pacing.
+        pack_caps = {}
+        if cfg.platform in set(packs.known()):
+            pack_caps = (packs.knob_values(cfg.platform, cfg)
+                         .get("send_caps") or {})
+        caps, total, self.cap_origin = merge_caps(written, core_total,
+                                                  pack_caps, cfg.platform)
         self.budget = Budget(str(st.path), self.identity,
                              daily_cap=int(self.limits.daily_comment_cap),
                              hourly_soft_cap=int(self.limits.hourly_soft_cap),
@@ -262,6 +334,7 @@ class Pacer:
             # it is
             "total_daily_cap": int(self.budget.total_cap),
             "send_caps": dict(getattr(self.budget, "caps", {}) or {}),
+            "cap_origins": dict(getattr(self, "cap_origin", {}) or {}),
             "caps_left_today": self.budget.caps_remaining(now),
             "hourly_soft_cap": int(L.hourly_soft_cap),
             "median_gap_s": float(L.median_gap_s),
