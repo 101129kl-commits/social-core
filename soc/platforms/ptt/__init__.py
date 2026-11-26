@@ -38,9 +38,11 @@ What the pack owns, by the law each piece was added under:
   clock, which are bound by a *site* interval (`NoFastComment` is not a
   preference, it is the board's `min_interval_between_comments`), and which
   are irreversible enough that the gate should ask a human by default.
-  **The core does not consume `pace_class()` yet** — M1-c does. It is declared
-  now, and validated at load, so that the day the pacer asks the question the
-  answer already exists and already came from the platform.
+  **The pacer asks it now** (M1-d): `packs.pace_classes()` resolves the pack,
+  `Pacer.pace_floor()` reads one answer per deployment rather than one per
+  action, and `next_pace_time` turns it into a send time. What the pack still
+  cannot get is per-board granularity: one identity is one login and one
+  clock, so a floor raised for one class defers the others on that identity.
 
 Deliberately not here: readers, writers, providers, PTT's verbs. Those are
 M1-b/M1-c, and `docs/PTT-API.md` records what PyPtt 2.3.19 can actually do for
@@ -759,7 +761,12 @@ class Pack:
         `gap_knob` means the reference justified the number but this pack has
         no dial for it yet, and adding one is M1-c's call.
 
-        **The core does not consume this yet** (`packs` only validates that it
-        is callable). M1-c asks it and maps the answer onto the pacer.
+        The pacer asks this now (M1-d): `packs.pace_classes()` resolves the
+        pack the way `knob_table` does, `Pacer.pace_floor()` reads the answer
+        once per deployment, and `next_pace_time` turns it into a send time
+        (a floor only ever raises the wait; `immediate` drops the lognormal
+        sample and keeps the floor). A pack that names no pace classes — fb2,
+        and facebook — still gets the ruler as the whole rule, and the pacing
+        guardians are the evidence nothing was retuned.
         """
         return {k: dict(v) for k, v in PACE_CLASSES.items()}
