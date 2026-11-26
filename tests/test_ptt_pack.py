@@ -588,7 +588,7 @@ def test_pace_class_covers_every_kind_and_holds_the_irreversible_ones(
                 "number — this repo's standing bug is two lists that drift"
 
 
-def test_the_pack_is_registered_as_a_pack_only_and_the_core_never_names_it(
+def test_the_pack_manifest_is_one_entry_point_and_the_core_stays_blind(
         tmp_path, capsys, ptt_pack):
     """What the distribution wires up, and what the core is still blind to.
 
@@ -602,6 +602,17 @@ def test_the_pack_is_registered_as_a_pack_only_and_the_core_never_names_it(
     registering a reader literally named `ptt` does. So the prohibition is now
     stated where the truth is: a registration belongs in `pyproject.toml`, a
     name in the core's executed strings does not.
+
+    M1-c then added the other half, and this check's own previous name
+    ("registered as a pack only") became false the moment `ptt` appeared under
+    `soc.writers` — a writer is registered now, for the push path only. The name
+    was part of the claim, so the name changed rather than the prose being
+    quietly amended behind a stale title: what this check owns is that the pack's
+    *manifest* stays one entry point and that the core stays blind to PTT's
+    physics. Which provider registrations exist, and the rule that the writers
+    group carries exactly one PTT entry (claiming more would advertise a kind
+    M1-c did not build), belongs to tests/test_ptt_publish.py and is not
+    duplicated here — two homes is how one rule ends up with two meanings.
     """
     text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     platforms = text.split('[project.entry-points."soc.platforms"]')[1]
@@ -609,7 +620,8 @@ def test_the_pack_is_registered_as_a_pack_only_and_the_core_never_names_it(
     assert 'ptt = "soc.platforms.ptt:Pack"' in platforms, platforms
     assert "providers" not in platforms and "reader" not in platforms, (
         "the pack itself is one entry point; readers and writers belong to "
-        "their own groups (M1-b added readers, writers are M1-c)")
+        "their own groups (M1-b added readers, M1-c added the push-path "
+        "writer)")
     readers = text.split('[project.entry-points."soc.readers"]')[1][:400]
     assert 'ptt = "soc.platforms.ptt.providers.live:PttReader"' in readers, (
         "the live PTT reader must be registered where the distribution says "
@@ -617,10 +629,11 @@ def test_the_pack_is_registered_as_a_pack_only_and_the_core_never_names_it(
     assert 'ptt_file = "soc.platforms.ptt.providers.' in readers, (
         "the offline reader must be registered too — its own check lives in "
         "tests/test_ptt_ingest.py, which asserts the full spec string")
-    assert 'ptt = "soc.platforms.ptt' not in text.split(
-        '[project.entry-points."soc.writers"]')[1][:400], (
-            "M1-b is ingest only: a writer registered here would claim "
-            "publishing this milestone has not built")
+    writers = text.split('[project.entry-points."soc.writers"]')[1][:400]
+    assert 'ptt = "soc.platforms.ptt.providers.publish:PttWriter"' in writers, (
+        "the push-path writer must be registered where the distribution keeps "
+        "its list; the one-entry rule and the unwired kinds are checked in "
+        "tests/test_ptt_publish.py")
 
     assert "ptt" not in packs.BUILTIN, \
         "the built-in table is the core's list of platforms it grew up with"

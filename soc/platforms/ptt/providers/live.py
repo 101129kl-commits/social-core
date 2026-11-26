@@ -37,45 +37,22 @@ from soc.core.providers.base import (ProviderError, ReadUnavailable)
 from soc.core.providers.rowmap import to_canonical_many
 from soc.platforms.ptt.providers import rows
 
-# Exception classes are read off the PyPtt module by name, never imported at
-# module import (they belong to the optional extra). Verified against the
-# installed package: the top-level `PyPtt` re-exports them.
-TRANSIENT = {
-    # PTT's own answers for "not now": retry later, do not hammer.
-    "LoginTooOften": "rate_limited",       # 登入太頻繁
-    "UseTooManyResources": "rate_limited",  # 資源使用量過大, the site load-shed
-    "NoFastComment": "rate_limited",       # the board's minimum push interval
-    "ConnectionClosed": "network",         # transport shed
-    "ConnectError": "network",             # could not connect at all
-}
-NEEDS_CREDENTIALS = ("RequireLogin", "WrongIDorPassword", "WrongPassword",
-                     "UnregisteredUser")
-NEEDS_HUMAN = ("TwoFactorAuthRequired",      # detection only, see the docstring
-               "MultiThreadOperated",        # another session of this account
-               "SetContactMailFirst", "ResetYourContactEmail",
-               "UserHasPreviouslyBeenBanned", "NoMoney", "MailboxFull")
-BOARD_MISSING = ("NoSuchBoard",)
+# The exception tables and the shared credential/call plumbing are the
+# package's, not this file's: one classification, two directions. Written
+# this way on purpose (M1-b half 2 removed 66 duplicated lines and said so);
+# copying them here again would contradict that commit.
+from soc.platforms.ptt.providers import PttSession
 ALLOWED = ("secret_env",)
 
 
-class PttReader:
+class PttReader(PttSession):
     """Reads a board through PyPtt. Claims feed and comments only."""
 
     name = "ptt"
 
-    def __init__(self, ctx):
-        self.ctx = ctx
-        self.opts = dict(ctx.opts or {})
-        self.problems = []
-        self._mod = None
-        self._api_obj = None
-        self._pack = None
-        for key in list(self.opts):
-            if key.startswith("_"):
-                continue                 # core plumbing, not operator config
-            if key not in ALLOWED:
-                raise ProviderError(
-                    f"[providers.ptt] unknown key {key!r} (secret_env)")
+    @classmethod
+    def allowed(cls):
+        return ("secret_env",)
 
     def capabilities(self):
         """feed + comments, same as the offline reader: a "who pushed on my
@@ -84,106 +61,6 @@ class PttReader:
         ProviderError rather than a table of rows nobody fetched."""
         return {"feed", "comments"}
 
-    # ------------------------------------------------------------- session
-    def _pyptt(self):
-        if self._mod is None:
-            try:
-                import PyPtt
-            except ImportError as e:
-                raise ProviderError(
-                    "precondition: the PTT reader needs PyPtt, which is an "
-                    'optional extra here — install it with `pip install '
-                    '\'social-core[ptt]\'`. This deployment bound a read '
-                    "purpose to `ptt`, so on this box it is not optional.") \
-                    from e
-            self._mod = PyPtt
-        return self._mod
-
-    def _board(self, target):
-        """The board to read, out of the container key the core hands over."""
-        key = str(getattr(target, "container", "") or "")
-        if key.startswith("board/"):
-            return key.split("/", 1)[1]
-        name = str(getattr(target, "name", "") or "").strip()
-        if name:
-            return name
-        hint = key or getattr(target, "url", "") or "(nothing)"
-        raise ProviderError(
-            "out_of_scope: the PTT reader was asked to read a container it "
-            f"cannot name a board for ({hint}); scope a board, e.g. "
-            "`scope add gossiping`")
-
-    def _api(self):
-        if self._api_obj is not None:
-            return self._api_obj
-        mod = self._pyptt()
-        declared = sorted((self.ctx.secrets or {}).keys())
-        if not declared:
-            raise ProviderError(
-                "needs_credentials: [providers.ptt] declares no `secret_env`, "
-                "so there is nothing to log in with — name the environment "
-                "variables to read, e.g. secret_env = "
-                "{ptt_id = \"SOC_PTT_ID\", ptt_pw = \"SOC_PTT_PW\"}. PTT "
-                "credentials never live in config.toml.")
-        missing = sorted(k for k, v in (self.ctx.secrets or {}).items()
-                         if not v)
-        if missing:
-            raise ProviderError(
-                f"needs_credentials: read:ptt is missing "
-                f"{', '.join(missing)}; a human has to supply them (they come "
-                "from the environment, and doctor lists them by name rather "
-                "than crashing the round)")
-        creds = self.ctx.secrets
-        api = mod.API()
-        self._call("login", lambda: api.login(
-            ptt_id=creds.get("ptt_id", ""), ptt_pw=creds.get("ptt_pw", "")))
-        self._api_obj = api
-        return api
-
-    def _call(self, what, fn):
-        """One PyPtt call, its failures translated.
-
-        The translation is in one place on purpose: a provider that handles
-        exceptions differently at each call site drifts, and the one that
-        forgets a class ends up raising a bare traceback out of a round that
-        was supposed to survive it.
-        """
-        mod = self._pyptt()          # not dead code: this is where the lazy
-        # import happens, so a box without the extra gets a ProviderError that
-        # names the install command instead of an ImportError mid-round.
-        try:
-            return fn()
-        except Exception as e:
-            cls = type(e).__name__
-            if cls in TRANSIENT:
-                raise ReadUnavailable(
-                    f"{TRANSIENT[cls]}: PTT answered {cls} to read.{what}; "
-                    "this round stops here instead of hammering the site — "
-                    "the next round comes back on its own, and the wait "
-                    "belongs to the reader's pacing, not to a sleep here"
-                ) from e
-            if cls in NEEDS_CREDENTIALS:
-                raise ProviderError(
-                    f"needs_credentials: PTT refused read.{what} with {cls}; "
-                    "the session this deployment logs in with has to be "
-                    "fixed by a human (`ptt login`)") from e
-            if cls in NEEDS_HUMAN:
-                raise ProviderError(
-                    f"needs_human: PTT refused read.{what} with {cls}: {e}; "
-                    "this account needs a person — two-factor, a contact "
-                    "e-mail step, a ban, a mailbox or another live session "
-                    "cannot be answered by the tool, and it will not prompt")\
-                    from e
-            if cls in BOARD_MISSING:
-                raise ProviderError(
-                    f"out_of_scope: PTT has no such board for read.{what}: "
-                    f"{e}; the scope names a place that does not exist here")\
-                    from e
-            ver = getattr(mod, "__version__", "version unknown")
-            raise ProviderError(
-                f"{cls}: PTT read.{what} failed: {e} — nobody knows yet what "
-                "this answer means, so it is reported rather than guessed at "
-                f"(PyPtt {ver})") from e
 
     # --------------------------------------------------------------- reads
     def read_feed(self, target, limit=20, cursor=None):

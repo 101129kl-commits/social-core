@@ -46,10 +46,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _exc_names():
     """The exception classes the provider names, read off the installed PyPtt
-    so this file cannot quietly invent a class PTT does not have."""
-    from soc.platforms.ptt.providers import live
-    return (sorted(live.TRANSIENT) + sorted(live.NEEDS_CREDENTIALS) +
-            sorted(live.NEEDS_HUMAN) + sorted(live.BOARD_MISSING))
+    so this file cannot quietly invent a class PTT does not have.
+
+    The tables moved to `providers/__init__.py` in M1-c: one classification for
+    both directions, so a reader and a writer cannot drift into two different
+    vocabularies. The test follows the tables to wherever they live — that is
+    the point of reading them from the module instead of restating them here.
+    """
+    from soc.platforms.ptt.providers import (BOARD_MISSING, NEEDS_CREDENTIALS,
+                                             NEEDS_HUMAN, TRANSIENT)
+    return (sorted(TRANSIENT) + sorted(NEEDS_CREDENTIALS) + sorted(NEEDS_HUMAN)
+            + sorted(BOARD_MISSING))
 
 
 @pytest.fixture

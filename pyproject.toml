@@ -55,6 +55,7 @@ ptt = "soc.platforms.ptt.providers.live:PttReader"
 fake = "soc.platforms.fake.providers:FakeWriter"
 browser = "soc.platforms.facebook.providers.browser:BrowserWriter"
 api = "soc.platforms.facebook.providers.api:ApiWriter"
+ptt = "soc.platforms.ptt.providers.publish:PttWriter"
 
 [project.entry-points."soc.notifiers"]
 json = "soc.core.notify:JsonNotifier"
