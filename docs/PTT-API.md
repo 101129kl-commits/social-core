@@ -1,6 +1,6 @@
 # PTT-API — what the installed PyPtt can actually do (M1-a inventory)
 
-Inventory of the **installed** PyPtt, written for M1-c (the writer), not a
+Inventory of the **installed** PyPtt, written for M1-c, whose push path is now built (the other kinds still wait on a login or a chosen ReplyTo), not a
 paraphrase of the upstream README. Everything below was read out of the package
 that `pip` put on this box, and every claim carries a `file:line`.
 

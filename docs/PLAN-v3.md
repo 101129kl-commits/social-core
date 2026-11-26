@@ -577,7 +577,7 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
 
   **M1-b 的地基(尚未實作,2026-07-30)**:這一刀我派了四次實作,四次都在
   turn 預算內讀完就斷、一行碼也沒寫 ✗ —— 所以這節不是成果,是把四次讀到的
-  東西釘下来,免得下一次又從頭讀起。老實標「尚未實作」,不假裝動过。
+  東西釘下来,免得下一次又從頭讀起。老實標「尚未實作」（此段是實作前的地基紀錄；M1-b 已完成 ✓ 見下方「本輈已實作」）,不假裝動过。
 
   抓取的七個已知陷阱(每條都要變成一個測試,不是變成註解):
   1. `tests/conftest.py::answer_thread` 讀的是 `r.json["data"]`,而 `payload()`
@@ -690,6 +690,55 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
   時真的被服從、`[ptt] send_caps` 壓過核心 `[limits] send_caps`、實機寫入 + 2FA(D7 ✓);
   還有一條要講清楚:推播要經巡邏的 comment pass 才會變成事件 — 兩個 provider 的
   `read_comments` 都測過了 ✓,但「巡邏會去叫它」不是本輪的承諾,別讓測試看起來好像證明了
+
+  **本輪已實作(M1-c,2026-07-30)**:這一刀做發布 ✓。寫入端
+  `soc/platforms/ptt/providers/publish.py` 只管 push 这条路(`push`/`boo`/`arrow`/
+  `comment` 全是 PyPtt 同一個推播原語 `comment(board, CommentType, content, aid,
+  index)` ✓),發完一定**回讀**文章(`get_post`)才敢宣稱 ✓。答案是三種,而且「無法判斷」
+  是自己的答案、不是前兩者的同義詞 ✓:落地 / 無法判斷 / 不在 —— 因為整個工具重建自 2026-07
+  那场事故 ✓,而那次就是「其實已經落地 ✓ 卻被回報成失敗 ✓ 然後再發一次 ✓」。`writers.py:211`
+  那條把 `unverified` 變 needs_human ✓ 並明文警告盲重試會 double-post 的分支,自 fb2 繼承
+  以來**第一次有 provider 走** ✓(fb2 的寫入端一率回 `ok` ✓)。回讀失敗刻意**不丟例外** ✓:
+  寫入已經發生 ✓,丟例外會讓佇列把同一行再上一次線 ✓。第一個真的被核心服從的 `[ptt]` 宣告值
+  是 `require_read_back` ✓ 開關讀 `ctx.opts` 不是 `[ptt]` ✓ 因為 `Ctx` 明文規定 provider
+  「不可以伸進 app config」✓(`providers/base.py:61` ✓),而 provider 的預設值等於 pack 自己
+  宣告的預設 ✓、有用測試讀 pack 自己的表釘相等 ✓(兩個門、一個數字 ✓ 否則 `config explain`
+  講一套、寫入端做一套 ✓ 兩邊都還打綠勾 ✓)。沒接的 kind(reply/post/mail/delete/money)一律
+  `precondition:` 且說「**NOT been sent**」✓ —— `post` 要在登入後的 `post_kind_list` 才拿得到的
+  `[類別]` title_index ✓,离线编一个就是替大家决定了一个没人同意的写入 ✓。
+
+  這一刀抓到的事(每條都變成測試、不是變成註解):
+  1. **`[write] push = "ptt"` 在載入配置時就被拒** ✓(`ValueError: [write] unknown purpose
+     'push'` ✓)——`config.py` 把 `[write]` 的鍵對照一張**固定清單**驗證 ✓ 而那是這工具長大
+     時的詞彙 = Facebook 的 ✓。所以 PTT 發布**不是還沒做 ✓ 是被法則擋死** ✓,而它唯一的聲音
+     是載入階段的例外 ✓、不是人看得懂的診斷 ✓。這是平台物理寫死在核心的**第五處** ✓(③ 容器
+     文法、④ 硬規則、⑥ 自己的旋鈕、`KINDS_WRITE` 寫入品類表 ✓)→ 現在「這個平台能綁哪些名字」
+     由 pack 的 `bind_names()` 回答 ✓;facebook 聲明得與舊清單**一字不差** ✓ 所以 fb2 一個綁定
+     都不動 ✓(另有檢查釘住「聲明集 = 核心出貨清單」✓ 免得日後那份拷貝悄悄縮小 ✓),而**錯的
+     platform id 貢獻空集合** ✓ → 法則不再是一個平台的詞彙 ✓ 但也沒有變成許可 ✓。
+  2. 核心那條 unverified 訊息的措辭是 fb2 的 ✓("not verifiable **in the DOM** … look at the
+     **profile**" ✓)→ 對 PTT 答案就會把人支去開 Facebook 檔案 ✓ 而不是看文章 ✓。規則(不可盲重試 ✓
+     寫入可能已在 ✓)留在核心 ✓、「去哪裡看」交給 provider 的 `note` ✓;這條是**查證過**不是假設 ✓:
+     fb2 的 browser/api **從不產 `unverified`** ✓(一率 `ok` ✓)→ 把那句往下搬一層不會丟任何提示 ✓。
+  3. **跑序相依** ✓ 雨處 ✓:我在**檔案層** `from test_ptt_pack import …` 把 PyPtt 拉促進程 ✓
+     破了 `test_ptt_ingest.py` 那條「這條路不 import PyPtt」✓(全樹綠 ✓ 五檔紅 ✓ = 靠跑序運氣的
+     綠 ✓ 那不是綠 ✓);而它**本身**的斷言是全進程性質 ✓(`"PyPtt" not in sys.modules` ✓)= 講的是
+     跑序、不是被測代碼 ✓ → 現在量「巡邏前後 `sys.modules` 的增量」✓ 更窄也更強 ✓(這條路從未碰
+     PyPtt ✓ 進程裡做過什麼都無關 ✓)。
+  4. 兩個檔案都有名叫 `ptt_pack` 的 fixture ✓ 卻回傳**不同型別** ✓(一個是 manifest ✓ 一個是 spec
+     字串 ✓),而且其中一個用 synthetic pack 以 `replace=True` 頂掉真的 ptt pack ✓ → 後面任何去問
+     registry 的東西看到的是假 pack ✓。我的新守門因此紅過 ✓。修法採「記錄 + 檢查改走 registry」✓
+     不去動别的檔案 ✓(修它會波及一大串 ✓)—— **同名兩義 ✓ 正是綠色檢查讀錯物件的方式** ✓。
+  5. `Pack.knobs()` 的形狀是 `{section: {key: entry}}` ✓,我那個遞迴掃描器**只走 value 沒走 key**
+     ✓ 卻回了一條**撒謊的訊息** ✓:「pack 不再宣告這個 knob 了」✓ 而它就在旁邊 ✓。過度靈活的輔助
+     加上一條自信的訊息 ✓ 就是把讀者帶去錯檔案的方式 ✓ → 換成兩行直取 ✓。
+  6. 我自己的工具瘡 ✓ 四個 ✓:三次腳本在 raise-guard 上中止 ✓ 而 `write_text` 放最後 ✓ 已完成的
+     修改整批蒸发 ✓(同一個錯犯兩次 ✓)→ 改成**每一步立刻寫入 + 不做多行字串比對** ✓;`awk length`
+     數的是**位元組** ✓(CJK 一字 3 位元組 ✓)→ 先前一些「超 88 欄」警告對中文行是虚報 ✓ → 改用
+     python `len()` ✓(那才是規定的意思 ✓);doctor probe 用錯欄位 ✓(row 的狀態欄是 `ok` 不是
+     `status` ✓)→ 23 條全被列成失敗 ✓ 差一點就被我引用成「doctor 壞了」✓;以及**上一輪我主張
+     `docs/PTT-API.md` 四行簽名是錯的** ✓ 結果 grep 證明**文件一直是对的** ✓ 錯的是我對文件的
+     記憶 ✓ —— 三個計畫中的「修正」
   它 ✓。
 ## 測試與驗證情境(必須全綠)
 1. 舊檢查一個都不能掉:fb2 的 59 項離線(PROTOCOL §13 那 14 組行為)+ ptt 的

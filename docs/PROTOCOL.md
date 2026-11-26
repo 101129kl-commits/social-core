@@ -857,7 +857,7 @@ two rows in one queue.
     only ever `hold`, because reading its categories needs a login
     (`post_kind_list`) this box does not have, and an unread rule is a hold and
     never a pass. What this does **not** yet prove: PTT writers, publishing and
-    verbs (its readers arrived with M1-b — see row 19); the core consuming
+    verbs (its readers arrived with M1-b — see rows 19-20); the core consuming
     `pace_class`; the `[ptt]` numbers
     being obeyed at send time; `[ptt] send_caps` outranking the core's own
     `[limits] send_caps`; and any live write at all, 2FA included
@@ -901,7 +901,8 @@ two rows in one queue.
     rather than as a sentence in a docstring — `file_import` lost 66 duplicated
     lines and its 11 checks stayed green across the move, which is the evidence
     the move changed nothing, not a claim. What this does **not** yet prove:
-    publishing — no writer is registered, and a reader named `ptt` is not one;
+    publishing was unbuilt then (M1-c has since built a push-path
+    writer — see row 20); a reader named `ptt` is still not one,
     the comment pass that would turn pushes into events during a patrol is the
     patrol's own promise and nothing here tests that the scout asks for it
     (`read_comments` is tested at both providers; `scout._patrol_container`
@@ -912,6 +913,71 @@ two rows in one queue.
     as "PTT is reachable". Live write and 2FA stay deferred
     (`docs/DEFERRED-NEXT-ROUND.md` D7). 12 checks in `tests/test_ptt_live.py`
     plus the 11 in `tests/test_ptt_ingest.py` bring the suite from 142 to 165.
+| 20. | **M1-c publishing: a send that cannot be confirmed is a human's job** |
+    The push path: `push`/`boo`/`arrow`/`comment` are all PyPtt's single push
+    primitive (`comment(board, CommentType, content, aid, index)`), and after it
+    returns, `providers/publish.py` re-reads the article (`get_post`) before it
+    claims anything. `SendResult.status` has two values, and `writers.py:211`
+    turns `unverified` into needs_human with a warning against blind retry —
+    a branch that has existed since the fb2 port and that **no provider in this
+    distribution had ever taken**, because fb2's writers always answered "ok".
+    The answer here is three-way — landed / cannot tell / not there — and
+    "cannot tell" is its own answer, never a synonym for the other two, because
+    the accident this tool was rebuilt from (2026-07, the frozen ptt-skill
+    incident log) was a comment that had in fact landed, was reported as a
+    failure, and was sent a second time. A failed read-back is deliberately NOT
+    raised as an exception: the write already happened, and an exception would
+    let the queue put the same line on the wire twice. First `[ptt]`-declared
+    behavior the core obeys: read-back defaults on, and the switch is `ctx.opts`,
+    not `[ptt]`, because `Ctx` is handed to providers *instead of* the Config
+    object ("they must not reach into app config", providers/base.py:61); the
+    provider default equals the pack's declared default and a test reads the
+    pack's own table so the knob and the writer cannot drift while both print a
+    green tick. Kinds M1-c did not wire (reply/post/mail/delete/money) answer
+    `precondition:` and say they were NOT sent — `post` needs the board's title
+    index behind a logged-in post_kind_list, and inventing it would produce a
+    write nobody agreed to. The check that found the deployment also found a
+    core law: `config.py` validated `[write]` keys against a fixed list that is
+    Facebook's write vocabulary, so `[write] push = "ptt"` was refused *during
+    config load* — publishing on PTT was impossible by law rather than by
+    omission, and the only sound of it was a ValueError nobody would have read
+    as a deployment problem. That is the fifth place platform physics sat in the
+    core after ③'s containers, ④'s hard rules, ⑥'s dials and `KINDS_WRITE`; the
+    names a platform may bind now come from that platform's `bind_names`.
+    Facebook declares the old list verbatim, so no fb2 deployment gains or loses
+    a binding because the list changed address, and a check asserts the declared
+    set still equals what the core used to ship; an unknown `[platform] id`
+    contributes nothing, so the law stops being one platform's vocabulary
+    without becoming permission. Also de-Facebooked: the core's unverified
+    message said "not verifiable in the DOM — look at the profile", which was
+    one platform speaking through every platform's answer — on a PTT send it
+    would have sent a human to a Facebook profile instead of the article. The
+    rule stays the core's; where to look is the provider's sentence, carried in
+    `note`. Verified rather than assumed: no fb2 writer ever produced
+    `unverified` (browser and api always answer "ok"), so nothing loses a hint
+    by moving that sentence down a layer. Two test-hygiene findings, both real:
+    a file-scope import of another test module pulled PyPtt into the process and
+    broke `test_ptt_ingest.py`'s "this path never imports PyPtt" (green in the
+    whole-suite order, red in a five-file subset — green by luck of ordering is
+    not green), and the assertion it broke was itself process-wide
+    (`"PyPtt" not in sys.modules`), a fact about test order rather than about
+    the code under test; it now measures `sys.modules` growth around the patrol,
+    which is narrower and stronger. Related and recorded rather than fixed,
+    because the repair ripples: two pack test files define a fixture named
+    `ptt_pack` that answer to different types, and one registers a synthetic pack
+    under the real id with `replace=True`, hiding the shipped pack from anything
+    that asks afterwards. What this does **not** prove: a whole CLI round for a
+    PTT deployment — `Writers` is built directly, which bypasses consent on
+    purpose, since consent belongs to the round (`step` ORs it into `no_send`,
+    step.py:56-60) and a bypassed consent must never be mistaken for a
+    deployment that has one; no shipped config binds a PTT writer yet. Any live
+    write and 2FA (D7), and the core consuming `pace_class`, the `[ptt]` gaps and
+    `[ptt] send_caps` over `[limits] send_caps` — the last three remain declared,
+    not obeyed, and §5 now says exactly that. Measured: 165 → 178 → 180 passed /
+    0 failed / 0 skipped in three identical full runs; 59 checks green across the
+    five PTT and pack files in any combination and order; deployment untouched
+    (23 checks, the same five not-ok rows, 0 bytes on stderr); no added line over
+    88 characters, counted with python `len()` rather than byte-based `awk`.
 
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,
