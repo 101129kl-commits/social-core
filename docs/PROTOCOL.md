@@ -983,7 +983,7 @@ two rows in one queue.
 
 上一版記下的**法律缺口已修** ✓：勸告層（`knobs.py`）過去用 fb2 的舊詞彙驗 `[read]/[write]` 鍵，於是把 `push/boo/arrow` 說成 unknown，儘管載入層（`config.py`）早在 M1-c 就接受它們 —— **兩處各自留一份詞彙正是它們漂移的原因** ✓,現在 pack 那半的名字由 `packs.bind_names` 一处計算 ✓、兩層共用 ✓(各層自己的核心名字留在原地 ✓ 因為會隨平台改變的就是 pack 那半 ✓ 所以它絕不能複製 ✓)。範例的檢查也從「只能剩這一條 ghost」改成**對空集合的等式** ✓：上一版特意寫成等式而不是放行清單 ✓,所以在缺口修掉的那一天它如約轉紅 ✓、逼我把例外删掉 —— 這段就是那一天的記錄 ✓。範例現在剩的 3 條 problem 全是 `ptt`/`ptt_file` 未註冊的產物 ✓(這份 checkout 的 egg-info 是旧的 ✓ 已記病灶 ✓),不是範例自己的毛病 ✓;出貨的 facebook 配置仍然是 `problems = 0` ✓,合併词彙沒有弄壞它 ✓(facebook 的 union 等於原来的集合 ✓ 已有守檔 ✓)
 
-不證明：實機寫入（D7）、以及一整輪跑過 —— 剛實測 `step` 在這份範例上報 `scout.skipped = outside [scout] active_hours`、且 `persona: no active persona`（persona 是狀態側預設集，要 `persona use <preset>`，不是配置），所以整輪那一刀得先處理這兩件事
+不證明：實機寫入（D7）、以及一整輪跑過 —— 剛實測 `step` 在這份範例上報 `scout.skipped = outside [scout] active_hours`、且 `persona: no active persona`（persona 是狀態側預設集，要 `persona use <preset>`，不是配置），所以整輪那一刀得先處理的兩件事裡 ✓,第一件對一個 **PTT 形状的合成部署**已經做了 ✓(`tests/test_ptt_round.py` ✓ M1-d A2-c ✓):巡邏真的讀到列 ✓(`events_new >= 1` ✓)、開出訂單 ✓(`orders_opened >= 1` ✓)、`skipped` 為空 ✓,而且在 `--no-send` 下 `sync.sent = 0` ✓ —— 這一條**不是**發送證據 ✓:測試還特意把寫入綁定钉成 `push = "fake"` ✓ 並斷言沒送過 ✓,免得一條綠的整輪測試被讀成「實機寫過了 ✓」。第二件(persona ✓)仍是狀態側的事 ✓(`persona use <preset>` ✓),配置給不了聲音。**出貨那份範例仍未被驅動過整輪** ✓:它的 `active_hours` 走預設 08:00-23:00 ✓、而視窗在凍結清單上 ✓,所以我不是讓測試變綠而去動它 —— 這是**刻意留下的差別 ✓ 不是漏掉** ✓;要在真範例上跑整輪 ✓,得由操作者自己選時段 ✓ 並先 `persona use` ✓
 
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,
