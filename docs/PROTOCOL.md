@@ -977,7 +977,13 @@ two rows in one queue.
     0 failed / 0 skipped in three identical full runs; 59 checks green across the
     five PTT and pack files in any combination and order; deployment untouched
     (23 checks, the same five not-ok rows, 0 bytes on stderr); no added line over
-    88 characters, counted with python `len()` rather than byte-based `awk`. 本刀另出貨 `config/ptt.example.toml`：它的讀取綁定刻意用**離線檔讀器**，所以一個新副本不必先拿到帳號就能把骨架跑起來；它的 `[ptt]` 鍵全部經過載入器驗證（載入器不認識的 pack 鍵會直接 raise），而這份範例正是這樣被修對的——它原本帶了一個 `[scout] post_kind_list`，但核心從來沒有這個鑰（`ScoutCfg` 沒有它、也不在 `[scout]` 允許清單、沒有任何讀器消費它），文件本來就把它寫成「要登入才從 `get_board_info` 讀得到的看板事實」，所以這次錯的是我帶過來的筆記、不是文件（記憶不等於樹，本專案第三次）。範例只證明「PTT 部署可被載入、綁定落在 pack 給得出的目的上」，不證明實機寫入，也不證明整輪跑過（那一刀還沒做）
+    88 characters, counted with python `len()` rather than byte-based `awk`. 本刀另出貨 `config/ptt.example.toml`：讀取綁定刻意用**離線檔讀器**，所以一個新副本不必先拿到帳號就能把骨架跑起來。寫這份範例抓出我自己三個錯，全部釘在 `tests/test_ptt_deployment.py`：(1) 一個不存在的 `[persona]` 表 —— 真相是 `[[account]]` 列，加一個**裸的頂層鍵** `identity`；(2) 憑證寫在 `[ptt]` —— provider 只讀 `ctx.opts`、從不讀 `[ptt]`，正確的家是 `[providers.<name>]` 的 `secret_env`，值是**環境變數的名字**、永不進檔案（我上一版寫「PTT 憑證只能寫在 pack 表、沒有環境變數捷徑」，方向正好相反，在此收回）；(3) 一個核心根本沒有的 `[scout] post_kind_list`（`ScoutCfg` 沒有它、不在 `[scout]` 允許清單、也沒有任何讀器消費它），而文件本來就寫對了：它是要登入才從 `get_board_info` 讀得到的看板事實 —— 錯的是我帶過來的筆記、不是文件（記憶不等於樹，本專案第三次）。
+
+順帶修掉本節上一版的錯誤宣稱：載入器**不會**拒絕未知的 pack 鍵，它把整張 `[ptt]` 原樣收進 raw，只有勸告層 `cfg.problems()` 把它列成 unknown key —— 換言之放錯地方的設定會**靜靜躺在檔案裡、誰也不讀**（看起來像設定、行為像沒發生，與 `post_kind_list` 同一種危險）。範例現在只放 pack 已驗證表裡的鍵，而且每個開關的值都必須等於 pack 宣告的預設（測試逐個比對，免得範例不自覺把閘門放弱、或替操作者動了節奏數字）。另外記一個真實陷阱：讀者與寫入者共用一張以 provider 名字為鍵的 opts 表，所以只有寫入者收的鍵（`require_read_back`）若寫進 `[providers.ptt]`，一旦同名也被綁為讀者就會被讀器拒絕 —— 範例因此把開關留在 `[ptt]`，共用表裡只放兩者都收的 `secret_env`。
+
+還有一個**尚未修的法律缺口**：勸告層（`knobs.py`）仍用 fb2 的舊詞彙驗 `[write]` 鍵，所以它把 `push/boo/arrow` 說成 unknown，儘管載入時那條法律早已接受它們（M1-c 的 `bind_names`）。範例的檢查把「只能剩這一條 ghost」寫成**等式**，於是那個層學會 pack 答案的那一天這條會轉紅、逼例外被刪掉，而不是留一個靜靜的放行。
+
+不證明：實機寫入（D7）、以及一整輪跑過 —— 剛實測 `step` 在這份範例上報 `scout.skipped = outside [scout] active_hours`、且 `persona: no active persona`（persona 是狀態側預設集，要 `persona use <preset>`，不是配置），所以整輪那一刀得先處理這兩件事
 
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,

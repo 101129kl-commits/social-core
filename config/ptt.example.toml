@@ -1,26 +1,33 @@
-# PTT 部署範例 —— 複製成 config/config.toml(或讓 SOC_HOME 指向一個 PTT 的 state 根),
-# 然後填憑證、換看板名。這裡給的是**離線可跑**的讀取綁定,目的是讓一個新副本
-# 不必先拿到帳號就能把整輪跑起來(讀檔 -> 產稿 -> 閘 -> 排程 -> 送出)。
+# PTT 部署範例 —— 複製成 config/config.toml(或讓 SOC_HOME 指向一個 PTT 的 state
+# 根),然後在環境裡备好帳號。這裡給的是**離線可跑**的讀取綁定,目的是讓一個新副本
+# 不必先拿到帳號就能把骨架跑起來(讀檔 -> 產訂單 -> 閘 -> 排程 -> 送出)。
 #
-# 這份檔案只證明一件事:一個 PTT 部署能被核心載入、綁定與節奏都落在平台上。
-# 它**不**證明實機寫入 —— 那要用真實帳號與同 IP 的手動 2FA(docs/DEFERRED-NEXT-ROUND.md D7)。
-# 已完成與未證的完整清單在 docs/PROTOCOL.md §13 rows 18-20。
+# 這份檔案只證明一件事:一個 PTT 部署能被核心載入,而且每一個設定都是真的有人讀它。
+# 它不證明實機寫入 —— 那要用真實帳號與同 IP 的手動 2FA(D7)。已證與未證的完整清單在
+# docs/PROTOCOL.md §13 rows 18-20。
+#
+# 寫這份範例的過程中修掉了我自己三個錯:一個不存在的 `[persona]` 表、把憑證寫進
+# `[ptt]`(provider 從不讀 `[ptt]`)、以及一個核心根本沒有的 `[scout] post_kind_list`。
+# 三条都在 tests/test_ptt_deployment.py 裡被钉成檢查,所以它们不会只修一次就又漂回去。
+
+# 裸的頂層鍵,在任何表之前:它選取一個 [[account]] 身分列(不給時預設 personal-1,
+# 而且会自动補一列 kind="browser" —— 那個 kind 是 Facebook 的登入形状,PTT 不看它,
+# PTT 用的是下面 [providers.ptt] 的憑證)。
+identity = "ptt-demo"
 
 [platform]
 id = "ptt"
 
-[persona]
-id = "ptt-demo"
-display_name = "範例帳號"
-
-# 讀取綁定刻意用離線檔讀器:换成 "ptt" 就是線上看板,但那时没有憑證會回報
+# 讀取綁定刻意用離線檔讀器:換成 "ptt" 就是線上看板,但那时沒有憑證會回報
 # needs_credentials(不是 rate_limited —— 帳號密碼錯不會被寫成被限速 ✓)。
+# 注意 replies/profile 這兩個目的 PTT 沒有:綁上去會得到大聲的 ProviderError,
+# 不會被偷偷換成別的讀法。
 [read]
 feed = "ptt_file"
 comments = "ptt_file"
 
 # 寫入綁定四個 push 家族的目的。post/mail/delete/money 也能綁(pack 的 bind_names
-# 允許),但那個路徑還沒接,綁了會在送出時回報 precondition: 並明說「沒有发出」,
+# 允許),但那條路還沒接:綁了會在送出時回報 precondition: 並明說「沒有送出」,
 # 絕不會回「已送出」骗人。
 [write]
 push = "ptt"
@@ -28,18 +35,26 @@ boo = "ptt"
 arrow = "ptt"
 comment = "ptt"
 
-# 這裡**沒有** [scout] post_kind_list:核心沒有這個鑰(不在 ScoutCfg、也不在
-# [scout] 的允許清單),也沒有讀器消費它。`post_kind_list` 是從看板得來、要登入才讀
-# 得到的事實(get_board_info),不是操作者能設的設定 —— 清單缺失時 pack 的前綴 atom
-# 因此答 hold 而不是 allow。要讓巡邏與寫入口徑一致,用的是下面 [ptt] 那個覆蓋值。
+[providers.ptt_file]
+# 這個讀器只認 file|feed|comments|encoding;寫上別的鍵會在建立 provider 時 raise,
+# 不是悄悄忽略。file 指向測試用的樣本列,好讓新副本不必先匯出就能跑;真正的部署應該
+# 換成自己匯出的檔案(列格式見 soc/platforms/ptt/providers/rows.py)。
+file = "tests/fixtures/ptt_rows.jsonl"
+
+# 憑證:這裡寫的是**環境變數的名字**,值從不在這個檔案裡。少了值時 provider 會大聲
+# 回報 needs_credentials,並把缺的變數名列出來,而不是在輪中間炸掉。
+# 也因为这个名字同时是讀者和寫入者共用的一张表:只有寫入者收的鍵(例如
+# require_read_back)若寫在這裡,把 "ptt" 也綁成讀者時會被讀器拒絕 —— 這是已知陷阱,
+# 範例因此只放兩者都收的 secret_env。
+[providers.ptt.secret_env]
+ptt_id = "SOC_PTT_ID"
+ptt_pw = "SOC_PTT_PW"
+
+# [ptt] 只放 pack 那張**驗證過的**鑰表裡的東西(位元組預算、間隔、caps、開關)。
+# 身分辨(看板、文章類)不在這裡:看板名來自 scope 加的網址所決定的容器,不是設定。
+# 兩個開關寫出來只為讓你看見旋鈕存在;值取自 pack 宣告的預設,測試會逐個比對,
+# 免得這份範例不知不覺把某個閘門放弱了或是替你把節奏改了。數字一個都不動 —— 改節奏
+# 數字是在做節奏決策,那是 pack 的事,不是範例的事。
 [ptt]
-# 憑證只能寫在這裡:fb2 的 provider 綁定有 env="VAR" 那條路,但平台自己的表在
-# ⑤ 明確禁止 env=(同一條規則不给第二種拼法),所以這裡沒有環境變數的捷徑。
-# 檔案裡放明文密碼 = 这是部署者自己的撿選責任,這份範例不自動幫你遮。
-ppt_id = "CHANGE-ME"
-ppt_pw = "CHANGE-ME"
-boards = ["Gossiping"]
-# 寫入者標記文章用哪幾類,必須與 [scout] 巡邏認定的種類一致,否則 patrol 巡邏的
-# 文章會和 writer 要回讀的文章不是同一批。
-read_post_kind = "1,4"
-post_kind_list = "3"
+require_read_back = true
+require_board_prefix = true
