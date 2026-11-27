@@ -15,8 +15,12 @@ obeyed — one step at a time, with each step's claim stated at its size:
   on which code path asked).
 
 The per-kind interval floors and the `immediate` class are wired through the
-runner in the commit after this one; until that commit exists, no check here
-claims the pacer obeys a floor.
+runner, and here the machine is run rather than sampled: the last check builds
+its runner out of `Pacer.build_runner()` so the seam itself is proven wired, then
+asks the queue what it does with the answer — a second send waits, is never
+charged an attempt for waiting, and goes once the wait has passed. A number
+nobody reads is a promise nobody can keep; the checks above are about the
+number, this one is about the reading.
 """
 from __future__ import annotations
 
@@ -185,3 +189,92 @@ def test_the_floor_only_ever_raises_the_wait_and_immediate_keeps_it():
     assert "pace_floor" in Runner.__init__.__code__.co_varnames, (
         "the runner must keep a pack floor as an optional seam; without it fb2 "
         "and every packless platform take the old path unchanged")
+
+
+def test_the_queue_itself_waits_for_the_floor_and_then_lets_the_work_go(
+        tmp_path):
+    """The floor is not an answer the pacer gives only when asked nicely.
+
+    Every check above this one samples a function. This one runs the machine: a
+    runner built by `Pacer.build_runner()` (so the seam is proven wired, not
+    merely available), a sampler whose draw is known, a clock that does not move,
+    and a writer that only records. Three claims, none of which was verifiable
+    before this commit — the floor raises the stored wait when the ruler rolled
+    under it; the queue refuses a second send before that wait has passed; and
+    the wait is a delay, not a deletion, so the work goes once it has elapsed.
+
+    Two clocks had to be pinned, not one, and the check learned that by going red
+    rather than by reading: `Store` keeps its own `_now_fn`, and `pace_until`
+    deletes whatever it judges expired. A frozen runner clock sitting on a live
+    store clock made the stored wait look as if it had already ended — the exact
+    shape of mistake this check exists to make impossible. In production both
+    objects receive the wall clock, so nothing here changes what a real
+    deployment does; a test that injects one clock has to inject it everywhere.
+    """
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from soc.core import config as config_mod
+    from soc.core.pacer import Pacer
+    from soc.core.shared.queue.store import DONE, Store
+    from soc.core.state import State
+
+    root = Path(__file__).resolve().parents[1]
+    cfg = config_mod.load(str(root / "config" / "ptt.example.toml"),
+                          state=str(tmp_path / "st"))
+    st = State(cfg.paths.db, tz=cfg.tz, platform=cfg.platform)
+    clock = {"t": 1700000000.0}
+    sent = []
+
+    def executor(action):
+        sent.append(action.kind)
+        return "sent"
+
+    store = Store(str(cfg.paths.db), now_fn=lambda: clock["t"])
+    pac = Pacer(cfg, st, writers=SimpleNamespace(executor=executor), store=store,
+                now_fn=lambda: clock["t"],
+                sampler=SimpleNamespace(sample=lambda: 10.0))
+    # The deployment's active-hours window is a different rule with its own
+    # checks (test_pacing_layers), and a fixed epoch from 2023 is neither inside
+    # nor outside it in a way this file wants to depend on. Neutralising it
+    # keeps a red result pointing at exactly one thing: the floor.
+    pac.window = None
+    runner = pac.build_runner()
+    assert runner.pace_floor == pac.pace_floor, (
+        "the pack floor must reach the runner that was built, not merely the "
+        "Pacer that could build it")
+
+    assert pac.store is store, (
+        "one queue, one database: the wait the runner writes and the wait the "
+        "queue reads must be the same object's answer, not two objects that "
+        "happen to share a file")
+    a1 = store.enqueue(cfg.identity, "push", {"text": "greeting"})
+    a2 = store.enqueue(cfg.identity, "push", {"text": "second greeting"})
+    # enqueue stamps "due now" from the real wall clock; this check answers to a
+    # fixed one, so both rows are made due by hand — the same move test_wiring.py
+    # already makes for its window check
+    store.reschedule(a1, 0.0, bump_attempt=False)
+    store.reschedule(a2, 0.0, bump_attempt=False)
+
+    assert runner.run_once() is True, "the first send goes"
+    assert sent == ["push"], sent
+    until = store.pace_until(cfg.identity)
+    assert abs(until - (1700000000.0 + 30.0)) < 0.01, (
+        "the site floor (30) beats the drawn sample (10): a floor that only ever "
+        "raises is exactly what a site interval has to be")
+
+    assert runner.run_once() is False, (
+        "the same instant, the floor not reached: the queue must not send")
+    row = store.get(a2)
+    assert row.attempts == 0, (
+        "waiting for a pacing floor must not burn an attempt — the same law "
+        "test_wiring.py defends for the active-hours window, and a refactor "
+        "that moved the pace check after dispatch would silently charge one")
+    assert store.get(a1).status == DONE, (
+        "the first send is not unmade by the second one waiting")
+
+    clock["t"] = until + 1.0
+    assert runner.run_once() is True, (
+        "the wait ends and the work was never dropped; that difference is the "
+        "whole reason a pacing hold is not a deletion")
+    assert sent == ["push", "push"], sent
