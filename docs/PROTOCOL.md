@@ -997,6 +997,12 @@ two rows in one queue.
 
 兩條我自己犯、被測試當場抓住的法律錯誤也留在這裡：`knob_values` 放進 `Pacer.__init__` 讓 pacer 變成**第二個評平台拼錯的地方**（三條檢查紅，各自要的是既存那一条诊断），修法是不認識的平台在這裡不貢獻任何東西、判斷留給本來就在說的那一處——那是我同日在勸告層剛拆過的同款病，我自己又長回來一次；以及我在 `merge_caps` 的規則段落裡寫了「PTT」，被「核心要盲 ✓那條 grep 檢查正點抓紅（法規是對的，我是錯的）。另有三個探针本身的錯：守門量了 over88 卻沒放進條件、探针拿 `HEAD~1..HEAD` 去量因而把正在修的兩行當成犯行、以及 `print(len(str(n)))` 把計數位數當成計數——一個量了卻不能擋下任何东西的测量，只是給作者看的娛樂，不是守門。
 
+23. **M3-b（2026-07-30）：`soc status-all` 把一台機器的每個部署當面念出來 ✓,而「唸到讀不到」是一個原因 ✓ 不是一個零。** 這個動詞就是 M3-a 那本帳存在的原因 ✓:D3（`docs/DEFERRED-NEXT-ROUND.md` ✓）把它定義成「輪讀輪寫各平台再彙整 ✓」並且明確拒絕第二份待辦資料 ✓,所以它把每個部署自己的資料庫**唯讀** ✓ 什麼都不往上搬 ✓（沒有花費副本 ✓、也沒有待辦鏡像 ✓）。它帶得動的交叉檢查 ✓ 只有這個位置才看得見 ✓:一個部署**自己的** consent記錄 ✓ 與共享索引**記得的**那個 hash ✓ 並排 ✓;兩者不一致它記一筆 note ✓ 不自行裁決 ✓——真正管住發送的是部署自己的那一行 ✓ 彙整沒有權覆寫它 ✓。三件事由檢查釘住而非由我說 ✓:kinds 只照抄不翻譯 ✓（一個 `push` 就算出現在 facebook 部署裡也照樣寫 `push` ✓,讀 kind 字是 pack 的工作 ✓）;`pending_drafts` 用的是 `State.drafts` 同一個謂詞 ✓,所以那個數就是`status` 會列出來的數 ✓ 而不是「等待」的新定義 ✓;每個部署的當日花費走 `Budget` 同一個`identity+day+kind` 形狀 ✓,且 `day_totals` 與 `cross_status` 共用**同一個** `_spend_counts` ✓（三個呼叫端、一個實作 ✓——A2-b 那記 `bind_names` 的教訓 ✓）。三個口音各跑一次 ✓ stdout 只有**一份** JSON ✓:動詞自己印 payload ✓ 而會 wrap 的聲音又印它的 envelope ✓ 就會變成兩份文件 ✓呼叫方的 `json.loads` 當場炸 ✓ 而那正是使用者最先看見的故障 ✓,所以這件事被釘成檢查 ✓。讀不到某個部署 ⇒ rc 1 ✓、理由是 `deployment_broken` ✓、且 `retryable = false` ✓:資料庫不在共享列所說的位置 ✓ 是等不回來的 ✓,改用 `provider_unavailable` 等於答應一個救不了的 backoff ✓。共享帳本本身用不了 ⇒ 一筆 note ✓ 而 rc 仍 0 ✓（不存在 ✓、或存在卻不是資料庫 ✓——兩種形狀都測了 ✓）:共享的東西是禮貌 ✓ 不是依賴 ✓。
+
+它不證明的寫在檔案裡而不靠讀者推 ✓:跨部署軟上限的**執行**仍未做 ✓（`approval_exempt` 依然不存在於這棵樹 ✓）;`ledger` 那個動詞還沒建 ✓;`digest`/`ack`/`consent` 仍是**單一部署**的動詞 ✓（它們本來就在 ✓ 本刀沒有把它們改成跨部署 ✓）;實機 PTT 寫入仍卡在 D7 ✓。還有一處刻意不磨平 ✓:`day` 是機器當地的字串 ✓、住在別個時區的部署有它自己的 today（`Budget` 那個才是它自己的 ✓ 按 identity 算 ✓）——所以跨日的軟上限（D4）到實作時必須先定一個明確約定 ✓,這裡先把話說在樹上 ✓。
+
+兩處缺陷是**檢查抓出來的 ✓ 不是我先想到的 ✓**:其一 ✓ 這個動詞把 App 的 registration note 丟了 ✓（`cmd_status` 從 M3-a 起就在 CLI 層併它 ✓ 而我只讀 library ✓,於是唯一能區分「從未註冊 ✓」與「這個路徑永遠不可能存在 ✓——它的父目錄是一個檔案 ✓」的東西被我丟掉 ✓）;現在它併進 `notes` ✓而不是再開第二個鍵 ✓（一個事實只給一個載體 ✓）。其二 ✓ prose 在共享帳本損壞時會說「nothing registered yet ✓」✓ 那會把人支去重跑一批救不了的動詞 ✓——現在這句只在別的證據解釋不了空清單時才出現 ✓。另外 ✓ row 22 的「尚未做 ✓」清單把 `soc status-all` 列在內 ✓,那是 M3-a 當時的快照 ✓而本刀讓它成為事實 ✓。
+
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,
 and `--no-send` leaving the pipeline otherwise identical. And the order a

@@ -128,9 +128,36 @@ second answer for one fact, and the two would disagree the moment a settings cha
 or a half-finished day came between them — and an understated spend is how a daily
 cap starts lying.
 
+How you look at all of it is one command: `soc status-all`. It reads every
+deployment the shared record knows about from that deployment's own database and
+prints one line each: what it agreed to (its own consent record beside the hash
+the shared index remembers, so a disagreement between the two becomes a note
+rather than a ruling — the deployment's own row is what gates its sends, and this
+verb has no authority to overrule it), how much it sent today and under which
+kind words (echoed exactly as the platform spelled them, because reading those
+words is the pack's job, and one deployment's rows really are another platform's
+`push`), how many drafts are waiting on a person, and which deployments this
+machine can no longer read. The read is read-only in the strict sense: a foreign
+database is opened read-only and its bytes and timestamp come back unchanged, and
+that is what keeps this verb from quietly becoming the second store D3 rejects.
+
+Two answers worth knowing before they surprise you. A deployment whose database
+has moved away costs exit code 1 and the reason `deployment_broken`, with
+`retryable` false — a database that is not where the shared row says it is cannot
+be fixed by waiting, so the answer says so plainly and names the folder to go and
+run in. If the shared file itself cannot be used, whether it is absent or present
+and not a database, the answer is a note with exit code 0 and you still get this
+deployment's own numbers: the shared record is a courtesy, never a dependency.
+Neither case ever shows an unreadable deployment's spend as zero — zero would be
+indistinguishable from "sent nothing today", and an understated spend is how a
+cap starts lying. The line marked `*` is the deployment you are standing in.
+
 Two things worth reading once, so that a surprise later is not a mystery. A
 machine that has never run a verb here says `nothing registered yet`, which is an
-answer and not a fault. And if the shared file cannot be written — locked by
+answer and not a fault — with one exception worth knowing, because it surprised me
+while writing the checks: running any verb registers the deployment you are
+standing in, so `status-all` itself always sees at least that one. The empty list
+belongs to the shared view read from elsewhere, not to the verb.) And if the shared file cannot be written — locked by
 another process, a read-only mount, a path that is a file — the deployment carries
 on anyway, and `fb2 status` prints the reason in one line: the shared record is a
 courtesy to the other deployments, never a dependency of this one.

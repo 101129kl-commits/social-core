@@ -766,8 +766,38 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
 
   验证 ✓：8 条新检查 ✓ 全绿 ✓ 且来源是探针而不是记忆 ✓(我先让探针跑过一遍 ✓ 才写测试 ✓)；两条红是我的测试构造错 ✓、不是代碼错 ✓——Windows 不肯改名一个还开着的 sqlite 档案 ✓(`WinError 32 ✓` → 那个检查当时在量它自己的环境 ✓)与 `KeyError: 'registration' ✓`(我混淆了 `observe.status` 与 `cmd_status` 两层 ✓)。整个 suite 从此不会写进操作者真实的 `~/.soc/ledger.db` ✓(conftest 新增一条 module 级 autouse ✓ 而提交条件里真的要求「跑完 199 项之后那个档案仍然不存在 ✓」✓)。
 
-  还没做 ✓：跨部署动词(M3-b ✓)、软上限的执行 ✓(`approval_exempt` 不存在 ✓)、`doctor` 尚未把帳本列为检查项 ✓。
-  它 ✓。
+  還沒做 ✓:`ledger` 那個動詞 ✓、軟上限的執行 ✓(`approval_exempt` 不存在於這棵樹 ✓)、
+  `doctor` 尚未把帳本列為檢查項 ✓。
+
+  本輪已實作(M3-b ✓ `status-all` ✓ 2026-07-30 ✓):一台機器把自己每個部署當面念出來 ✓。
+  這個動詞就是 M3-a 那本帳存在的原因 ✓——D3 把它定義成「輪讀輪寫各平台再彙整 ✓」並明確
+  拒絕第二份待辦 ✓,所以它把每個部署自己的資料庫**唯讀** ✓ 什麼都不往上搬 ✓(沒有花費副本 ✓
+  也沒有待辦鏡像 ✓);`docs/DEFERRED-NEXT-ROUND.md` 那句「只是輪讀輪寫 ✓」從此不是計畫 ✓
+  而是一份檔案 ✓。它帶得動的交叉檢查 ✓ 只有這個位置才看得見 ✓:部署**自己的** consent 記錄 ✓
+  與共享索引**記得的** hash 並排 ✓ 兩者不一致就記一筆 note ✓ 不自行裁決 ✓——真正管住發送的是
+  前者 ✓ 彙整沒有權覆寫它 ✓。三件事由檢查釘住而不是由我說 ✓:kinds 只照抄不翻譯 ✓(一個 `push`
+  就算出現在 facebook 部署裡也照樣寫 `push` ✓,讀 kind 字是 pack 的工作 ✓);`pending_drafts`
+  用的是 `State.drafts` 同一個謂詞 ✓ 所以那個數就是 `status` 會列出來的數 ✓ 不是「等待」的新定義 ✓;
+  每個部署的當日花費與 `Budget` 同一個 `identity+day+kind` 形狀 ✓ 且 `day_totals` 與
+  `cross_status` 共用**同一個** `_spend_counts` ✓(A2-b 那記 `bind_names` 的教訓 ✓ 三個呼叫端 ✓
+  一個實作 ✓)。三個口音各跑一次 ✓ stdout 只有一份 JSON ✓——動詞自己印 payload ✓ 會 wrap 的聲音
+  又印它的 envelope ✓ 就會變兩份文件 ✓ 呼叫方的 `json.loads` 當場炸 ✓ 而那正是使用者最先看見的
+  故障 ✓。rc 的法律寫進程式碼了 ✓:讀不到某個部署 ⇒ rc 1 ✓ 理由 `deployment_broken` ✓ 且
+  `retryable = false` ✓——資料庫不在共享列所說的位置 ✓ 是等不回來的 ✓,用 `provider_unavailable`
+  等於答應一個救不了的 backoff ✓;共享帳本本身用不了(不存在 ✓ 或存在卻不是資料庫 ✓)⇒ 一筆 note ✓
+  rc 仍 0 ✓(共享的東西是禮貌 ✓ 不是依賴 ✓)。
+  **兩處缺陷是檢查抓出來的 ✓ 不是我先想到的 ✓**:其一 ✓ 這個動詞把 App 的 registration note
+  丟了 ✓(`cmd_status` 從 M3-a 起就在 CLI 層併它 ✓ 我只讀 library ✓ 於是唯一能區分「從未註冊 ✓」
+  與「這個路徑永遠不可能存在 ✓ 因為它的父目錄是一個檔案 ✓」的東西被我丟掉 ✓)——現在它併進
+  `notes` ✓ 而不是再開第二個鍵 ✓(一個事實只給一個載體 ✓)。其二 ✓ prose 在共享帳本損壞時會說
+  「nothing registered yet ✓」✓ 那會把人支去重跑一批救不了的動詞 ✓——現在這句只在別的證據解釋
+  不了空清單時才出現 ✓。
+  順手修掉一處早就存在的殘尾 ✓:M1-d 那次文件刀(`844befb` ✓)的新文本最後斷在那裡 ✓ 留下一個
+  孤立的「它 ✓。」✓ 我後來那記補修(`854943a` ✓)只補到 PROTOCOL 那一行 ✓ 沒碰這裡 ✓ 於是這個殘片
+  在樹裡躺了四刀 ✓ 到這輪讀上下文時才看見 ✓(`git show --unified=0 ✓` 證明我那記 M3-a 文件刀只有
+  新增、沒有刪除 ✓ 所以殘片不是我這一輪弄的 ✓)。
+  還沒做 ✓:`ledger` 那個動詞 ✓、跨部署軟上限的執行(M3-c ✓)、`doctor` 的帳本檢查項 ✓,以及
+  `digest`/`ack`/`consent` 現在仍是單一部署的動詞 ✓(它們本來就在 ✓ 這輪沒把它們改成跨部署 ✓)。
 ## 測試與驗證情境(必須全綠)
 1. 舊檢查一個都不能掉:fb2 的 59 項離線(PROTOCOL §13 那 14 組行為)+ ptt 的
    62 個 policy 情境(改成「PTT 規則包 → gate 三档」的對照測試)。

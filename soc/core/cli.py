@@ -34,7 +34,7 @@ _show = dialect.show
 # One printer for the whole CLI: `cli._show`, `verbs_setup._show` and
 # `dialect.show` are the same object, and `tests/test_core_result.py` asserts it.
 # The shape decision belongs to the voice in force (`dialect.payload_for`), not to
-# the verb and not to this file — 28 verbs cannot each learn another `if`, and the
+# the verb and not to this file — no verb may each learn another `if`, and the
 # three copies that existed before ⑤ had already begun to answer "what does
 # --json mean?" in two different ways.
 #
@@ -892,7 +892,9 @@ def main(argv=None, *, script_voice=None):
 
 
 def main_fb2(argv=None):
-    """`fb2` — the shipped accent: 28 verbs, rc 0/1/2/5, domain-shaped payloads.
+    """`fb2` — the shipped accent: the verbs this core has, rc 0/1/2/5, and
+    domain-shaped payloads — the count is not written here on purpose, because a
+    number in prose rots the next time a verb lands and nothing tests it.
 
     This script's voice is `fb2`, which sits below `--dialect`, `$SOC_DIALECT`
     and `[output] dialect`, and above the platform pack's `voice`. The module
@@ -908,10 +910,13 @@ def main_ptt(argv=None):
     next_action}`, rc as the exit code and never as a field, 4 for a usage error.
 
     This script's voice is `ptt`: below `--dialect`, `$SOC_DIALECT` and
-    `[output] dialect`, above the pack's `voice`. Until M1's PTT pack lands the
-    verbs are still the 28 this core has, so what the name pins down is the shape
-    and the numbers a PTT caller writes its reader against. `python -m soc.core`
-    claims no voice, which is what leaves the pack's `voice` a job to do.
+    `[output] dialect`, above the pack's `voice`. The PTT pack has since landed
+    (M1-a through M1-d) and the core has grown `status-all` (M3-b), so the verb
+    set is no longer what it was at the port — which is exactly why no count is
+    written here. What this name pins down is the shape and the numbers a PTT
+    caller writes its reader against, and that has not changed. The module
+    spelling `python -m soc.core` claims no voice, which is what leaves the pack's
+    `voice` a job to do.
     """
     return main(argv, script_voice=dialect.PTT)
 

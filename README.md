@@ -11,7 +11,7 @@ readers、writers 與 PTT 自己的動詞**還沒接**,核心也不認識「PTT�
 
 - 實作契約:`docs/PLAN-v3.md`（decision-complete;範圍外的东西在
   `docs/DEFERRED-NEXT-ROUND.md`）
-- 繼承下來的行為契約:`docs/PROTOCOL.md`（fb2 的 8 步一輪、28 動詞、rc 0/1/2/5）
+- 繼承下來的行為契約:`docs/PROTOCOL.md`（fb2 的 8 步一輪、28 動詞、rc 0/1/2/5）；本核心其後長出 `status-all`（M3-b），所以今天是 29 個 ✓——那個 28 是繼承下來的那一組 ✓ 不是現在的數 ✓,兩件事分开寫 ✓免得讀者以為契約被改 ✓
 - 舊的兩顆樹(`D:/fb-tools-2`、`D:/ptt-skill`)依計畫**凍結不改**,只当參考。
 
 ## 目前進度（`python -c "import soc.platforms as p; print(p.MILESTONES['M0.1'])"`）
@@ -21,13 +21,13 @@ readers、writers 與 PTT 自己的動詞**還沒接**,核心也不認識「PTT�
 | M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | **部分完成**:① per-kind 額度 + 平台總量、② 跨午夜視窗 + `out_of_window_action`、③ 容器文法整包搬到 pack(`soc/core/packs.py` + `[platform] id`)、④ 閘門 `tier|hold|block` + 原子註冊表(`soc/core/atoms.py`,平台規則改由 pack 宣告)、⑤ 一套內部答案 `CoreResult` + 原因詞表 + **一张 rc 對照表**決定三種口音(`soc/core/result.py`、`soc/core/dialect.py`;pack 自報 `voice`,`--dialect`/`$SOC_DIALECT`/`[output] dialect`/script 覆寫;用法錯誤不再借 argparse 的 2;順帶把 config 的 `raise SystemExit` 改成載入時點名欄位的 `ConfigError`、補齊 `[limits]` 數字的載入時驗證、以及 `allowed()`/`config show` 兩份各自為政的清單)已做;⑥ pack 自己的旋鈕(`knobs()`,section 就是 pack id;`[fake] min_push_gap_s` 之類的東西部過同一套 `explain`/`set`/`show`/驗證/consent/`doctor`/`status`,核心不必認識平台名;載入時法則順帶抓到 ④ 寫在模組層、引擎從沒讀過的 `text_limits()`)已做;⑦ 節奏驗收改可重現(`Pacer` 可注入 `now_fn`/`sampler`/`rng`;統計斷言搬到 n=20,000 的 `tests/test_pacing_distribution.py`;驗收改問 pacer 自己那把鐘,`round(advance=…)` 讓排程鐘前进而不是花壁鐘等;順帶抓到**生產蟲**:`00:00-23:59` 的 `_in_range` 用嚴格 `<`,害每天最後一分钟是關的、工作被無聲推到明天)已做。細節見 `docs/PLAN-v3.md` |
 | M1 | PTT pack(抓取 → triage/gen → PyPtt 寫入 + 回讀驗證) | **抓取與 push 發布完成**(M1-a pack 骨架 + M1-b 抓取 + M1-c push 寫入、回讀驗證、`[write]` 綁定詞去平台化):PTT pack 已註冊(`[platform] id` 的備選項現在是 `facebook`/`fake`/`ptt`),由它自己帶進容器文法(3,15 個 samples 全過不動點法則,外站 host 回「不能放的地方」)、PTT 口音(5)、七顆 `[ptt]` 旋鈕(6,前四顆 guarded,數字全抄自凍結的 `D:/ptt-skill`)、big5 byte 上限(4:push/comment 42、default 20000)與 7 顆 `ptt.*` 原子(PTT 部署上共 18 顆 = core 11 + pack 7,6 顆能答 `block`),以及 `pace_class()`(9 種動作,發文 `immediate`,irreversible 一律 `hold`)--**`pace_class` 與 `[ptt]` 的數字目前是「宣告、尚未被核心 consumption」**;核心的唯一改變是 `packs.OPTIONAL_CALLABLES` 多一行通用的 `"pace_class"`,`soc/core/` 沒學任何平台名。抓取(ingest)與發布(PyPtt writers + 回讀)、PTT 的動詞、實機寫入與 2FA 未做(抓取已由 M1-b 兩刀做完:離線 `ptt_file` 把 PTT 形状的行寫成事件、線上 `ptt` 走 PyPtt 並把失敗翻譯成核心已有的詞——`rate_limited`/`network`/`needs_credentials`/`needs_human`/`out_of_scope`/`precondition`;兩個 reader 共用同一份 mapping,共 23 條檢查);取樣與計數見 `docs/PLAN-v3.md` 的 M1 段與 `docs/KNOWN-FLAKINESS.md`,可測邊界見 `docs/PTT-API.md` |
 | M2 | Facebook pack（providers/scope/notables/consent/persona） | 待做 |
-| M3 | 共用層(identities、consent 索引、跨平台當日軟上限) | **部分完成**(M3-a:身份登记 + consent 索引 + 跨部署當日總量已读得到 ✓;软上限的**执行** ✓与 `status-all`/`digest`/`ack`/`consent`/`ledger` 动词仍未做 ✓那是 M3-b) |
+| M3 | 共用層(identities、consent 索引、跨平台當日軟上限) | **部分完成**(M3-a:身份登記 + consent 索引 + 跨部署當日總量已讀得到 ✓;M3-b:`soc status-all` 已實作 ✓——三個口音各只印一份 JSON ✓、讀別的部署時唯讀 ✓、讀不到是一個原因不是一個零 ✓;仍未做的:軟上限的**執行**(`approval_exempt` 仍不存在 ✓)、`ledger` 那個動詞 ✓、`doctor` 的帳本檢查項 ✓——那是 M3-c ✓,不是還沒開始的那種「待做」✓) |
 | M4 | `mastodon` 骨架 pack 用 conformance 證明「新增平台不動核心」 | 待做 |
 | M5 | SKILL.md 與文件 | 待做 |
 
 ## 跑測試
 ```bash
-python -m pytest -q            # 199 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音、pack 旋鈕、節奏分布與可重現排程 + M1-a 的 PTT pack:容器文法與口音、七顆 `[ptt]` 旋鈕與 consent、big5 byte 上限與命名空間原子、`pace_class` 的載入時驗證,以及節奏尺改成「對照同一跑的空白輪」後的那組取樣控制、M1-b 的離線/線上讀取器與共用映射、M1-c 的 push 寫入端與「 landed / cannot tell / not there 」三口回答、把 `[read]/[write]` 可綁的名字交給 pack、M1-d 的 PTT 部署範例與透過真的 CLI 跑的整輪巡邏 + M1-d B 段把 pack 的上限與間隔底接进发送時鐘(哪個數生效 ✓ 留了出處 ✓) + M3-a 的共享帳本(身份登记、consent 索引、跨部署當日總量) ✓)
+python -m pytest -q            # 206 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三档、結果語音三口音、pack 旋鈕、節奏分布與可重現排程 + M1-a 的 PTT pack:容器文法與口音、七顆 `[ptt]` 旋鈕與 consent、big5 byte 上限與命名空間原子、`pace_class` 的載入時驗證,以及節奏尺改成「對照同一跑的空白輪」後的那組取樣控制、M1-b 的離線/線上讀取器與共用映射、M1-c 的 push 寫入端與「 landed / cannot tell / not there 」三口回答、把 `[read]/[write]` 可綁的名字交給 pack、M1-d 的 PTT 部署範例與透過真的 CLI 跑的整輪巡邏 + M1-d B 段把 pack 的上限與間隔底接进发送時鐘(哪個數生效 ✓ 留了出處 ✓) + M3-a 的共享帳本(身份登记、consent 索引、跨部署當日總量) ✓ + M3-b 的 `status-all`(三個口音各只印一份 JSON ✓、讀別的部署絕不寫別的部署 ✓、讀不到就是一個原因不是一個零 ✓))
 python -m soc.core doctor --json   # 免安裝、離線:缺什麼列什麼(含可執行順序的 punch list)
 pip install -e .                   # 装完出現三個指令:`fb2`(Facebook 口音)、`ptt`(PTT 的 envelope)、`soc`(中立形状,給跨平台工具讀)
                                    # 注意:user install 的 Scripts 目錄常常不在 PATH 上(pip 會警告),
