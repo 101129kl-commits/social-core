@@ -11,7 +11,7 @@ readers、writers 與 PTT 自己的動詞**還沒接**,核心也不認識「PTT�
 
 - 實作契約:`docs/PLAN-v3.md`（decision-complete;範圍外的东西在
   `docs/DEFERRED-NEXT-ROUND.md`）
-- 繼承下來的行為契約:`docs/PROTOCOL.md`（fb2 的 8 步一輪、28 動詞、rc 0/1/2/5）；本核心其後長出 `status-all`（M3-b），所以今天是 29 個 ✓——那個 28 是繼承下來的那一組 ✓ 不是現在的數 ✓,兩件事分开寫 ✓免得讀者以為契約被改 ✓
+- 繼承下來的行為契約:`docs/PROTOCOL.md`（fb2 的 8 步一輪、28 動詞、rc 0/1/2/5）；本核心其後長出 `status-all`（M3-b），所以今天是 29 個 ✓——那個 28 是繼承下來的那一組 ✓ 不是現在的數 ✓,兩件事分開寫 ✓免得讀者以為契約被改 ✓
 - 舊的兩顆樹(`D:/fb-tools-2`、`D:/ptt-skill`)依計畫**凍結不改**,只当參考。
 
 ## 目前進度（`python -c "import soc.platforms as p; print(p.MILESTONES['M0.1'])"`）
