@@ -36,6 +36,7 @@ thing that fails silently is how "this machine runs four deployments" turns into
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from pathlib import Path
@@ -54,6 +55,27 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS consent_index(deployment TEXT PRIMARY KEY,"
     " hash TEXT, granted_at REAL, current_hash TEXT, noted_at REAL)",
 )
+
+
+def _spend_counts(con, identity, day):
+    """One place for the question "how much did this identity spend today".
+
+    `Budget` answers it to decide whether a send may leave; the shared day total
+    and the cross-deployment view answer it to report. Left as three copies, the
+    three drift the first time any one of them grows a filter of its own — which
+    is exactly how an earlier draft of this file came to disagree with a
+    deployment's own headroom, and the check that pins their agreement is the
+    reason the copy is not allowed back.
+    """
+    cur = con.execute("SELECT kind, COUNT(*) FROM spends WHERE day=?"
+                      " AND identity=? GROUP BY kind ORDER BY kind",
+                      (str(day), str(identity or "")))
+    kinds = {}
+    total = 0
+    for kind, n in cur.fetchall():
+        kinds[str(kind or "")] = int(n)
+        total += int(n)
+    return kinds, total
 
 
 def deployment_key(cfg):
@@ -199,13 +221,8 @@ class Ledger:
                 con = sqlite3.connect(f"file:{db}?mode=ro", uri=True,
                                       timeout=_TIMEOUT_S)
                 try:
-                    cur = con.execute(
-                        "SELECT kind, COUNT(*) FROM spends WHERE day=?"
-                        " AND identity=? GROUP BY kind ORDER BY kind",
-                        (day, row["identity"]))
-                    for kind, n in cur.fetchall():
-                        entry["kinds"][str(kind or "")] = int(n)
-                        entry["count"] += int(n)
+                    entry["kinds"], entry["count"] = _spend_counts(
+                        con, row["identity"], day)
                 finally:
                     con.close()
             except sqlite3.Error as e:
@@ -323,3 +340,101 @@ def note_consent(cfg, settings_hash, granted_at=0.0):
                 f" ({type(e).__name__}: {e})")
     finally:
         led.close()
+
+
+def cross_status(cfg, day=None):
+    """Every registered deployment, read from its OWN state. No copying.
+
+    `docs/DEFERRED-NEXT-ROUND.md` (D3) is the shipped contract for this verb, and
+    it says what it is allowed to be: 輪讀輪寫各平台再彙整 — read each platform in
+    turn and aggregate — with no second store of todos. So nothing here lifts a
+    todo list or a spend total into the shared file: a second store would be a
+    second truth, and the central inbox mirror (D3) was explicitly not chosen.
+    What the aggregation does carry is the cross-check only this position can
+    see: a deployment's own consent record beside the hash the shared index
+    remembers, so a divergence between them is reported instead of being resolved
+    by whoever asked last.
+
+    Two coarsenesses, stated rather than smoothed: `day` is a machine-local
+    "YYYY-MM-DD" string, and a deployment living under another timezone has its
+    own today (`Budget` computes that one, per identity, in the deployment's tz);
+    and `pending_drafts` is counted with the same predicate the core's own
+    `State.drafts(status="pending")` uses, so the number is what `status` would
+    have listed — not a new definition of waiting.
+    """
+    from . consent import RECORD_KEY        # late: consent already imports us
+
+    if day is None:
+        day = time.strftime("%Y-%m-%d", time.localtime())
+    led, path, problem = open_shared(write=False)
+    out = {"day": day, "ledger_path": path, "deployments": [], "notes": [],
+           "total_spend": 0, "unreadable": 0, "me": deployment_key(cfg)}
+    if problem:
+        out["notes"].append(f"the shared ledger could not be opened"
+                            f" ({problem}); the list below is only what this"
+                            " deployment knows on its own")
+    if led is None:
+        out["registered"] = False
+        return out
+    out["registered"] = True
+    try:
+        rows = led.identities()
+        index = {r["deployment"]: led.consent_for(r["deployment"]) for r in rows}
+    finally:
+        led.close()
+
+    for row in rows:
+        dep = row["deployment"]
+        entry = {"deployment": dep, "platform": row["platform"],
+                 "identity": row["identity"], "name": row["name"],
+                 "me": dep == out["me"], "last_seen_at": row["last_seen_at"],
+                 "config_path": row["config_path"],
+                 "readable": False, "spend_kinds": {}, "spend": 0,
+                 "pending_drafts": 0, "consent_own": None,
+                 "consent_index": index.get(dep), "index_diverged": False}
+        out["deployments"].append(entry)
+        db = Path(row["db_path"] or "")
+        if not row["db_path"] or not db.exists():
+            out["unreadable"] += 1
+            out["notes"].append(
+                f"{dep}: its database ({db or '(no path)'}) is not here, so its"
+                " spend, consent and drafts are unknown, not zero")
+            continue
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True,
+                                  timeout=_TIMEOUT_S)
+            try:
+                entry["spend_kinds"], entry["spend"] = _spend_counts(
+                    con, row["identity"], day)
+                cur = con.execute("SELECT value FROM kv WHERE key=?",
+                                  (RECORD_KEY,))
+                raw = cur.fetchone()
+                if raw and raw[0]:
+                    rec = json.loads(str(raw[0]))
+                    entry["consent_own"] = {"hash": str(rec.get("hash") or ""),
+                                            "granted_at": float(
+                                                rec.get("granted_at") or 0.0)}
+                cur = con.execute("SELECT COUNT(*) FROM drafts"
+                                  " WHERE status='pending'")
+                entry["pending_drafts"] = int(cur.fetchone()[0] or 0)
+            finally:
+                con.close()
+            entry["readable"] = True
+            out["total_spend"] += entry["spend"]
+        except (sqlite3.Error, ValueError) as e:
+            out["unreadable"] += 1
+            out["notes"].append(
+                f"{dep}: its state could not be read ({type(e).__name__}: {e})"
+                ", so its numbers are unknown, not zero")
+            continue
+        own = (entry["consent_own"] or {}).get("hash", "")
+        noted = (entry["consent_index"] or {}).get("hash")
+        if noted is not None and noted != own:
+            entry["index_diverged"] = True
+            out["notes"].append(
+                f"{dep}: its own consent record says"
+                f" {'(nothing agreed)' if not own else 'hash ' + own[:12]}"
+                f" while the shared index remembers"
+                f" {'(nothing noted)' if not noted else 'hash ' + str(noted)[:12]}"
+                " — the deployment's own record is what gates its sends")
+    return out

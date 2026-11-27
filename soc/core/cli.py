@@ -22,7 +22,7 @@ import argparse
 import json
 import sys
 
-from . import (__version__, dialect, flow, notify, observe, packs, result,
+from . import (__version__, dialect, flow, ledger, notify, observe, packs, result,
                verbs_data, verbs_setup)
 from .config import ConfigError
 from .lock import LockHeld
@@ -267,6 +267,94 @@ def cmd_status(app, a):
     # a caller can only find by being surprised once.
     return res
 
+def cmd_status_all(app, a):
+    """One line per deployment this machine has run, read from its own state.
+
+    This is not a dashboard and not a queue. `docs/DEFERRED-NEXT-ROUND.md` (D3)
+    defines the verb as 輪讀輪寫各平台再彙整 — read each platform in turn and
+    aggregate — and it rejects a second store of todos on purpose, so there is no
+    second state here that could disagree with the first. Whoever wants one
+    deployment's own detail still runs `status` inside that deployment; what this
+    verb answers is the question only the position above all of them can answer:
+    which deployments are on this machine, what each of them agreed to, what they
+    spent today, which ones are waiting on a person, and which ones this machine
+    can no longer read.
+
+    Two things the shape of the answer depends on, recorded here because neither is
+    obvious from the payload. The shared file's absence is reported by the library
+    as "not there", which is also what an uncreatable path (its parent is a file)
+    looks like; what tells them apart is this deployment's own registration attempt,
+    made when the App was built, so its note is merged into `notes` here — exactly
+    as `cmd_status` merges it — rather than given a second key for the same fact.
+    And the "nothing registered yet" line is only shown when no other note already
+    explains an empty list, because telling someone to go re-run verbs in front of a
+    corrupt shared file is a wrong instruction, not a harmless one.
+
+    rc: 0 when every registered deployment could be read. When one could not, the
+    reason is `deployment_broken` — the same reason `status` uses for a deployment
+    that needs a person — because "the database is not where the shared row says it
+    is" is not something a caller can retry their way out of, and
+    `provider_unavailable` (core rc 3) would promise a backoff that cannot help. An
+    empty shared file is rc 0 with a note: nothing registered yet is an answer and
+    not a fault, and treating it as a failure would make a fresh machine look broken
+    before it has done anything at all.
+    """
+    verb = getattr(a, "cmd", "status-all")
+    d = ledger.cross_status(app.cfg)
+    reg_note = (getattr(app, "ledger_registration", None) or {}).get("note") or ""
+    if reg_note:
+        d["notes"].insert(0, reg_note)
+    lines = [f"shared ledger: {d['ledger_path']}  (day {d['day']})"]
+    for note in d["notes"]:
+        lines.append(f"  note: {note}")
+    if not d["registered"] and not d["notes"]:
+        # only say "nothing yet" when nothing else explains the empty list: on a
+        # corrupt or unreachable shared file that sentence would send an operator
+        # off to re-run verbs that cannot help, because the file being absent is
+        # how the library reports "never registered", and a path that can never
+        # exist (its parent is a file) is also absent. The App's own registration
+        # attempt is what tells those two apart, which is why the note above
+        # belongs here.
+        lines.append("  nothing registered yet: any verb run inside a"
+                     " deployment registers it here")
+    for e in d["deployments"]:
+        own = (e["consent_own"] or {}).get("hash") or ""
+        agreed = ("unknown" if not e["readable"]
+                  else ("agreed " + own[:12] if own else "not agreed"))
+        kinds = ", ".join(f"{k}={v}"
+                          for k, v in sorted(e["spend_kinds"].items()))
+        lines.append(
+            f"  {'*' if e['me'] else ' '} {e['platform'] or '?'} /"
+            f" {e['identity'] or '?'}:  consent {agreed};"
+            f"  today {e['spend']} sent"
+            + (f" ({kinds})" if kinds else "")
+            + f";  drafts waiting {e['pending_drafts']}"
+            + ("" if e["readable"] else "  UNREADABLE")
+            + (f";  its folder: {e['config_path']}"
+               if not e["readable"] and e["config_path"] else ""))
+    if d["deployments"]:
+        lines.append("  (* = the deployment you are standing in)")
+    if d["unreadable"]:
+        first = next((e for e in d["deployments"] if not e["readable"]), None)
+        where = (first or {}).get("config_path") or ""
+        res = result.soft(
+            "deployment_broken",
+            f"{d['unreadable']} of {len(d['deployments'])} registered"
+            " deployment(s) could not be read; their numbers are unknown and"
+            " not zero",
+            data=d, verb=verb,
+            next_action=result.next_action(
+                "status", "--config",
+                f"{where}/config.toml" if where else "",
+                why="run any verb inside that deployment once: its shared"
+                    " registration then follows the folder it really lives in"))
+    else:
+        res = result.ok(data=d, verb=verb)
+    _show(a, d, *lines, res=res)
+    return res
+
+
+
 
 def cmd_trace(app, a):
     d = observe.trace(app.st, a.target)
@@ -483,6 +571,8 @@ def build_parser(prog="fb2"):
       (("--ids", {"nargs": "*", "type": int, "default": []}),))
     v("status", cmd_status, "one snapshot of everything (the surface a "
       "dashboard would render)")
+    v("status-all", cmd_status_all, "every deployment this machine has run,"
+      " read from each one's own state — no second store, no second queue")
     v("trace", cmd_trace, "the whole story of one event/draft/action — who "
       "decided what, and why",
       (("target", {"help": "42, e42, d7 or a7"}),))
