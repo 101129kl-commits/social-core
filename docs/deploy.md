@@ -152,6 +152,27 @@ Neither case ever shows an unreadable deployment's spend as zero — zero would 
 indistinguishable from "sent nothing today", and an understated spend is how a
 cap starts lying. The line marked `*` is the deployment you are standing in.
 
+`soc ledger` answers a different question from `status-all`, and the two payloads
+stay different on purpose: it never opens another deployment's database and reports
+no spend and no drafts, so the shared record cannot become a second source for a
+number a deployment owns. What it shows is the record itself — which folders the
+machine has seen, when each was last used, what each last agreed to, and which rows
+point at something no longer on disk. That last part is the reason it exists: rows
+are never deleted, and until this verb the promise that a moved folder "stays
+visible as staleness instead of vanishing" was true of the file and invisible in
+the product. An agreement whose deployment was never registered is called an orphan
+in both the payload and the prose, because `consent` writes an index row without
+registering anything.
+
+The two verbs judge failure differently, and that is stated rather than discovered.
+For `status-all`, a deployment it cannot read is a failure: exit code 1, reason
+`deployment_broken`. For `ledger`, a row whose folder has moved away is the record
+behaving as designed — a note, exit code 0. Only a record that exists but cannot be
+read costs exit code 1 there: when the record is the subject, no partial answer is
+left. That answer deliberately offers no next verb, because nothing clears a file
+that is not a database, and pointing at `doctor` would promise a ledger check that
+is booked rather than shipped.
+
 Two things worth reading once, so that a surprise later is not a mystery. A
 machine that has never run a verb here says `nothing registered yet`, which is an
 answer and not a fault — with one exception worth knowing, because it surprised me
