@@ -722,7 +722,7 @@ No absolute paths in code or config: the repo locates itself, and
 `FB2_HOME`/`--config`/`--state`/`--data` override. Fresh install = `fb2 init`;
 there is no migration from the old `army.db` on purpose — state that has to be
 converted is state that gets silently mangled. `state/` is disposable: copy the
-directory to move the whole deployment, delete it to start over.
+directory to move the whole deployment, delete it to start over. `$SOC_LEDGER` moves the one record that sits ABOVE the deployments (`~/.soc/ledger.db` by default): which deployment folders this machine has run, and the settings hash each agreed to. It is not part of a deployment — copying `state/` does not move it, deleting it costs nothing but the shared view, and it never holds spend.
 `fb2 doctor` is offline by default (`--online` is the only thing that starts
 Chromium). One identity per deployment; two accounts mean two `FB2_HOME`s, not
 two rows in one queue.
@@ -988,6 +988,12 @@ two rows in one queue.
 21. **M1-d（2026-07-30）：PTT 部署成為一份可複製的檔案、一輪真的透過命令列巡邏、平台自己的數字開始被唸。** 五件事，各自有各自的檢查，不互相借證：(一) `config/ptt.example.toml` 出貨，讀取綁定用離線檔讀器，所以新副本不必先有帳號就能跑骨架；它自己的三個死鍵（`[persona]` 表、寫在 `[ptt]` 的憑證、`[scout] post_kind_list`）全被載入器或勸告層抓出，三個都在 `tests/test_ptt_deployment.py` 钉成檢查，其中憑證那一處我上一版寫反了方向（provider 只讀 `ctx.opts`，正確的家是 `secret_env`，值是環境變數的**名字**、永不進檔案）。(二) 一整輪 PTT 巡邏經真的 CLI 跑通（`tests/test_ptt_round.py`：`events_new >= 1`、`orders_opened >= 1`、`skipped` 空、`--no-send` 下 `sync.sent = 0`），且寫入綁定被刻意钉成 `push = "fake"`，免得一條綠的整輪測試被讀成實機寫過。(三) 勸告層不再只說 Facebook 話：`knobs.py` 的 `[read]/[write]` 詞彙現在與 `packs.bind_names` 共用同一個答案，PTT 範例的 ghost 歸零，出貨的 facebook 配置仍 `problems = 0`。(四) 每日上限成為一個數：`merge_caps` 在操作者的 `[limits.send_caps]` 與 pack 的 `send_caps` 之間取**較紧者**，並記住贏的是誰（`snapshot()["cap_origins"]`），facebook 因其 pack 不宣告任何鑰而完全不變（有檢查钉住這件事）。(五) 間隔底與 `immediate` 進了時鐘：`packs.pace_classes()` 是與 `knob_table` 同形的解析門，`Pacer.pace_floor(kind)` 每個 `Pacer` 對象一次、而不是每個動作一次，決定抽成純函式 `next_pace_time`（底只抬高等待、`immediate` 丢掉對數取樣但保留底）。
 
 它沒有證明的，寫在檔案裡而不是靠讀者推：實機寫入（D7，帳號與同 IP 手動 2FA）；「兩次發送真的等了那個底」端到端經佇列驗證已由 `tests/test_ptt_pacing.py` 最後一條補上（同一把釘住的時鐘同時交給 pacer 與佇列：底未達時 `run_once()` 回 `False`、等待不燒嘗試次數、時鐘推過去後第二件真的送出）；出貨那份範例仍未被驅動過整輪（`active_hours` 在凍結清單上，我不為測試綠去動窗口）；`reply/post/mail/delete/money` 五個 kind 仍未接，綁了會得到 `precondition:` 並明說沒送出。
+
+22. **M3-a（2026-07-30）：一台機器知道自己跑過幾個部署，而且共享帳本拒絕當花費的第二個來源。** `soc/core/ledger.py` 是第一個站在此之上的東西：`$SOC_LEDGER` → `~/.soc/ledger.db`，定位只有兩步(每一步都是操作者會猜錯的地方，所以不多给第三步 ✓)，而且**永不進 `state/<platform>/`** ✓——那個資料夹是一個平台自己的(它的 db、佇列、log、鎖都在那裡 ✓)，`paths.platform_state()` 的 docstring 從排版那天就寫著「共享的跨平台真相是 M3 ✓」,所以這一刀是在還代碼早就許過的願 ✓。登记发生在**建造 `App` 的那一處 ✓**、不是在 `init`：两個理由都是接线時才看見的 ✓,一是比自己更早建好的部署仍会被看見 ✓(否则它们永远隐形 ✓),二是 `last_seen_at` 从此真的回答「上次被用是何時 ✓」而不只是「当初有没有耐心跑过 init ✓」。它存三件事：身份(以放配置的資料夹为 key ✓ 身份名会撞 ✓ 資料夹不会 ✓)、每個部署最後同意的 settings hash ✓、以及最後被用的時間 ✓。
+
+它**不复制花费** ✓：共享的當日總量是从各部署自己的 `spends` 读出来的 ✓ 并且用与 `Budget` 完全相同的 `identity AND day` 形状 ✓。早一版我数的是整颗数据库 ✓,于是当同一个档案里还有第二个身份時 ✓ 共享视野与部署自家的額度就对不上 ✓——这是这个模块存在的理由本身 ✓、由跑出来抓到 ✓ 不是推理出来的 ✓,现在被检查钉住 ✓(测试插入一笔没人登记过的身份 ✓ 并要求它不被算进来 ✓)。三種同意状态分开 ✓：从未记录(`None` ✓)、同意过某个 hash ✓、以及撤销后的「没有同意 ✓(`""` ✓)——撤销若留着旧 hash ✓ 就是在告诉别的视野「这个部署还可以发送 ✓」,而那正是撤销要拦住的事 ✓。**读不到是一个说法 ✓、绝不是零 ✓**(零与「今天什么都没花 ✓」无法分辨 ✓ 而低估花费就是软上限开始说谎 ✓);**写不进去时部署照常工作 ✓**、并把原因说出口 ✓(探针当场给出 `FileExistsError ✓` 原文 ✓)——这就是它与 `consent._append_ledger` 那种静默 best-effort 的分界 ✓：别人会读这个档案 ✓,共享的东西悄悄地坏掉就是把「四个部署 ✓」变成「一个部署 ✓」的那条路 ✓。分层也被钉住了 ✓：`observe.status` 只报档案本体说了什么 ✓(它手上没有 App ✓)、registration 的理由由 `cmd_status` 并进来 ✓；我第一版测试 assert `view["registration"]` 拿到 `KeyError ✓`——那是我把两层混了 ✓ 不是两边的错 ✓,于是干脆把「这一层没有那个键 ✓」写成一条检查 ✓。读共享视图永不建档 ✓(观察就只是观察 ✓)。
+
+**尚未做、且不假装 ✓**：`soc status-all ✓`/`digest`/`ack`/`consent`/`ledger` 这几个跨平台动词(M3-b ✓ 建立在本刀之上 ✓)；跨部署當日软上限的**执行** ✓(`approval_exempt` 我查过 ✓ 全树不存在 ✓ 所以不能假设它有用 ✓)；`doctor` 还没把共享帳本列成一项检查 ✓(目前只有 `status` 会说 ✓)；以及 `spend` 總量目前只是「读得到 ✓」的跨部署视野 ✓ 还没接到任何发送前的判断里 ✓。實機驗證仍受 D7 ✓(账号与同 IP 手動 2FA ✓)阻挡 ✓ 本刀没有任何一条声称看见了真实的 PTT 写入 ✓。
 
 兩條我自己犯、被測試當場抓住的法律錯誤也留在這裡：`knob_values` 放進 `Pacer.__init__` 讓 pacer 變成**第二個評平台拼錯的地方**（三條檢查紅，各自要的是既存那一条诊断），修法是不認識的平台在這裡不貢獻任何東西、判斷留給本來就在說的那一處——那是我同日在勸告層剛拆過的同款病，我自己又長回來一次；以及我在 `merge_caps` 的規則段落裡寫了「PTT」，被「核心要盲 ✓那條 grep 檢查正點抓紅（法規是對的，我是錯的）。另有三個探针本身的錯：守門量了 over88 卻沒放進條件、探针拿 `HEAD~1..HEAD` 去量因而把正在修的兩行當成犯行、以及 `print(len(str(n)))` 把計數位數當成計數——一個量了卻不能擋下任何东西的测量，只是給作者看的娛樂，不是守門。
 

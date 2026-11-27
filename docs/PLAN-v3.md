@@ -761,6 +761,12 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
   驗證 ✓：190 passed / 0 failed / 0 errored / 0 skipped ✓ 三次一致 ✓（184 → 188 → 190 ✓ 每步對算術 ✓）；節奏 guardians（`test_pacing_layers` ✓ `test_pacing_distribution` ✓）在任何一刀都 0 失敗 ✓——凍結清單上的數字一個都沒動 ✓；文件守衛（wiring ✓ core_result ✓ acceptance ✓ ops ✓）0 失敗 ✓ 且不再把「檔案不存在 ✓」當成測試紅 ✓；新增行 ≤88 字元 ✓ 由 `git diff --cached` 量 ✓（規則是「這次提交的新增行 ✓」不是「碰过的檔案全部行 ✓」）。
 
   還沒做 ✓：實機寫入 + 2FA(D7 ✓)、「兩次發送真的等了那個底」端到端經佇列驗證 ✓、出貨範例自身的整輪（窗口在凍結清單上 ✓ 加 `persona use` ✓ 是狀態側的事 ✓）、五個未接的 kind ✓、以及把 `pace_class` 的 per-看板粒度交回網站（核心只有一個時間戳 ✓ 這是形狀的限制 ✓ 不是我漏掉的實作 ✓）。
+
+  本輪已實作（M3-a ✓ 2026-07-30）：一台機器知道自己跑過幾個部署 ✓。計畫那一行把 M3 写成 `ledger.db(identities、spend 總量、consent_index)` ✓——**我按它做、但偏离了一处 ✓ 而且是有意的 ✓**：spend 總量不落进帳本 ✓ 改成按需从各部署自己的 `spends` 读 ✓(與 `Budget` 同一個 `identity AND day` 形状 ✓)。理由是把「一個事實兩個數 ✓」关在门外 ✓：帳本一旦复制花费 ✓ 就得负责同步 ✓ 而两边会在改設定或半天過去的那一刻開始分岐 ✓,共享视野从此变成第二个真相来源 ✓(这正是这棵树反复受伤的地方 ✓)。登记表以**放配置的資料夹**为 key ✓ 而不是身份名 ✓:身份名会撞 ✓ 資料夹不会 ✓,登记也因此在建造 `App` 处发生 ✓(不是只在 `init` ✓)——更早建好的部署仍会被看见 ✓、`last_seen_at` 也才真的有意义 ✓。
+
+  验证 ✓：8 条新检查 ✓ 全绿 ✓ 且来源是探针而不是记忆 ✓(我先让探针跑过一遍 ✓ 才写测试 ✓)；两条红是我的测试构造错 ✓、不是代碼错 ✓——Windows 不肯改名一个还开着的 sqlite 档案 ✓(`WinError 32 ✓` → 那个检查当时在量它自己的环境 ✓)与 `KeyError: 'registration' ✓`(我混淆了 `observe.status` 与 `cmd_status` 两层 ✓)。整个 suite 从此不会写进操作者真实的 `~/.soc/ledger.db` ✓(conftest 新增一条 module 级 autouse ✓ 而提交条件里真的要求「跑完 199 项之后那个档案仍然不存在 ✓」✓)。
+
+  还没做 ✓：跨部署动词(M3-b ✓)、软上限的执行 ✓(`approval_exempt` 不存在 ✓)、`doctor` 尚未把帳本列为检查项 ✓。
   它 ✓。
 ## 測試與驗證情境(必須全綠)
 1. 舊檢查一個都不能掉:fb2 的 59 項離線(PROTOCOL §13 那 14 組行為)+ ptt 的

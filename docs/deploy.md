@@ -109,6 +109,32 @@ directory). A second account is a second `FB2_HOME` with its own `state/`, not a
 second row in one queue — sharing a queue between identities is how the pacing
 and the daily caps stop meaning anything.
 
+## What one machine knows about its deployments
+
+Deployments stay separate — separate folders, separate `state/`, separate queues,
+separate pacing — but one machine now keeps one small record above them:
+`~/.soc/ledger.db`, movable with `$SOC_LEDGER` (a container or a shared volume can
+point it somewhere else; it is one file, not a folder). It stores three things:
+which deployment folders this machine has actually run, keyed by the folder that
+holds the config rather than by the identity name — identity names collide, folders
+do not — the settings hash each of them last agreed to, and when each was last
+used. Nobody deletes rows there; a folder that has moved away stays visible as
+staleness instead of vanishing.
+
+It deliberately does **not** store spend. A day's spend is counted out of each
+deployment's own `spends` table, filtered by that deployment's own identity, and
+the shared view reads that number instead of copying it. Copying it would create a
+second answer for one fact, and the two would disagree the moment a settings change
+or a half-finished day came between them — and an understated spend is how a daily
+cap starts lying.
+
+Two things worth reading once, so that a surprise later is not a mystery. A
+machine that has never run a verb here says `nothing registered yet`, which is an
+answer and not a fault. And if the shared file cannot be written — locked by
+another process, a read-only mount, a path that is a file — the deployment carries
+on anyway, and `fb2 status` prints the reason in one line: the shared record is a
+courtesy to the other deployments, never a dependency of this one.
+
 ## Rehearse before touching Facebook
 
 Point every binding at the offline driver and walk through a full round:
