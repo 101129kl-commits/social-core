@@ -179,6 +179,18 @@ class Ledger:
         return {"hash": r[0] or "", "granted_at": float(r[1] or 0.0),
                 "noted_at": float(r[2] or 0.0)}
 
+    def consent_rows(self):
+        """Every consent-index row, newest agreement first.
+
+        Sorted by `noted_at` and then by deployment, because two agreements can
+        carry the same timestamp and a caller still needs one order to diff against.
+        """
+        cur = self._db.execute(
+            "SELECT deployment, hash, granted_at, noted_at FROM consent_index"
+            " ORDER BY noted_at DESC, deployment")
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
     def day_totals(self, day=None):
         """Today's spend, summed from each registered deployment's OWN database.
 
@@ -437,4 +449,82 @@ def cross_status(cfg, day=None):
                 f" while the shared index remembers"
                 f" {'(nothing noted)' if not noted else 'hash ' + str(noted)[:12]}"
                 " — the deployment's own record is what gates its sends")
+    return out
+
+
+def describe(cfg):
+    """What the shared record itself knows about this machine, and what of it is stale.
+
+    This answers a different question from `cross_status`, and the two payloads stay
+    different on purpose. `cross_status` reports what each deployment is doing today,
+    read out of that deployment's own database. `describe` reports the record: which
+    folders the machine has seen, when each was last used, what each last agreed to,
+    and which of those rows refer to something that is no longer on disk. It opens no
+    other deployment's database at all, so it cannot become a second source for
+    anything a deployment counts.
+
+    Staleness is the point. `register` never deletes a row and `consent_note` never
+    deletes one either — a folder that has moved away stays visible rather than
+    vanishing, which is the shipped design (`docs/deploy.md`). Until now nothing ever
+    showed that staleness to a person: the record was designed to keep the corpse and
+    no verb was willing to point at it. So each row here carries `folder_gone` and
+    `db_gone`, and an index row that no identity row backs is reported as an orphan
+    agreement — an agreement the machine remembers for a deployment it has never
+    registered under that key.
+    """
+    led, path, problem = open_shared(write=False)
+    key = deployment_key(cfg)
+    out = {"path": path, "present": led is not None, "registered": False,
+           "me": key, "rows": [], "consents": [], "notes": [], "stale": 0,
+           "orphan_agreements": 0, "unreadable": False}
+    if not led:
+        if not problem:
+            out["notes"].append("nothing registered yet; the record only knows"
+                                " about deployments that have run on this machine")
+        else:
+            out["unreadable"] = True
+            out["notes"].append(f"the shared record at {path} could not be opened"
+                                f" ({problem}); it may need a person, because"
+                                " waiting does not fix a file that is not a"
+                                " database")
+        return out
+    try:
+        rows = led.identities()
+        consents = led.consent_rows()
+    finally:
+        led.close()
+    seen = {r["deployment"] for r in rows}
+    out["registered"] = key in seen
+    for row in rows:
+        dep = row["deployment"]
+        folder_ok = bool(row["config_path"]) and Path(row["config_path"]).exists()
+        db_ok = bool(row["db_path"]) and Path(row["db_path"]).exists()
+        gone = not folder_ok
+        if gone:
+            out["stale"] += 1
+        out["rows"].append({"deployment": dep, "platform": row["platform"],
+                            "identity": row["identity"], "name": row["name"],
+                            "me": dep == key, "last_seen_at": row["last_seen_at"],
+                            "folder_gone": gone, "db_gone": (not db_ok),
+                            "config_path": row["config_path"]})
+    for c in consents:
+        orphan = c["deployment"] not in seen
+        if orphan:
+            out["orphan_agreements"] += 1
+        out["consents"].append({"deployment": c["deployment"],
+                                "hash": c["hash"] or "",
+                                "granted_at": float(c["granted_at"] or 0.0),
+                                "noted_at": float(c["noted_at"] or 0.0),
+                                "me": c["deployment"] == key,
+                                "orphan_agreement": orphan})
+    if out["stale"]:
+        out["notes"].append(f"{out['stale']} of {len(rows)} registered folder(s)"
+                            " are no longer on disk; the record keeps them as"
+                            " staleness instead of deleting them, which is what"
+                            " it was designed to do")
+    if out["orphan_agreements"]:
+        out["notes"].append(f"{out['orphan_agreements']} consent row(s) have no"
+                            " identity row behind them: the machine remembers an"
+                            " agreement for a deployment key it has never"
+                            " registered")
     return out

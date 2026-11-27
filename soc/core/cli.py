@@ -23,7 +23,7 @@ import json
 import sys
 
 from . import (__version__, dialect, flow, ledger, notify, observe, packs, result,
-               verbs_data, verbs_setup)
+               util, verbs_data, verbs_setup)
 from .config import ConfigError
 from .lock import LockHeld
 from .step import App, round_result
@@ -356,6 +356,89 @@ def cmd_status_all(app, a):
 
 
 
+def cmd_ledger(app, a):
+    """The shared record itself: what this machine has seen, and what of it is stale.
+
+    `status` answers about one deployment. `status-all` answers about all of them,
+    read out of each one's own database. This answers about the record that sits
+    above them — which folders this machine has run, when each was last used, what
+    each last agreed to, and which of those rows point at something no longer on
+    disk. It opens nobody else's database at all, and it reports neither spend nor
+    drafts, because those belong to the deployment that counts them: the two verbs
+    split the questions precisely so that neither one can become a second source for
+    the other's facts.
+
+    Staleness is why this verb exists. `register` never deletes a row and
+    `consent_note` never deletes one either — a folder that has moved away stays
+    visible instead of vanishing, which is what `docs/deploy.md` promises. The
+    promise was true of the file and invisible to a person: the record was designed
+    to keep the history, and no verb was willing to show it. So each row here says
+    whether its folder and its database still exist, and a consent row that no
+    identity row backs is reported as an orphan agreement.
+
+    rc: 0 when the record could be read, even when some of it is stale, and 0 with a
+    note when it does not exist yet — nothing registered is an answer, not a fault. A
+    record that exists but cannot be read costs rc 1 with `deployment_broken` and
+    `human_job`: the subject of this verb IS the record, so no partial answer is left
+    to give, and only a person can move or rebuild the file. No `next_action` is
+    offered, because no verb clears this and pointing at `doctor` would promise a
+    ledger check that is booked for M3-c rather than shipped.
+
+    One asymmetry with `status-all`, stated instead of left to be discovered: there,
+    a deployment this machine cannot read is a failure (rc 1), because that verb's
+    job is to answer about deployments. Here, a row whose folder is gone is the
+    record behaving exactly as designed, so it is a note with rc 0. Two questions,
+    two different thresholds for what counts as a failure, both written down where a
+    reader can find them rather than in whoever read the output first.
+
+    The timestamps in the payload stay epoch numbers and the prose renders them with
+    `util.human_ts` — one source, one renderer. Which of the two the reader sees is
+    decided by `--json`, not by the verb.
+    """
+    verb = getattr(a, "cmd", "ledger")
+    d = ledger.describe(app.cfg)
+    reg_note = (getattr(app, "ledger_registration", None) or {}).get("note") or ""
+    if reg_note:
+        d["notes"].insert(0, reg_note)
+    lines = [f"shared record: {d['path']}"]
+    for note in d["notes"]:
+        lines.append(f"  note: {note}")
+    for r in d["rows"]:
+        tail = "  FOLDER GONE" if r["folder_gone"] else ""
+        if r["db_gone"] and not r["folder_gone"]:
+            tail += "  db gone"
+        if r["folder_gone"] and r["config_path"]:
+            tail += f";  its folder: {r['config_path']}"
+        lines.append(f"  {'*' if r['me'] else ' '} {r['platform'] or '?'} /"
+                     f" {r['identity'] or '?'}:  last used"
+                     f" {util.human_ts(r['last_seen_at'])}{tail}")
+    for c in d["consents"]:
+        lines.append(
+            f"  consent {c['hash'][:12] or 'no-agreement'}"
+            f"  noted {util.human_ts(c['noted_at'])}"
+            f"  ({c['deployment']})"
+            + ("  ORPHAN: no identity row behind it"
+               if c["orphan_agreement"] else ""))
+    if not d["rows"] and not d["notes"]:
+        # only say "nothing registered" when nothing else explains the empty list:
+        # an unreadable record also leaves the list empty, and telling an operator
+        # that nothing has ever registered here would be the same wrong instruction
+        # this tree already refuses to give in `status-all`.
+        lines.append("  no deployment has ever registered on this machine")
+    else:
+        lines.append("  (* = the deployment you are standing in; rows are never"
+                     " deleted, so a moved folder stays visible as staleness)")
+    if d["unreadable"]:
+        res = result.soft("deployment_broken",
+                          "the shared record exists but cannot be read: it may not"
+                          " be a database, and waiting will not repair a file",
+                          data=d, verb=verb, human_job=True)
+    else:
+        res = result.ok(data=d, verb=verb)
+    _show(a, d, *lines, res=res)
+    return res
+
+
 def cmd_trace(app, a):
     d = observe.trace(app.st, a.target)
     if not d.get("found"):
@@ -573,6 +656,8 @@ def build_parser(prog="fb2"):
       "dashboard would render)")
     v("status-all", cmd_status_all, "every deployment this machine has run,"
       " read from each one's own state — no second store, no second queue")
+    v("ledger", cmd_ledger, "the shared record itself: what this machine has"
+      " seen, and which of those rows are stale")
     v("trace", cmd_trace, "the whole story of one event/draft/action — who "
       "decided what, and why",
       (("target", {"help": "42, e42, d7 or a7"}),))
