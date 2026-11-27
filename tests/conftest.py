@@ -12,6 +12,7 @@ selectors, secrets). Pacing knobs are scaled down (0.05s median instead of
 
 import inspect
 import json
+import os
 import sqlite3 as _sql
 import time
 from pathlib import Path
@@ -116,6 +117,28 @@ def _default_slot(fn, name):
                      if p.default is not inspect.Parameter.empty
                      and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
     return with_defaults.index(name)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def shared_ledger_off_the_machine(tmp_path_factory):
+    """Keep the suite out of whoever's real `~/.soc/ledger.db`.
+
+    Every verb opens an `App`, and an `App` registers in the shared ledger. Left
+    alone, a pytest run would leave dozens of rows in the real shared file of the
+    person who ran it, and their own `fb2 status` would then report more
+    deployments than they actually run — a side effect that outlives the run, which
+    is the kind nobody traces back to a test suite. Set here rather than patched
+    with `monkeypatch`, because a module-scoped fixture cannot ask for a
+    function-scoped one, and the harness builds its Apps inside each test's call.
+    """
+    was = os.environ.get("SOC_LEDGER")
+    os.environ["SOC_LEDGER"] = str(
+        tmp_path_factory.mktemp("shared-ledger") / "suite.db")
+    yield
+    if was is None:
+        os.environ.pop("SOC_LEDGER", None)
+    else:
+        os.environ["SOC_LEDGER"] = was
 
 
 @pytest.fixture(scope="module", autouse=True)

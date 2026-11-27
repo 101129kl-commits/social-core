@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import (atoms, config as cfg_mod, consent as consent_mod,
                dialect, flow, gate as gate_mod)
-from . import humanize, notables, notify, packs, persona, upkeep
+from . import humanize, ledger, notables, notify, packs, persona, upkeep
 from .util import human_ts, jread
 
 
@@ -87,6 +87,13 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
         "paths": {"state": str(cfg.paths.state), "db": str(cfg.paths.db),
                   "audit": str(cfg.paths.audit_log),
                   "work_log": str(cfg.paths.work_log)},
+        # Above this deployment, not part of it: what else this machine runs, and
+        # what this deployment agreed to. `shared_view` never creates the file, so
+        # observing stays observing. A missing ledger is reported as "nothing
+        # registered yet", not as an empty list that could be read as "this machine
+        # runs only me" — the same reason an unreadable spend is a note and never
+        # a zero.
+        "shared_ledger": ledger.shared_view(cfg),
         "persona": {},
         "counts": st.stats(),
         "read_bindings": {p: cfg.read_provider(p) for p in

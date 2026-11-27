@@ -25,7 +25,7 @@ it holds the lock the whole time, so `fb2 step` refuses to run alongside it
 
 import time
 
-from . import consent, dialect, flow, notify, observe
+from . import consent, dialect, flow, ledger, notify, observe
 from . import result, upkeep, writers as writers_mod
 from .config import load as load_config
 from .lock import LockHeld, acquire, release
@@ -64,6 +64,16 @@ class App:
         self.scout = Scout(self.cfg, self.st, self.readers, sleep_fn=sleep_fn)
         self._notifier = None
         self._lock = None
+        # Registration in the shared ledger is a courtesy to the OTHER deployments
+        # on this machine, so it must never be the reason this one failed to open.
+        # It happens here rather than only at `init` for two reasons: a deployment
+        # created before this file existed still shows up in a shared view instead
+        # of staying invisible forever, and `last_seen_at` then answers "when was
+        # this deployment last used", which a one-time registration at init could
+        # only answer once. `ledger_registration` is a plain dict, not an open
+        # handle: `maybe_register` opens, writes and closes in one breath, so
+        # `App.close()` has nothing new to clean up.
+        self.ledger_registration = ledger.maybe_register(self.cfg)
 
     # -- notifier is lazy: doctor may run without a channel configured ------
     @property

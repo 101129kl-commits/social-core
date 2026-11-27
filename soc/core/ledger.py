@@ -1,0 +1,325 @@
+"""One shared ledger: which deployments exist, and what they have agreed to.
+
+`paths.platform_state()` has carried the sentence "shared cross-platform truth is
+M3" since the folder layout was written: every deployment's own db, queue, logs
+and lock live beside each other and nowhere else, and nothing above them existed.
+This file is that "above", and it is deliberately small, because the failure mode
+it has to avoid is the one where a shared table quietly becomes a second source of
+truth for a number that already has one.
+
+What it stores, and what it refuses to store:
+
+* identities — one row per deployment, keyed by the folder that holds its config.
+  A deployment IS a folder (that is what `paths` says), so the folder is the key,
+  and the ledger does not invent its own definition of a deployment. Two
+  deployments may share an identity name; two machines may register the same
+  folder path without sharing anything else. `last_seen_at` is what makes a moved
+  or deleted folder visible instead of silently stale: nobody deletes rows here.
+* the consent index — the settings hash each deployment last agreed to, so a
+  cross-deployment view can answer the operator's real question (does every
+  deployment on this machine agree to the settings it is currently running with?)
+  without opening four config files and four state databases.
+* NOT spend. A day's spend is a `COUNT(*)` over each deployment's own `spends`
+  table, and that count is already what decides whether a send may leave. Copying
+  it in here would create two numbers for one fact, and whichever code path asked
+  last would appear to win. `day_totals()` therefore reads each registered
+  deployment's own database on demand, and reports a database it could not read as
+  a note rather than as a zero — a zero that hides an unreadable database
+  understates spend, and understating spend is how a soft cap starts lying.
+
+Every write here is best-effort, in the same shape as `consent._append_ledger`.
+A deployment must not stop working because a shared file was locked, missing, or
+refused by the filesystem under it. The difference is that a failure here is
+REPORTED rather than swallowed: other deployments read this file, and a shared
+thing that fails silently is how "this machine runs four deployments" turns into
+"this machine runs one".
+"""
+from __future__ import annotations
+
+import sqlite3
+import time
+from pathlib import Path
+
+from . import paths as _paths
+
+# 1.0s, not the 30s the deployment's own database asks for. This file is optional
+# and shared; several deployments can be running at once, and an optional file
+# must never be the reason a verb is standing still.
+_TIMEOUT_S = 1.0
+
+SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS identities(deployment TEXT PRIMARY KEY,"
+    " platform TEXT, identity TEXT, name TEXT, db_path TEXT, config_path TEXT,"
+    " registered_at REAL, last_seen_at REAL)",
+    "CREATE TABLE IF NOT EXISTS consent_index(deployment TEXT PRIMARY KEY,"
+    " hash TEXT, granted_at REAL, current_hash TEXT, noted_at REAL)",
+)
+
+
+def deployment_key(cfg):
+    """The folder that holds this deployment's config, resolved.
+
+    `paths` locates a deployment by that folder, so the ledger uses the same
+    thing as its key instead of inventing a second identity for the same object.
+    """
+    return str(Path(cfg.paths.config).expanduser().resolve().parent)
+
+
+def shared_path():
+    """Where the shared ledger lives — above every deployment, on purpose.
+
+    It is NOT under `state/<platform>/`: that folder is one platform's own
+    (`paths.platform_state`) and holds its db, queue, logs and lock. The rule is
+    two steps, not three: `$SOC_LEDGER` names the file outright (the container,
+    CI and shared-volume cases), otherwise `~/.soc/ledger.db`. Nothing here
+    consults `[platform] id`, because the ledger is what tells you how many
+    platforms a machine runs.
+    """
+    import os
+
+    env = os.environ.get("SOC_LEDGER")
+    if env:
+        return Path(env).expanduser().resolve()
+    return Path("~/.soc/ledger.db").expanduser().resolve()
+
+
+class Ledger:
+    """The shared file's own connection. Best-effort by contract, not by luck."""
+
+    def __init__(self, db_path, now_fn=time.time):
+        p = Path(db_path).expanduser()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        self.path = str(p)
+        self._now = now_fn
+        self._db = sqlite3.connect(self.path, timeout=_TIMEOUT_S)
+        for stmt in SCHEMA:
+            self._db.execute(stmt)
+        self._db.commit()
+
+    # ------------------------------------------------------------- registration
+    def register(self, cfg):
+        """Say "this deployment was used on this machine", once per process."""
+        key = deployment_key(cfg)
+        now = float(self._now())
+        ident = str(cfg.identity or "")
+        name = ""
+        try:
+            name = str((cfg.identity_cfg() or {}).get("name") or "")
+        except Exception:
+            pass
+        self._db.execute(
+            "INSERT INTO identities(deployment, platform, identity, name,"
+            " db_path, config_path, registered_at, last_seen_at)"
+            " VALUES(?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(deployment) DO UPDATE SET platform=excluded.platform,"
+            " identity=excluded.identity, name=excluded.name,"
+            " db_path=excluded.db_path, config_path=excluded.config_path,"
+            " last_seen_at=excluded.last_seen_at",
+            (key, str(cfg.platform or ""), ident, name,
+             str(cfg.paths.db), str(cfg.paths.config), now, now))
+        self._db.commit()
+        return key
+
+    def consent_note(self, cfg, settings_hash, granted_at=0.0):
+        """Record what this deployment agreed to, beside its own consent file.
+
+        The deployment's own state row is what gates a send; this is the index
+        that lets a cross-deployment view ask the same question without reading
+        every deployment. `current_hash` is filled in by the reader, not the
+        writer, so a settings change made after the grant still shows up.
+        """
+        self._db.execute(
+            "INSERT INTO consent_index(deployment, hash, granted_at,"
+            " current_hash, noted_at) VALUES(?,?,?,?,?)"
+            " ON CONFLICT(deployment) DO UPDATE SET hash=excluded.hash,"
+            " granted_at=excluded.granted_at, current_hash=excluded.current_hash,"
+            " noted_at=excluded.noted_at",
+            (deployment_key(cfg), str(settings_hash or ""), float(granted_at),
+             "", float(self._now())))
+        self._db.commit()
+
+    # --------------------------------------------------------------- reading
+    def identities(self):
+        cur = self._db.execute(
+            "SELECT deployment, platform, identity, name, db_path, config_path,"
+            " registered_at, last_seen_at FROM identities"
+            " ORDER BY platform, identity, deployment")
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    def consent_for(self, deployment):
+        cur = self._db.execute(
+            "SELECT hash, granted_at, noted_at FROM consent_index"
+            " WHERE deployment=?", (str(deployment),))
+        r = cur.fetchone()
+        if not r:
+            return None
+        return {"hash": r[0] or "", "granted_at": float(r[1] or 0.0),
+                "noted_at": float(r[2] or 0.0)}
+
+    def day_totals(self, day=None):
+        """Today's spend, summed from each registered deployment's OWN database.
+
+        Two things are deliberately coarse here, and both are stated rather than
+        smoothed over. `day` is a "YYYY-MM-DD" string belonging to whoever asked
+        (`Budget` computes its own day in the deployment's own timezone, so two
+        deployments on different clocks have different "todays"); and a database
+        that could not be read is reported as a note, never as a zero. The `kind`
+        names are each platform's own vocabulary — the ledger reports them, it
+        does not interpret them, because interpreting them is the pack's job.
+
+        The count is that identity's count, filtered with the same
+        `WHERE identity=? AND day=?` shape `Budget` uses, so the shared view and a
+        deployment's own headroom cannot drift apart: an earlier run of this code
+        counted the whole database and answered a different number than `Budget`
+        did for the same rows, which is the drift this module exists to avoid.
+        Identities inside that database that were never registered are simply not
+        counted, and `identities()` is what says which ones were.
+        """
+        if day is None:
+            day = time.strftime("%Y-%m-%d", time.localtime(self._now()))
+        out = {"day": day, "total": 0, "by_deployment": [], "notes": []}
+        for row in self.identities():
+            entry = {"deployment": row["deployment"], "platform": row["platform"],
+                     "identity": row["identity"], "day": day, "kinds": {},
+                     "count": 0}
+            db = Path(row["db_path"] or "")
+            if not row["db_path"]:
+                out["notes"].append(
+                    f"{row['deployment']}: registered without a database path")
+                out["by_deployment"].append(entry)
+                continue
+            if not db.exists():
+                out["notes"].append(
+                    f"{row['deployment']}: its database ({db}) is not here, so"
+                    " its spend is unknown, not zero")
+                out["by_deployment"].append(entry)
+                continue
+            try:
+                con = sqlite3.connect(f"file:{db}?mode=ro", uri=True,
+                                      timeout=_TIMEOUT_S)
+                try:
+                    cur = con.execute(
+                        "SELECT kind, COUNT(*) FROM spends WHERE day=?"
+                        " AND identity=? GROUP BY kind ORDER BY kind",
+                        (day, row["identity"]))
+                    for kind, n in cur.fetchall():
+                        entry["kinds"][str(kind or "")] = int(n)
+                        entry["count"] += int(n)
+                finally:
+                    con.close()
+            except sqlite3.Error as e:
+                out["notes"].append(
+                    f"{row['deployment']}: cannot read its spend ({e}), so its"
+                    " spend is unknown, not zero")
+            out["by_deployment"].append(entry)
+            out["total"] += entry["count"]
+        return out
+
+    def close(self):
+        try:
+            self._db.close()
+        except sqlite3.Error:
+            pass
+
+
+def open_shared(write=True, path=None):
+    """Open the shared file without ever raising: `(ledger, path, problem)`.
+
+    `write=False` never creates a database — reading must not leave a file behind
+    as a side effect — so a machine that has never registered anything reports
+    "nothing registered yet", which is an answer, not a failure.
+    """
+    p = Path(path) if path else shared_path()
+    if not write and not Path(p).exists():
+        return None, str(p), ""
+    try:
+        return Ledger(p), str(p), ""
+    except (sqlite3.Error, OSError) as e:
+        return None, str(p), f"{type(e).__name__}: {e}"
+
+
+def maybe_register(cfg):
+    """Best-effort registration, called where the App is built.
+
+    Returns `{"path", "registered", "deployment", "note"}` so the caller can
+    show what happened instead of guessing. A deployment that cannot register is
+    still a working deployment; what it must not do is pretend to be the only one.
+    """
+    led, path, problem = open_shared(write=True)
+    out = {"path": path, "registered": False, "deployment": deployment_key(cfg),
+           "note": ""}
+    if led is None:
+        out["note"] = (f"shared ledger unavailable ({problem or 'unknown'});"
+                       " this deployment continued without it")
+        return out
+    try:
+        led.register(cfg)
+        out["registered"] = True
+    except (sqlite3.Error, OSError) as e:
+        out["note"] = (f"could not register in the shared ledger"
+                       f" ({type(e).__name__}: {e}); this deployment continued"
+                       " without it")
+    finally:
+        led.close()
+    return out
+
+
+def shared_view(cfg):
+    """What this deployment can say about the shared file — without creating it.
+
+    `status` runs on every verb, so a read that left a database file behind would
+    turn an observation into a side effect. A machine where nothing has ever been
+    registered is reported as "nothing registered yet": that is an answer, not a
+    failure, and it is a different answer from "the file exists but I could not
+    read it", which is a finding.
+    """
+    led, path, problem = open_shared(write=False)
+    key = deployment_key(cfg)
+    out = {"path": path, "present": led is not None,
+           "registered": False, "deployments": [], "consent": None, "note": ""}
+    if led is None:
+        out["note"] = ("nothing registered yet; the shared view only knows about"
+                       " deployments that have run on this machine"
+                       if not problem else
+                       f"shared ledger unreadable ({problem}); this deployment's"
+                       " own answers stay authoritative")
+        return out
+    try:
+        rows = led.identities()
+        out["deployments"] = [{"deployment": r["deployment"],
+                               "platform": r["platform"],
+                               "identity": r["identity"],
+                               "name": r["name"],
+                               "last_seen_at": r["last_seen_at"]} for r in rows]
+        out["registered"] = any(r["deployment"] == key for r in rows)
+        out["consent"] = led.consent_for(key)
+    except (sqlite3.Error, OSError) as e:
+        out["note"] = (f"shared ledger unreadable"
+                       f" ({type(e).__name__}: {e}); this deployment's own"
+                       " answers stay authoritative")
+    finally:
+        led.close()
+    return out
+
+
+def note_consent(cfg, settings_hash, granted_at=0.0):
+    """Best-effort consent-index write; returns "" when it worked, else a note.
+
+    The caller decides whether to surface the note, because a successful grant
+    should not grow a payload key nobody has to read — while a failed shared write
+    must not turn an agreed consent into an error: the deployment's own state row
+    is what gates a send, and it was written before this ran.
+    """
+    led, _path, problem = open_shared(write=True)
+    if led is None:
+        return (f"shared ledger unavailable ({problem or 'unknown'}); the"
+                " consent index was not updated")
+    try:
+        led.consent_note(cfg, settings_hash, granted_at)
+        return ""
+    except (sqlite3.Error, OSError) as e:
+        return (f"could not update the shared consent index"
+                f" ({type(e).__name__}: {e})")
+    finally:
+        led.close()

@@ -208,6 +208,17 @@ def _status_result(d, verb="status"):
 
 def cmd_status(app, a):
     d = observe.status(app.cfg, app.st, app.readers, app.writers, app.pacer)
+    # What this deployment saw when it tried to register in the shared ledger.
+    # `shared_view` can only read the file, so on its own it reports "nothing
+    # registered yet" — true, but incomplete: when the file could not be opened
+    # at all, the reason lives in the registration, and hiding it would leave an
+    # operator looking at a shared view that quietly under-reports how many
+    # deployments this machine runs.
+    reg = getattr(app, "ledger_registration", None)
+    if reg is not None:
+        d["shared_ledger"]["registration"] = reg
+        if reg.get("note"):
+            d["shared_ledger"]["note"] = reg["note"]
     pr = "; ".join(d["persona"]["problems"])
     lines = [f"fb2 {d['version']} · identity {d['identity']} "
              f"({d['identity_kind']})",
@@ -218,6 +229,10 @@ def cmd_status(app, a):
              f"  goal: {trunc(d['persona']['goal'] or '(unset)', 90)}",
              f"  read:  {d['read_bindings']}",
              f"  write: {d['write_bindings']}",
+             f"  shared:  {len(d['shared_ledger']['deployments'])} deployment(s)"
+             f" on this machine, at {d['shared_ledger']['path']}"
+             + (f" — {d['shared_ledger']['note']}"
+                if d["shared_ledger"]["note"] else ""),
              f"  counts: {json.dumps(d['counts'], ensure_ascii=False)}",
              f"  read budget left today: {d['read_budget_left']} "
              f"{d['read_stop_reason'] or ''}",

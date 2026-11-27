@@ -31,7 +31,7 @@ import json
 import time
 from pathlib import Path
 
-from . import knobs
+from . import knobs, ledger
 
 RECORD_KEY = "consent"
 LEDGER_LIMIT = 40
@@ -142,9 +142,21 @@ def grant(cfg, st, note="", how="cli"):
                          "hash": fp, "how": how, "note": row["note"],
                          "changed": _plain(diff),
                          "was": (before or {}).get("hash", "")})
-    return {"hash": fp, "granted_at": row["granted_at"],
-            "granted_day": row["granted_day"], "note": row["note"],
-            "changed": diff, "items": len(snap)}
+    # `stamp` is the same clock read that went into the record and the ledger
+    # line above; the index must quote that instant, not a second one, or the
+    # three copies of the same agreement differ by milliseconds and a person
+    # comparing them later reads that as tampering.
+    idx = ledger.note_consent(cfg, fp, stamp)
+    out = {"hash": fp, "granted_at": row["granted_at"],
+           "granted_day": row["granted_day"], "note": row["note"],
+           "changed": diff, "items": len(snap)}
+    if idx:
+        # only on a problem: a successful grant must not grow a payload key the
+        # operator never has to look at, and a failed shared write must not turn
+        # an agreed consent into an error. The kv row above is what gates a send,
+        # and it has already been written by the time this runs.
+        out["ledger_note"] = idx
+    return out
 
 
 def revoke(cfg, st, note=""):
@@ -161,6 +173,13 @@ def revoke(cfg, st, note=""):
                              "hash": prior.get("hash", ""),
                              "was_granted_at": prior.get("granted_at", 0),
                              "note": str(note or "")})
+        # the shared index has to be cleared too: an index that still says "agreed
+        # to hash X" after a revocation would tell another view that this
+        # deployment may send, which is exactly the thing a revoke exists to stop.
+        # An empty hash on the shared record means "no agreement", and it is a
+        # different answer from "never noted", which means the deployment has not
+        # run a grant since this file existed.
+        ledger.note_consent(cfg, "", 0.0)
     return prior
 
 
