@@ -811,6 +811,7 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
   散文還說「never registered ✓」✓)是讀探針輸出發現的 ✓ 不是我先想到的 ✓ 已與守門同口氣改掉 ✓。
   還沒做 ✓:跨部署軟上限的執行(M3-c ✓)、`doctor` 的帳本檢查項 ✓,以及 `digest`/`ack`/`consent`
   現在仍是單一部署的動詞 ✓(它們本來就在 ✓ 這輪沒有悄悄把它們改成跨部署 ✓)。
+- **M3-c ✓ 已實作 ✓(2026-07-30 ✓)**:跨部署當日軟上限從「讀得到 ✓」變成「停得住 ✓」。`ledger.soft_state(cfg)` ✓ 給四種答案 ✓ `off`/`under`/`over`/`unknown` ✓(沒設上限時連共享檔案都不開 ✓所以从沒要求過它的部署行為完全沒變 ✓——這比宣稱「預設關閉 ✓」強 ✓ 因為它有檢查 ✓);來源是 `$SOC_SOFT_CAP` ✓ **環境變數而非 `[limits]` 鍵** ✓,因為它讲的是這台机器 ✓,把機器层事實寫進 N 份部署配置就是 N 份來源 ✓(本專案已被這種事咬過兩次 ✓)。執行點在 `Runner.run_once()` ✓ 緊挨平台自己的每日上限 ✓ 且在 `Budget.try_consume()` **之前** ✓——順序用後果釘住 ✓(`used_today()` 前後不變 ✓)不用行號釘 ✓。「人已批准 ✓」走 action 自己的 JSON payload ✓(`writers.enqueue(..., approved=True)` ✓ 只在 `flow.py` 那個批准點 ✓)所以不需要任何 schema migration ✓。輪次由 `drain().soft_cap_parked` ✓ 把停下的工作交回 `round_result()` ✓產出 `soft_cap_reached` ✓(那個理由码在表上躺了很久沒有產出者 ✓)。兩層各自被實測釘住 ✓:批准的發送越過軟上限仍被平台硬上限打回 ✓ 訊息唸出 `40/day` ✓;三種口音的離開碼各跑一次真實輪次 ✓(實測 rc 2 ✓ 我原本從註解誤讀成 PTT 會給 1 ✓ 紅的是我的誤讀 ✓)。**還沒做 ✓**:`doctor` 的帳本檢查項 ✓(本節剩下的那一半 ✓)、`digest`/`ack`/`consent` 仍是單部署動詞 ✓(沒有悄悄把它們改成跨部署 ✓)。
 ## 測試與驗證情境(必須全綠)
 1. 舊檢查一個都不能掉:fb2 的 59 項離線(PROTOCOL §13 那 14 組行為)+ ptt 的
    62 個 policy 情境(改成「PTT 規則包 → gate 三档」的對照測試)。

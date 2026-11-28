@@ -166,9 +166,21 @@ class Writers:
 
     # -------------------------------------------------------------- enqueue
     def enqueue(self, *, kind, text, target, event_id=None, draft_id=None,
-                reaction="LIKE", identity=None):
+                reaction="LIKE", identity=None, approved=False):
         """Queue one action (the queue is the core's single SQLite queue).
-        -> action_id. Raises NeedsHuman when the scope guard refuses."""
+        -> action_id. Raises NeedsHuman when the scope guard refuses.
+
+        `approved=True` means a human has already decided on this send — the
+        caller passes it from the approve path, never infers it here. It rides in
+        the action's own JSON `payload` rather than in a column, because the
+        `actions` table has no approval column and this project does not do schema
+        migrations (docs/PLAN-v3.md): the two enqueue sites in `flow.py` are the
+        whole origin of that fact, one reached only after the gate passed on its own
+        (nobody looked at the text), one reached only by `ok` (a person did), and
+        the machine-level soft cap treats them differently — an unapproved send
+        stops when the shared day total is spent, an approved one keeps going under
+        each platform's own hard cap. See `ledger.soft_state`.
+        """
         t = target if isinstance(target, Target) else Target(
             url=str((target or {}).get("url") or ""),
             external_id=str((target or {}).get("external_id") or ""),
@@ -184,7 +196,8 @@ class Writers:
                    "marker": t.marker, "reaction": reaction,
                    "event_id": event_id, "draft_id": draft_id,
                    "writer": name, "purpose": purpose,
-                   "identity": identity or self._identity}
+                   "identity": identity or self._identity,
+                   "approved": bool(approved)}
         return self.store.enqueue(identity or self._identity, kind, payload)
 
     # ------------------------------------------------------------- executor

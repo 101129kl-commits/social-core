@@ -23,7 +23,7 @@ provider does one action now, and *when* is decided here.
 
 import time
 
-from . import humanize, notify
+from . import humanize, ledger, notify
 from .shared.audit import AuditLog, intervals_cv
 from .shared.pacing.budget import Budget
 from .shared.pacing.config import Limits
@@ -170,7 +170,12 @@ class Pacer:
                 audit=self.audit, sampler=self.sampler, budget=self.budget,
                 window=self.window, max_attempts=self.max_attempts,
                 now_fn=self._now_fn, rng=self._rng,
-                pace_floor=self.pace_floor)
+                pace_floor=self.pace_floor,
+                # the machine's question, asked per action: see Runner.__init__.
+                # Built here rather than passed in from outside, because the total
+                # has to be re-read at the moment of each decision (see
+                # `soft_verdict`), and this object is what owns the clock.
+                soft_cap=self.soft_verdict)
         return self._runner
 
     # --------------------------------------------------------------- pacing
@@ -229,6 +234,7 @@ class Pacer:
         out = {"sent": sent, "queue_delta": {k: v for k, v in delta.items()
                                              if v}}
         out.update(self.snapshot())
+        out["soft_cap_parked"] = runner.soft_parked
         out["waiting_for"] = self.waiting()
         return out
 
@@ -273,11 +279,81 @@ class Pacer:
         if self.budget.remaining_today(now) <= 0:
             return {"state": "daily_cap_reached",
                     "until": self.window.next_open(now)}
+        if any(not (getattr(a, "payload", None) or {}).get("approved")
+               for a in pend):
+            # Only an unapproved send is affected by the shared cap, and the order
+            # of the two reads is not arbitrary: the queue is local while the
+            # shared total is not, so the cheap question is asked first and the
+            # ledger is opened only if something could actually be parked by it.
+            soft = ledger.soft_state(self.cfg)
+            if soft["park_unapproved"]:
+                floor = (" — the total could not be established, so this"
+                         " number is a floor, not the total"
+                         if soft["answer"] == "unknown" else "")
+                # The platform's own cap answered first above: it is the harder
+                # fact, and it names a number this deployment set for itself. No
+                # `until` here either, because the decision has gone to a person
+                # and promising a future time would be a lie — the same
+                # reasoning the window branch uses for
+                # `outside_hours_needs_human`. `watch` sleeps on whatever this dict
+                # hands it, and the total is re-read every round.
+                return {"state": "soft_cap_reached", "until": 0, "wait_s": 0,
+                        "reason": f"shared day total {soft['total']} of"
+                                  f" {soft['cap']} send(s) across"
+                                  f" {len(soft['deployments'])} registered"
+                                  " deployment(s); only a send a person has"
+                                  f" approved may continue{floor}"}
         due = min(a.scheduled_for for a in pend)
         if due > now:
             return {"state": "scheduled", "until": due,
                     "wait_s": int(max(0, due - now))}
         return {"state": "stuck", "until": due}
+
+    # ------------------------------------------------------- the shared soft cap
+    def soft_verdict(self, action):
+        """May this action go out without a person? `None` says yes, a string is
+        the reason it does not, and the reason belongs to the machine, not to this
+        platform.
+
+        The shared day total is read here, at the moment of the decision, and is
+        deliberately not cached on this object. The total is the sum of what every
+        registered deployment has spent today, and most of those spends are not
+        this deployment's — a number frozen when the `Pacer` was built would be
+        quietly understated by this deployment's own sends during the same round,
+        and an understated spend is how a cap starts lying. `ledger.soft_state`
+        also distinguishes `unknown` from `under`, and unknown parks an
+        AI-initiated send: what is visible is a floor, not the total.
+
+        A send a person has already approved is allowed through, which is the
+        escape the soft cap is required to leave open: `Writers.enqueue` marks the
+        approve path in `flow.py` with `payload["approved"]` (the `actions` table
+        has no approval column and this project takes no schema migrations), and an
+        approved send then faces this platform's own hard cap, enforced separately
+        by `Runner.run_once`, which nothing here has loosened. An action written
+        before that key existed reads as unapproved, which is what it was: the
+        queue's history predates a human's yes.
+        """
+        state = ledger.soft_state(self.cfg)
+        if not state["park_unapproved"]:
+            return None
+        payload = getattr(action, "payload", None) or {}
+        if payload.get("approved"):
+            return None
+        draft = payload.get("draft_id")
+        tail = f"; a person can still approve it with `ok {draft}`" if draft else ""
+        if state["answer"] == "unknown":
+            return (
+                f"this machine's shared day total cannot be established"
+                f" ({'; '.join(state['notes'][:2])}), so what is visible"
+                f" ({state['total']} send(s)) is a floor rather than the total,"
+                " and this send was never approved by a person" + tail)
+        n = len(state["deployments"])
+        return (
+            f"this machine's shared day total is {state['total']} of"
+            f" {state['cap']} send(s) across {n} registered deployment(s),"
+            " this send was never approved by a person, and over the soft cap"
+            " only an approved send may go — this platform's own hard cap still"
+            " applies on top of it" + tail)
 
     # ------------------------------------------------------------------ sync
     def sync(self):

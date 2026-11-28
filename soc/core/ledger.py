@@ -632,11 +632,23 @@ def soft_state(cfg, day=None):
     if day is None:
         day = time.strftime("%Y-%m-%d", time.localtime())
     out = {"cap": cap, "cap_problem": cap_problem, "day": day, "total": 0,
-           "unknown": 0, "answer": "off", "over": False, "park_unapproved": False,
-           "notes": [], "deployments": [], "path": "", "present": False,
-           "registered": False}
+           "unknown": 0, "answer": "off", "over": False,
+           "park_unapproved": False, "notes": [], "deployments": [],
+           "path": str(shared_path()),
+           "present": Path(str(shared_path())).exists(),
+           "unreadable": False, "registered": False}
+    if cap is None and not cap_problem:
+        # No cap has been set, so the question was never asked and the ledger is
+        # not opened at all. Two reasons that ordering is right rather than a
+        # micro-optimisation: every `Pacer.waiting()` call would otherwise open a
+        # second database beside the one the round is already using, and a
+        # deployment with no shared cap keeps behaving exactly as it did before any
+        # of this existed, which is a stronger guard than a promise that the
+        # feature is off by default. Showing the shared total anyway, with no cap
+        # in force, is `status-all`'s and `ledger`'s job; this answer is about the
+        # cap, and the name says so.
+        return out
     led, path, problem = open_shared(write=False)
-    out["path"] = path
     totals = None
     if led is not None:
         out["present"] = True
@@ -649,7 +661,11 @@ def soft_state(cfg, day=None):
         finally:
             led.close()
     elif problem:
-        # present but unreadable: neighbours may exist and are unknown
+        # present but unreadable: neighbours may exist and are unknown. The flag
+        # and the note have to move together: the last time they did not, the note
+        # said "could not be opened" while `unreadable` stayed False, and an
+        # automated reader trusts the flag.
+        out["unreadable"] = True
         out["unknown"] += 1
         out["notes"].append(f"the shared record at {path} could not be opened"
                             f" ({problem}); other deployments may be behind it")

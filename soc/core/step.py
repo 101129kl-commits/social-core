@@ -248,6 +248,31 @@ def round_result(out, verb="step"):
     1 plus a `next_action` for PTT, which is what the table always said and what
     nothing in the code used to know.
     """
+    # A person being owed something outranks a back-off, so the shared soft cap
+    # is read before the read-budget answer: rc 2 says "someone is needed" and an
+    # operator must not miss it, while the read-budget fact survives in the payload,
+    # the digest note and `status`. The branch cannot fire unless something was
+    # actually parked, so a round whose reading budget is spent still answers rc 5
+    # exactly as it did before — which is what test_wiring's budget case proves, and
+    # the ordering is the part a reader should be able to check here rather than
+    # infer from an exit code.
+    parked = (out.get("drain") or {}).get("soft_cap_parked") or []
+    if parked:
+        first = parked[0]["why"]
+        return result.soft(
+            "soft_cap_reached",
+            f"{len(parked)} send(s) were handed to a person: this machine's"
+            " shared day total is spent, and those sends were never approved by"
+            " a human. Over the soft cap only an approved send may go, and it"
+            " then faces its own platform's hard cap."
+            f" The first one said: {first}",
+            verb=verb,
+            next_action=result.next_action(
+                "status-all",
+                why="whose sends make up the shared total, and where each"
+                    " deployment's own day begins"),
+            data={"soft_cap_parked": parked,
+                  "count": len(parked)})
     scout = out.get("scout") or {}
     if scout.get("stop_kind") == "budget":
         return result.budget_spent(

@@ -183,6 +183,44 @@ another process, a read-only mount, a path that is a file — the deployment car
 on anyway, and `fb2 status` prints the reason in one line: the shared record is a
 courtesy to the other deployments, never a dependency of this one.
 
+## The machine's shared daily cap
+
+`$SOC_SOFT_CAP` says how many sends this whole machine may put on the wire today before
+new AI-initiated work has to go through a person. It is an environment variable and not a
+`[limits]` key, because it describes the machine: written into five deployment configs it
+becomes five copies of one number, and deployments whose copies disagreed would each
+enforce a different total while each believed it was enforcing the shared one. Absent
+means no shared cap — the behaviour every deployment had before this existed. `0` is a
+real cap, not a switch: at zero, nothing goes out that a human has not approved.
+
+What happens, in order, at the moment a send would happen:
+
+- **under the cap** — nothing changes, and the shared file is not even opened.
+- **over the cap** — a send nobody approved is parked: the action becomes `needs_human`,
+  the draft comes back into `fb2 tasks`, and its note names the shared total, the cap,
+  how many deployments make up that total, and `ok <draft>` as the way back. A parked
+  send costs nothing: it does not consume this platform's daily budget, and the day total
+  does not grow because work was deferred.
+- **a send a person approved** — runs past the shared cap on purpose (that is the escape
+  a *soft* cap is obliged to leave open) and then faces this platform's own hard cap,
+  untouched: the message it leaves names that cap and its number.
+- **unknown** — a registered deployment whose spend cannot be read, a shared record that
+  exists but will not open, or a `$SOC_SOFT_CAP` that is not a whole number. Unknown is
+  not "under": what the machine can see is a floor, not the total, so an unapproved send
+  is parked and the reason names what made the answer unknowable.
+
+Read the numbers with `soc status-all` (each deployment's own today, and the sum),
+`soc ledger` (the record itself, and which rows have gone stale), and `fb2 status` (this
+deployment's own caps, with the shared answer in `pacer`). When a round parks something,
+`fb2 step` answers rc 2 and the payload carries `drain.soft_cap_parked`; the park is also
+written to the append-only audit trail as `soft_cap`, so it is recoverable after the
+terminal closes. One caveat worth knowing, because it surprised the person who wrote it:
+`step --json` prints the round's own dictionary flat in every voice and carries no `rc`
+of its own, so the verdict lives only in the exit code (`ledger` and `status-all` do wrap
+in the wrapping voices). Not yet done: `doctor` does not list the shared record as a check
+item, so a shared file that has gone unreadable is reported by the verbs that read it
+rather than by the doctor.
+
 ## Rehearse before touching Facebook
 
 Point every binding at the offline driver and walk through a full round:

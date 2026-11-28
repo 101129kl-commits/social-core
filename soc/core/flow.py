@@ -729,7 +729,8 @@ def approve(st, cfg, writers, draft_id, edit=None, force=False):
     try:
         aid = writers.enqueue(kind=kind,
                               text=prepared.text, target=target,
-                              event_id=d["event_id"], draft_id=draft_id)
+                              event_id=d["event_id"], draft_id=draft_id,
+                              approved=True)     # a person decided; see Writers.enqueue
     except NeedsHuman as e:
         st.set_draft(draft_id, "needs_human", note=str(e))
         notify.queue(st, "needs_human",

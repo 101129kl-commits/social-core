@@ -53,7 +53,7 @@ def next_pace_time(now, sample, floor_s=0.0, immediate=False):
 class Runner:
     def __init__(self, store, identity, executor, *, audit, sampler=None,
                  budget=None, window=None, max_attempts=3, rng=None,
-                 now_fn=time.time, pace_floor=None):
+                 now_fn=time.time, pace_floor=None, soft_cap=None):
         self.store = store
         self.identity = identity
         self.executor = executor
@@ -71,6 +71,16 @@ class Runner:
         # every pack without pace classes gets; passing a callable is the pack
         # speaking, not the queue deciding for it.
         self.pace_floor = pace_floor
+        # the MACHINE (not a platform) hands this callable in: given one action it
+        # returns None when the send may go without a person, or a reason string
+        # when it may not. `None` keeps every existing caller exactly as it was,
+        # including both fb2 deployments and every test that never heard of a
+        # shared cap. It is asked per action because the answer depends on that
+        # action's own payload: a send a person has approved outruns the machine's
+        # soft cap, an AI-initiated one does not.
+        self.soft_cap = soft_cap
+        # what this Runner parked, so whoever built it can say so: id, kind, why
+        self.soft_parked = []
 
     def _log(self, event, action, **kw):
         self.audit.write({"event": event, "id": action.id,
@@ -119,6 +129,28 @@ class Runner:
             st.reschedule(action.id, open_at + self.rng.uniform(60, 1800),
                           "outside active window", bump_attempt=False)
             return False
+        if self.soft_cap is not None:
+            # The machine asks once per action, BEFORE anything is spent. The
+            # order is not interchangeable: a send the shared cap defers has to be
+            # back in the queue untouched, so putting this after `try_consume`
+            # would pay for a send that never happened and then report a day total
+            # inflated by its own deferrals. Approved sends get `None` here and go
+            # on to face this platform's own hard cap below, which is the whole
+            # point of the shared cap being soft rather than hard.
+            #
+            # Like the window check above, this is a decision and not a failure:
+            # no attempt is burned and nothing is marked failed. Like that check's
+            # require_human branch, it ends this pass instead of scanning the rest
+            # of the queue, so a queued send a person has approved waits for the
+            # next pass — that is exactly how PTT quiet hours already behaves, so
+            # the shape is inherited rather than invented here.
+            why = self.soft_cap(action)
+            if why:
+                st.needs_human(action.id, why)
+                self._log("soft_cap", action, error=why)
+                self.soft_parked.append({"id": action.id, "kind": action.kind,
+                                         "why": why})
+                return False
         if self.budget and not self.budget.try_consume(now, action.kind):
             # name the cap that stopped it: with per-kind caps and a platform
             # total, "budget exhausted" in `status` tells an operator nothing
