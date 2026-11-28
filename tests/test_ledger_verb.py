@@ -144,7 +144,15 @@ def test_a_record_that_is_not_a_database_costs_rc_one_and_a_person(fb, tmp_path,
     r = fb("ledger", json=True)
     assert r.rc == 1, r
     d = r.json
-    assert d["present"] is False and d["unreadable"] is True, d
+    # presence and readability are separate facts: this file IS there, and it
+    # will not open. Calling it absent would tell an operator who knows they
+    # registered that the machine has never heard of them, which is the third
+    # time this session the two states were collapsed into one - the payload now
+    # carries both flags, and the human line has to say the third state too,
+    # because a flag nobody can see is the same bug wearing a different coat.
+    assert d["present"] is True and d["unreadable"] is True, d
+    H = fb("ledger").out
+    assert "it is there, but it will not open" in H, H[:200]
     assert d["rows"] == [], d
     assert any("could not be opened" in n for n in d["notes"]), d["notes"]
     assert any("shared ledger unavailable" in n for n in d["notes"]), d["notes"]

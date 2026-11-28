@@ -212,18 +212,23 @@ class Ledger:
         """
         if day is None:
             day = time.strftime("%Y-%m-%d", time.localtime(self._now()))
-        out = {"day": day, "total": 0, "by_deployment": [], "notes": []}
+        out = {"day": day, "total": 0, "by_deployment": [], "notes": [],
+               "unknown": 0}
         for row in self.identities():
             entry = {"deployment": row["deployment"], "platform": row["platform"],
                      "identity": row["identity"], "day": day, "kinds": {},
                      "count": 0}
             db = Path(row["db_path"] or "")
             if not row["db_path"]:
+                out["unknown"] += 1
+                entry["unknown"] = True
                 out["notes"].append(
                     f"{row['deployment']}: registered without a database path")
                 out["by_deployment"].append(entry)
                 continue
             if not db.exists():
+                out["unknown"] += 1
+                entry["unknown"] = True
                 out["notes"].append(
                     f"{row['deployment']}: its database ({db}) is not here, so"
                     " its spend is unknown, not zero")
@@ -238,6 +243,8 @@ class Ledger:
                 finally:
                     con.close()
             except sqlite3.Error as e:
+                out["unknown"] += 1
+                entry["unknown"] = True
                 out["notes"].append(
                     f"{row['deployment']}: cannot read its spend ({e}), so its"
                     " spend is unknown, not zero")
@@ -380,7 +387,9 @@ def cross_status(cfg, day=None):
         day = time.strftime("%Y-%m-%d", time.localtime())
     led, path, problem = open_shared(write=False)
     out = {"day": day, "ledger_path": path, "deployments": [], "notes": [],
-           "total_spend": 0, "unreadable": 0, "me": deployment_key(cfg)}
+           "total_spend": 0, "unreadable": 0, "me": deployment_key(cfg),
+           "ledger_present": Path(path).exists(),
+           "ledger_unreadable": bool(problem)}
     if problem:
         out["notes"].append(f"the shared ledger could not be opened"
                             f" ({problem}); the list below is only what this"
@@ -474,7 +483,7 @@ def describe(cfg):
     """
     led, path, problem = open_shared(write=False)
     key = deployment_key(cfg)
-    out = {"path": path, "present": led is not None, "registered": False,
+    out = {"path": path, "present": Path(path).exists(), "registered": False,
            "me": key, "rows": [], "consents": [], "notes": [], "stale": 0,
            "orphan_agreements": 0, "unreadable": False}
     if not led:
@@ -527,4 +536,161 @@ def describe(cfg):
                             " identity row behind them: the machine remembers an"
                             " agreement for a deployment key it has never"
                             " registered")
+    return out
+
+
+def _norm(path):
+    """One way to say "the same file", so a deployment is never counted twice."""
+    try:
+        return str(Path(str(path)).expanduser().resolve())
+    except OSError:
+        return str(path)
+
+
+def _own_spend(cfg, day):
+    """Count THIS deployment's own rows, from its own table, read-only.
+
+    Used when the shared record does not list this deployment — a registration that
+    failed, or a deployment that has not run a verb since the ledger existed. The
+    alternative would be to understate the machine by exactly the deployment asking
+    the question, and an understated spend is how a cap starts lying.
+    """
+    db = Path(str(getattr(getattr(cfg, "paths", None), "db", "") or ""))
+    if not str(db) or not db.exists():
+        return {}, 0, "this deployment has no database yet"
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=_TIMEOUT_S)
+        try:
+            kinds, count = _spend_counts(con, str(getattr(cfg, "identity", "") or ""),
+                                         day)
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        return {}, 0, f"its own spend could not be read ({type(e).__name__}: {e})"
+    return kinds, count, ""
+
+
+def _soft_cap_from_env():
+    """The machine's soft cap: one number about the machine, from the machine.
+
+    `$SOC_SOFT_CAP` is the source — not a `[limits]` key. A machine-level fact
+    written into N deployment configs is N sources for one fact, which is the shape
+    of bug this tree has been bitten by twice already (the read/write bind
+    vocabulary, and the shared day total); deployments whose caps disagreed would
+    each enforce a different total while each believed it was enforcing the shared
+    one. The number lives where the shared record lives, in the machine's
+    environment, and it is documented in `docs/deploy.md` and PROTOCOL §12.
+
+    Three shapes, and only the first two are answers about the cap:
+      absent or empty -> `(None, "")`  no shared cap at all, which is what the tree
+                                   shipped until an operator asked for one;
+      `0`             -> `(0, "")`     a real cap, not "off": nothing may be sent
+                                   without a person;
+      garbage         -> `(None, why)` the number is unknown — and unknown is not
+                                   "under the cap" (see `soft_state`).
+    """
+    import os       # local, like `shared_path` above: this module reads the two
+                    # machine-level variables it owns, the same way, in one place
+    raw = str(os.environ.get("SOC_SOFT_CAP", "")).strip()
+    if not raw:
+        return None, ""
+    try:
+        value = int(raw)
+    except ValueError:
+        return None, (f"$SOC_SOFT_CAP is {raw!r}, which is not a whole number;"
+                      " the shared day total cannot be judged against it")
+    if value < 0:
+        return None, (f"$SOC_SOFT_CAP is {raw!r}, a negative cap: every send would"
+                      " be over it, which is almost certainly a typo")
+    return value, ""
+
+
+def soft_state(cfg, day=None):
+    """Can this deployment send without a person right now, machine-wide?
+
+    Four answers, not two: `off` (no shared cap set), `under`, `over`, and
+    `unknown`. The total is read fresh at the moment the question is asked — from
+    each registered deployment's own `spends` table, with the same
+    `identity + day + kind` shape `Budget` uses — because a total frozen when the
+    `Pacer` was built would be quietly understated by this deployment's own sends
+    during the same round.
+
+    `unknown` is not folded into `under`. It happens when a registered
+    deployment's spend cannot be read, when the cap itself is not a number, or when
+    the shared record exists but cannot be opened (a corrupt record may still have
+    other deployments behind it). What the machine can see in those cases is a
+    floor, not the total, so an unapproved send is parked and the reason names what
+    made the answer unknown. `docs/KNOWN-FLAKINESS.md`'s rule — an unavailable thing
+    is not green — is why.
+
+    One distinction the code refuses to collapse: a shared record that is simply
+    ABSENT means nothing else is registered, so the total really is this
+    deployment's own count; a record that is PRESENT but unreadable may have
+    neighbours behind it, and that is unknown, not "just me".
+    """
+    cap, cap_problem = _soft_cap_from_env()
+    if day is None:
+        day = time.strftime("%Y-%m-%d", time.localtime())
+    out = {"cap": cap, "cap_problem": cap_problem, "day": day, "total": 0,
+           "unknown": 0, "answer": "off", "over": False, "park_unapproved": False,
+           "notes": [], "deployments": [], "path": "", "present": False,
+           "registered": False}
+    led, path, problem = open_shared(write=False)
+    out["path"] = path
+    totals = None
+    if led is not None:
+        out["present"] = True
+        try:
+            totals = led.day_totals(day=day)
+            out["registered"] = any(
+                _norm(r["db_path"] or "") == _norm(
+                    getattr(getattr(cfg, "paths", None), "db", "") or "")
+                for r in led.identities())
+        finally:
+            led.close()
+    elif problem:
+        # present but unreadable: neighbours may exist and are unknown
+        out["unknown"] += 1
+        out["notes"].append(f"the shared record at {path} could not be opened"
+                            f" ({problem}); other deployments may be behind it")
+    if totals is not None:
+        out["total"] = int(totals["total"])
+        out["unknown"] += int(totals["unknown"])
+        out["deployments"] = totals["by_deployment"]
+        out["notes"].extend(totals["notes"])
+    own_kinds, own_count, own_problem = _own_spend(cfg, day)
+    seen = {(_norm(d["deployment"]), str(d["identity"])) for d in out["deployments"]}
+    mine_here = any(str(d["identity"]) == str(getattr(cfg, "identity", "") or "")
+                    for d in out["deployments"])
+    if not mine_here or own_problem:
+        out["total"] += own_count
+        if own_problem:
+            out["unknown"] += 1
+            out["notes"].append(f"this deployment: {own_problem}; its own spend is"
+                                " unknown, not zero")
+        else:
+            out["notes"].append("this deployment is not listed in the shared"
+                                " record, so its own count was read directly")
+        out["deployments"].append({"deployment": _norm(
+            getattr(getattr(cfg, "paths", None), "db", "") or ""),
+            "platform": getattr(cfg, "platform", ""),
+            "identity": getattr(cfg, "identity", ""), "day": day,
+            "kinds": own_kinds, "count": own_count, "own": True})
+    del seen
+    if cap is not None:
+        if out["unknown"]:
+            out["answer"] = "unknown"
+            out["park_unapproved"] = True
+            out["over"] = out["total"] >= int(cap)
+        elif out["total"] >= int(cap):
+            out["answer"] = "over"
+            out["over"] = True
+            out["park_unapproved"] = True
+        else:
+            out["answer"] = "under"
+    elif cap_problem:
+        out["answer"] = "unknown"
+        out["unknown"] += 1
+        out["park_unapproved"] = True
+        out["notes"].append(cap_problem)
     return out

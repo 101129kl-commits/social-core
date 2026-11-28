@@ -400,7 +400,13 @@ def cmd_ledger(app, a):
     reg_note = (getattr(app, "ledger_registration", None) or {}).get("note") or ""
     if reg_note:
         d["notes"].insert(0, reg_note)
-    lines = [f"shared record: {d['path']}"]
+    # three states, read from the flags rather than from the prose: the file is
+    # there, it is not, or it is there and will not open. An operator who knows
+    # they registered needs the third answer said out loud, not buried in a note.
+    mark = ("  (it is there, but it will not open)" if d["unreadable"]
+            else "  (not there yet: nothing has registered on this machine)"
+            if not d["present"] else "")
+    lines = [f"shared record: {d['path']}{mark}"]
     for note in d["notes"]:
         lines.append(f"  note: {note}")
     for r in d["rows"]:
