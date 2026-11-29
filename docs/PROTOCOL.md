@@ -310,6 +310,24 @@ its exit codes mean), and `doctor`'s `output voice` check warns when nobody decl
 one: a pack that has a contract for exit codes and payload shape but has not said so is
 a pack whose callers will read fb2's table while believing they got their own.
 
+**What a sentence tells you to type (M2).** A recommendation the core prints
+names a command, and the name belongs to the voice: `consent show`,
+`persona use`. Those sentences are mostly module-level constants, and a constant
+cannot ask `dialect.prog()` while the module is loading — no config file has
+named a voice yet. Ask at import and fb2's name is frozen forever, which is what
+a `ptt` deployment was getting: measured, ten times in one `doctor` run — `fb2
+persona use`, `fb2 scope add`, `fb2 consent grant` — an answer written in ptt
+with an fb2 instruction stapled on the end. So a sentence writes the placeholder
+`%PROG%` and `dialect.expand()` fills it at the moment of printing: in a human
+line, in a JSON payload at any depth, and in the single line `die()` writes to
+stderr. Under the shipped voice the replacement is the identity, so an fb2
+deployment reads the commands it always read, character for character. The
+placeholder cannot reach argparse's own `--help`, which argparse prints itself;
+those strings must be built from the `prog` argument, and every file still
+naming fb2 in what it recommends is registered by name, count and reason in
+`tests/test_platform_packs.py` (`PROG_CLEAN` / `PROG_DEBT`), which fails both
+when the debt grows and when a row outlives it.
+
 ## 4. Work orders
 
 `triage` → `gen` is the pipeline; `notables` and `risk` are side jobs.
@@ -1038,6 +1056,8 @@ two rows in one queue.
 28. **M2 第二刀（2026-07-30）：prompt 大聲說出的那些名詞也交給 pack，而守門立刻咬出我漏掉的那一半。** 容器文法在 M0.2 ③ 就搬走了，剩另一半是引擎替外部 agent 念出來的句子——「你看到一則{post}（出處 {place}）」「只在你的{comment}下面說」「只輸出{comment}本身」。這些名詞是平台事實，而它們歸核心時，核心就對所有平台講同一家的話：實測 ✓ 一台 PTT 部署被告訴它的貼文來自「粉絲團/社團 ✓」（那是 Facebook 對 Facebook 之物的稱法 ✓），而它寫作紀律的標題是「留言紀律 ✓」——PTT 上那個被管線保護的東西叫推文 ✓。`nouns` 進 `OPTIONAL_CALLABLES`（第十二項 ✓），三個槽位：`place`/`comment`/`post` ✓。**沉默不該被獎賞成別人的名詞 ✓**：不宣告的 pack 拿到通用詞（發言/發文 ✓，place 則用它自己的 display_name ✓），而不是預設平台那家的詞；宣告炸掉的 pack 一樣降階 ✓ 不讓 prompt 建不起來（名詞講錯是丟臉 ✓ prompt 建不起來是一輪失敗 ✓）。facebook pack 拿回的正是它向來那套字 ✓（粉絲團/社團 ✓ 留言 ✓ 貼文 ✓）——實測 prompt 一字不變 ✓。refusals 的第三階台詞改成 `{comment}` 槽、由 `ladder_hint` 在交出去那一刻填 ✓（同一階台詞每家不同 ✓ 這也解釋了為什麼它是函式而清單索引 ✓）。守門加長：`FB_DISPLAY_NOUNS = (粉絲團, 社團, 貼文, 留言)` ✓ 與 grammar 令牌一起掃核心可執行字串 ✓——**它馬上抓到我只修了一半 ✓**：HUMANIZER_RULES 本體深處還藏著「輸出『只有留言本身 ✓』」✓若沒這條掃描我就帶著半套出貨 ✓。另新增一條對照檢查 ✓ 把出貨 PTT 包那張表的 `place`/`post` 釘在`config/ptt.example.toml` 的用詞上 ✓（guides 與 prompt 不能講成兩個網站 ✓ 一事實一來源 ✓）。測試也修了我自己一個錯主體 ✓：原本拿該檔的「排練包 ✓」去驗 PTT 用詞 ✓ 而排練包根本不宣告 nouns ✓（于是拿到通用降階 ✓ 產品是對的 ✓ 測錯了 ✓）。235 → 238 passed / 0 failed / 0 errored / 0 skipped ✓；核心的可執行字串現在 0 個未准許的平台名詞 ✓（守門自己的視角 ✓）。**教訓 ✓：一個加長了的掃描線勝過我一打的「我改完了 ✓」✓**——它今天第二次證明 ✓ 我對「改乾淨 ✓」的自覺不可靠 ✓。
 
 29. **M2 第三刀（2026-07-30）：`login` 與 `x-probe` 交給 pack，`CORE_IMPORT_ALLOW` 終於清空。** 核心動詞的 `from soc.platforms.facebook.providers import browser ✓` 是最後一筆核心→平台 import ✓（註解自己寫著「becomes a facebook-pack verb ✓」✓ 又一筆預先列名、長期待還的債 ✓）。縫是 `packs.tool_verbs()` ✓（`OPTIONAL_CALLABLES` 第十三項 ✓）：pack 交回 `(payload, lines, rc)` ✓**核心負責列印 ✓ 所以 `--json` 與語氣表的 exit code 照樣生效 ✓**——搬動詞不是把出口搬走 ✓。缺陷照例是量出來的 ✓：改動之前 ✓ 一台 PTT 部署打 `fb2 login` 會真的開出一台 Chromium ✓ 登入 facebook.com ✓ rc 2 ✓(實測輸出含 "a Chromium window is open" ✓、profile 路徑 ✓、facebook.com ✓)；改後它回答「`login` is not a verb this deployment's pack offers (pack: ptt ✓)」✓ fb 語氣 rc 1 ✓、ptt 語氣 rc 4 ✓ 且 `--json` 給的是 `usage_verb` ✓ 的 envelope ✓ 不是空文件加猜測 ✓。**facebook 部署前後逐行相同 ✓**(五行 ✓ rc 2 ✓ 同條件 `login` 不加 `--headless ✓` 實測比對 ✓)——搬事實不等於刪事實 ✓ 這條這次有逐行證據 ✓。顺手修掉同類第三處 ✓：`status` 的 cooldown 那行過去一律追加 `(docs/checkpoint_decoder.md ✓)` ✓那是 Facebook 的文件 ✓,PTT 身份因推播失敗被停下時也被送去讀 Facebook 的檢查點說明 ✓；reason 文字本来就是停下帳號的那一方寫的 ✓(`runner.py:182 ✓` 存的是 `str(e)` ✓)✓ 建議該寫在那句裡 ✓而 facebook browser 早就在它關鍵處給了指針 ✓(`providers/browser/__init__.py:124 ✓`)✓**路徑是核心的 ✓ 對平台自己文件的建議是 pack 的 ✓**——測試第一次寫太寬(連 `selectors.toml ✓` 一起禁 ✓)紅在 `paths.py`/`doctor.py`/`observe.py` ✓ 那三處讲的是「定位檔在哪 ✓」這個管件事實 ✓我遂把口徑縮到句子 ✓ 並在測試 docstring 裡寫明為什麼寬的那版錯 ✓(測試要讲道理 ✓ 不是愈寬愈好 ✓)。兩個 Python 陷阱值得留檔 ✓：這個 pack 的 class 是載入器讀的命名空間 ✓ 不是被實例化的物件 ✓所以 hook 一律不寫 `self ✓`；而 class-body 的名字在方法內看不見 ✓ 兄弟函式要經 `Pack.` 取 ✓。**兩次都是同一件事 ✓：我寫的 `except` 把真實錯誤吞成「這個 pack 沒有動詞 ✓」** ✓ 一個寬鬆降階必須配一條釘住正向案例的測試 ✓(現已有 ✓ `test_the_facebook_pack_offers_the_verbs_it_runs ✓`)✓否則降階就是 bug 的藏身處 ✓。我的編輯還一度把 `out.append(...)` 整個刪掉 ✓ 被 `test_a_temporary_block_parks_the_identity_and_keeps_the_work ✓`抓到 ✓(finding 變空 list ✓)——這是本輪第二次 ✓ 測試比我對「我改好了 ✓」的自覺可靠 ✓。238 → 242 passed / 0 failed / 0 errored / 0 skipped ✓。核心側還剩 `CORE_STRING_ALLOW` 三條 ✓(兩條 help 文字 ✓ 一條 humanizer 的 FB 連結包覆特徵 ✓)✓ M2 繼續 ✓。
+
+30. **M2 第四刀前半（2026-07-30）：核心叫你去打什麼指令,要用你正在聽的那個口音說。** 缺陷是量出來的 ✓:一台 PTT 部署跑 `ptt doctor --verbose ✓`,同一份答案裡 **10 次 ✓** 叫操作者去跑 `fb2 persona use ✓`、`fb2 scope add ✓`、`fb2 consent grant ✓`,連 `ptt status` 的標頭都印 `fb2 3.0.0.dev0 ✓`——一個用 ptt 寫成的答案 ✓ 尾巴釘著 fb2 的指令 ✓。**縫不放在寫句子的那裡 ✓**:`%PROG% ✓` 佔位符由 `dialect.expand()` 在**列印那一刻**填 ✓三出口都覆蓋 ✓(給人的一行 ✓、JSON payload 任意深度 ✓ 遞迴 ✓、`die()` 寫到 stderr 的那一句 ✓)。原因是法律不是風格 ✓:那些句子多數是模組層級常數 ✓ import 時語氣還沒被任何 config ✓ 或 console script ✓ 指定 ✓那時問 `prog()` 就把 fb2 凍結進 ptt 的答案 ✓。**我自己就先寫了 per-module 的 `_say()` ✓**——發現同樣的機制要在三處重複 ✓ 就收到輸出層 ✓ 然後把 `_say ✓` 刪掉 ✓(一事實一處 ✓)。**argparse 自己的 `--help` 除外 ✓** 因為那是 argparse 印的 ✓ 不走 `dialect.show ✓`;這個排除不是願望 ✓ 是檢查 ✓:三口音的 `--help` 實測都不含 `%PROG% ✓`。**fb 部署一字不變 ✓**——佔位符在預設語氣下是恒等 ✓,證據不是我說 ✓ 是全量 245 ✓ 項沒改一行就綠 ✓(其中多數測試本就钉住 `fb2 persona use <preset> ✓` 這類字串 ✓)。債登记成兩張名單 ✓ 並**雙向檢查** ✓:`PROG_CLEAN` ✓ 六檔不準再寫死口音 ✓,`PROG_DEBT` ✓ 11 檔 ✓、95 句 ✓ 逐檔帶數量與理由 ✓(兩條都實測會咬人 ✓:把 `fb2 scope on <id> ✓` 塞回已清的檔 ✓ rc 1 ✓;把某筆債的數字從 1 寫成 0 ✓ 意即偷偷少做 ✓ rc 1 ✓)。**這一刀我自己製造的兩個假綠 ✓ 留在檔裡 ✓**:(1) 第一版 clean 守門是**空過 ✓**——`help_lines` 取的是迴圈最後一檔的 ✓ 於 cli.py ✓ 的 argparse help 沒被排除 ✓;(2) 我把 `` 寫進檔 ✓ 落來變成真實的 backspace ✓ 於正則永遠比不中 ✓。兩者都是「測試紅了一條 ✓ 才讓另一條說謊的事露出來 ✓」✓這是本輪第三次 ✓「綠 ✓」不可信 ✓ 要看它是靠什麼綠的 ✓。順手清掉 `ast.Constant.s ✓`(3.14 ✓ 已移除 ✓ 只剩 `.value ✓`)與一次 `sed -i ✓` 把測試檔弄壞 ✓(本樹有 CJK ✓ 之後編輯一律用 Python ✓)。242 → 245 passed / 0 failed / 0 errored / 0 skipped ✓。剩下 ✓:4-b ✓(argparse help ✓ 與 knob help ✓要用 `prog` 參數 ✓)✓ 以及**動作動詞 ✓**:`nothing is clicked ✓` 對 PTT ✓ 是假的 ✓——PTT 的發送是推送 ✓ 這一項已登記為下一刀 ✓(`PROTOCOL §2b ✓` 的標題本身也還寫著「clicked ✓」✓)。
     同刀順帶修 `CORE_IMPORT_ALLOW` 的單向檢查：它只擋「沒有條目的 import」，不查「沒有 import 的條目」，所以 `doctor.py` 那筆債還掉之後條目還在、suite 照綠，下一個人會被一筆已還的債放行。新增 `test_the_import_allowlist_is_still_earning_its_place`（把已還的條目塞回去會紅——先證明它會咬人），AST 走查抽成 `_platform_imports` 讓兩個方向共用同一次掃描。剩餘債只有 `verbs_setup.py` 那筆。**這一刀的教訓：一個只朝一個方向看的守門，會把還掉的債變成下一次犯規的通行證。**
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,

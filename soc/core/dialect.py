@@ -405,12 +405,12 @@ def show(a, obj, *lines, res=None, indent=1):
     The human lines come from the caller on purpose: a person wants "what just
     happened" in that verb's own words, which no generic renderer can supply.
     """
-    payload = payload_for(obj, json_out=bool(getattr(a, "json", False)),
-                          verb=getattr(a, "cmd", "") or "", res=res)
+    payload = expand(payload_for(obj, json_out=bool(getattr(a, "json", False)),
+                                 verb=getattr(a, "cmd", "") or "", res=res))
     if payload is None:
         if lines:
             for ln in lines:
-                print(ln)
+                print(expand(ln))
             mark_printed()
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=indent,
@@ -434,7 +434,8 @@ def fault_payload_for(res, *, json_out=True, elapsed_ms=None):
         return None
     if not VOICES[active()]["wraps"]:
         return None
-    return envelope(res, voice=active(), verb=res.verb, elapsed_ms=elapsed_ms)
+    return expand(envelope(res, voice=active(), verb=res.verb,
+                          elapsed_ms=elapsed_ms))
 
 
 def usage_failure(voice, *, verb="", message="", json_out=False):
@@ -625,6 +626,59 @@ def _fallback(cfg, *, skip=(), env=None, json_out=False, script_default=None):
             return {"voice": want, "source": "the platform pack's own voice",
                     "json": bool(json_out)}
     return {"voice": FB2, "source": "built-in default", "json": bool(json_out)}
+
+
+PROG = {FB2: "fb2", PTT: "ptt", CORE: "soc"}
+
+
+def prog():
+    """The name a person should type for the voice currently in force.
+
+    `soc status` under the ptt voice that tells somebody to run `fb2 consent
+    grant` is not a cosmetic slip: the deployment has a voice, the answer is
+    already written in it, and then the instruction is handed back in a third
+    one. `cli.main` already derives the program name from the same layers as
+    the accent (see the comment there: "the voice an answer arrives in, and
+    the name printed in a usage error, must come from the same layers") - this
+    is that table, in the one place it can live, so a sentence about what to
+    type can ask the voice instead of quoting fb2's.
+
+    Unbound, `active()` answers fb2 - the shipped default - so this returns
+    the same string the core used to hard-code, and an fb2 deployment sees no
+    change at all.
+    """
+    return PROG.get(active(), FB2)
+
+
+def cmd(rest):
+    """One command line, in the voice in force: `cmd("consent grant")`."""
+    return prog() + " " + rest
+
+
+PROG_TOKEN = "%PROG%"
+
+
+def expand(obj):
+    """Fill every `%PROG%` placeholder in something about to be shown.
+
+    A core sentence that names a command cannot ask `prog()` where it is
+    written: most of those sentences are module-level constants, built while
+    the module loads, long before a config file has named a voice. Ask early
+    and fb2's name is frozen into a `ptt` answer - which is the bug this
+    replaces (measured: a PTT deployment was told ten times to run `fb2 persona
+    use`, `fb2 scope add`, `fb2 consent grant`). So a sentence writes the
+    placeholder and the print layer fills it in, once, for every shape it
+    travels in: a line for a person, a field in a JSON payload, a stderr line
+    from `die`. Under the shipped voice the replacement is the identity, so an
+    fb2 deployment reads exactly what it always read.
+    """
+    if isinstance(obj, str):
+        return obj.replace(PROG_TOKEN, prog())
+    if isinstance(obj, dict):
+        return {k: expand(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [expand(v) for v in obj]
+    return obj
 
 
 def active():

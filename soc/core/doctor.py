@@ -85,7 +85,7 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
                     f"written in another pack's grammar and switching "
                     f"`[platform] id` does not translate them, so every one of "
                     f"them has quietly stopped matching a target: go back with "
-                    f"`fb2 config set platform.id <the old one>`, or run this "
+                    f"`%PROG% config set platform.id <the old one>`, or run this "
                     f"platform in its own state directory (M0.3) instead of "
                     f"reusing this one")
             elif dead:
@@ -215,7 +215,7 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
     pid, pdata, pproblems = persona.active_persona(cfg, st)
     check("active persona", bool(pdata),
           (f"{pid}: {persona.brief(pdata)}" if pdata else "none set — "
-           "`fb2 persona use <preset>`"), pproblems,
+           "`%PROG% persona use <preset>`"), pproblems,
           [] if pdata else ["no active persona: generation cannot start"])
 
     # ---- what the platform pack asks the doctor to check -------------------
@@ -273,7 +273,7 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
     check("scope", bool(enabled), f"{len(scope)} container(s), {len(enabled)} "
                                   f"enabled",
           [] if enabled else ["no enabled container: nothing will be "
-                              "patrolled (`fb2 scope add <url>`)", ],
+                              "patrolled (`%PROG% scope add <url>`)", ],
           [] if scope else ["scope empty — the send guard is off until you "
                             "add a container"])
 
@@ -416,8 +416,8 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
         if cs["pending"] and cs["required"] and not pending:
             soft.append(f"{len(cs['changed'])} setting(s) changed since you "
                         f"agreed and sends continue anyway — read them with "
-                        f"`fb2 consent show`, then decide ("
-                        f"`fb2 consent grant`, or turn on [consent] "
+                        f"`%PROG% consent show`, then decide ("
+                        f"`%PROG% consent grant`, or turn on [consent] "
                         f"recheck_guarded to make changes wait for you)")
         if not cs["required"]:
             soft.append("the ledger is off ([consent] require = false): "
@@ -428,7 +428,7 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
                   else ""))
               if cs["granted"] else "in force (ledger off)",
               [f"settings changed since you agreed; sends are held until you "
-               f"accept the difference (`fb2 consent show`, then `fb2 consent "
+               f"accept the difference (`%PROG% consent show`, then `%PROG% consent "
                f"grant`)"] if pending else [], soft)
     # ---- retention: a state directory that only grows --------------------
     from . import upkeep as upkeep_mod
@@ -438,7 +438,7 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
           f"{cfg.retention.get('max_db_mb')} MiB allowed "
           f"(raw payload {cfg.retention.get('events_days')}d, logs "
           f"{cfg.retention.get('audit_days')}d; 0 = keep forever)",
-          [f"over [retention] max_db_mb: `fb2 db prune --dry-run` shows what "
+          [f"over [retention] max_db_mb: `%PROG% db prune --dry-run` shows what "
            f"would go"] if forced else [],
           [])
 
@@ -462,26 +462,29 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
 # is how people end up agreeing without reading.
 ASK_RULES = (
     ("login", "log in the account this deployment writes as",
-     "fb2 login", ("no browser profile", "run `fb2 login`",
-                   "no logged-in profile")),
+     "%PROG% login", ("no browser profile", "run `%PROG% login`",
+                       "no logged-in profile")),
     ("persona", "pick who the tool writes as",
-     "fb2 persona use <preset>   (see: fb2 persona list)",
+     "%PROG% persona use <preset>   (see: %PROG% persona list)",
      ("no active persona", "persona:")),
     ("scope", "add the containers it may act on — until you do, the send "
               "guard is off and it will act anywhere",
-     "fb2 scope add <url>", ("no enabled container", "scope empty",
+     "%PROG% scope add <url>", ("no enabled container", "scope empty",
                              "scope:")),
     ("consent", "read what it would do and agree to it; until then the "
                 "deployment rehearses and nothing is clicked",
-     "fb2 consent show   # then fb2 consent grant", ("consent:", "consent ")),
+     "%PROG% consent show   # then %PROG% consent grant",
+     ("consent:", "consent ")),
     ("binding", "a purpose is bound to a provider that cannot serve it; either "
                 "re-bind it or accept that action kind as unavailable",
-     "fb2 config explain write.post   # or fb2 config set write.post <provider>",
+     "%PROG% config explain write.post   # or %PROG% config set "
+     "%PROG% write.post <provider>",
      ("cannot do",)),
     ("secrets", "a provider needs an environment variable that is not set",
      "set it in .env (see .env.example)", ("secret(", "env vars not set")),
     ("words", "the sensitive-word list is missing, so the gate has no teeth",
-     "fb2 doctor --verbose   # data/sensitive_words.txt ships with the repo",
+     "%PROG% doctor --verbose   # data/sensitive_words.txt ships with "
+     "the repo",
      ("sensitive words",)),
 )
 

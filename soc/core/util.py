@@ -252,8 +252,9 @@ def die(message, code=1, *, reason=""):
                         "needs_human", result.TRANSIENT: "network",
                         result.USAGE: "usage_value", result.BUDGET:
                         "read_budget_spent"}[core_rc]
-    text = message if isinstance(message, str) else json.dumps(
-        message, ensure_ascii=False, default=str)
+    text = dialect.expand(
+        message if isinstance(message, str) else json.dumps(
+            message, ensure_ascii=False, default=str))
     res = result.build(reason, text)
     core_rc = res.rc                         # the table decides, and an explicit
                                              # reason can move it (rc 4 for "you

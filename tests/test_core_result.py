@@ -1304,3 +1304,58 @@ def _leading_int(cell):
             break
         digits += ch
     return int(digits) if digits else None
+
+
+# ------------------------------------------- what a sentence tells you to type
+def test_a_recommended_command_carries_the_voice_in_force(capsys):
+    """A sentence that names a command asks the voice, at the moment it prints.
+
+    Measured before this seam: a PTT deployment was told ten times to run
+    `fb2 persona use`, `fb2 scope add`, `fb2 consent grant` — an answer written
+    in ptt with an fb2 instruction stapled on the end. The sentences are mostly
+    module-level constants, and a constant that asked for the voice while the
+    module loaded would freeze fb2's name forever (the voice is not known until
+    a config file has named it), so a sentence writes `%PROG%` and the print
+    layer fills it in. Under the shipped voice the replacement is the identity:
+    an fb2 deployment reads its old commands character for character, which is
+    what the rest of this suite's pinned strings quietly prove.
+    """
+    class _A:
+        json = True
+        cmd = "consent"
+
+    # `command` is deliberately not used as a key here: a wrapping voice owns
+    # that name for the verb it is answering, and a test that collided with it
+    # was asserting about the envelope rather than about the expansion
+    payload = {"next_action": "%PROG% consent grant",
+               "why": "%PROG% is patrolling",
+               "setup": ["run %PROG% doctor"]}
+    try:
+        dialect.bind(None, flag=PTT, json_out=True)
+        assert dialect.prog() == "ptt", dialect.prog()
+        dialect.show(_A(), payload)
+        raw = capsys.readouterr().out
+        assert "%PROG%" not in raw, raw
+        assert "ptt consent grant" in raw, raw
+        assert "ptt is patrolling" in raw, raw
+        assert "run ptt doctor" in raw, raw
+
+        dialect.bind(None, flag=FB2, json_out=True)
+        dialect.show(_A(), payload)
+        raw = capsys.readouterr().out
+        assert "%PROG%" not in raw, raw
+        assert "fb2 consent grant" in raw, raw
+        assert "run fb2 doctor" in raw, raw
+
+        # and the human line, which is the other half of the printer
+        class _H:
+            json = False
+            cmd = "doctor"
+
+        dialect.bind(None, flag=PTT, json_out=False)
+        dialect.show(_H(), None, "then run %PROG% consent show")
+        said = capsys.readouterr().out
+        assert said.strip() == "then run ptt consent show", repr(said)
+        assert "%PROG%" not in said, said
+    finally:
+        dialect.bind(None, flag=None, json_out=False)

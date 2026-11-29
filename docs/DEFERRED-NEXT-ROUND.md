@@ -124,6 +124,21 @@
    第三個使用者出現 ✓ 那個理由自己失效了 ✓ 下輪應上提到 `tests/conftest.py` ✓
    (本輪不动 ✓:那個搬動會碰到三個檔案與它們的斷言 ✓ 與軟上限這刀無關 ✓)。
 
+## D9 口音的尾巴:由 argparse 自己印的文字 ✓、以及「點擊 ✓」這個動詞
+
+M2 第四刀前半把「核心叫你去打什麼指令 ✓」改成跟著語氣走 ✓(`%PROG% ✓` 在列印那一刻展開 ✓)✓
+但有兩類文字吃不到這個機制 ✓,都是**出口不是 `dialect.show` ✓**:
+1. `--help` 與各動詞的 help ✓:argparse ✓ 自己印 ✓,而 parser 在語氣綁定之前就建好了 ✓ →
+   那些字串要從 `build_parser(prog ✓)` 的 `prog` 參數合成 ✓(值已在 `cli.py ✓` 算好 ✓ 與口音同源 ✓)✓
+   現況登記在 `tests/test_platform_packs.py` 的 `PROG_DEBT ✓`(11 檔 ✓ 95 句 ✓ 逐檔帶數量與理由 ✓)✓
+   其中 `verbs_data.py ✓` 29 句 ✓、`verbs_setup.py ✓` 18 句 ✓ 是大頭 ✓。
+2. `knobs.py ✓` 的旋鈕說明 ✓(7 句 ✓):在讀旋鈕表那裡合成 ✓ 也是同一類 ✓。
+
+另外一件事已量到但還沒修 ✓:**動作動詞是平台事實 ✓**。`consent ✓`/`doctor ✓`/`status ✓` 都說
+「nothing is **clicked** ✓」✓ 而 PTT ✓ 的發送是 API 推送 ✓ 沒有點擊 ✓;甚至 `PROTOCOL §2b ✓` 的標題
+本身也寫著 clicked ✓。這跟 M2 第二刀(名詞 ✓)同一形狀 ✓:動詞也該是 pack 的詞 ✓(facebook ✓ 给
+clicked/clicking ✓、PTT ✓ 给 pushed/pushing ✓、不宣告的 pack ✓ 拿 sent/sending ✓ 而不是預設那家 ✓)。
+
 ## 附錄:本輪順帶處理掉的兩個小尾巴(所以下輪不必再查)
 1. `ptt` 的狀態目錄原本在 `%LOCALAPPDATA%\pi-ptt`,實測只有 `ledger.json` +
    `probe.json`,**沒有 config/autonomy** → `doctor` 報

@@ -218,12 +218,12 @@ def compare(st, snap, before=None):
             before_words, after_words, added, delta = _scope_words(was, now)
             row = out[-1]
             row["before"], row["after"] = before_words, after_words
-            row["look"] = "fb2 scope list"   # risk flags and enabled state
+            row["look"] = "%PROG% scope list"   # risk flags and enabled state
             row["delta"] = delta             # its own line: the before/after
             if added:                        # strings get truncated, and this
                 row["added"] = added         # is the part that must survive
         elif key == "state.persona_name":
-            out[-1]["look"] = "fb2 persona show"  # the whole voice, not the name
+            out[-1]["look"] = "%PROG% persona show"  # the whole voice, not the name
     out.sort(key=lambda r: (not r["guarded"], r["key"]))
     return out
 
@@ -390,10 +390,10 @@ def state_of(cfg, st, snap=None):
         return out
     if not rec:
         out["dry_run"] = True
-        out["why"] = ("no consent on record: fb2 is patrolling, drafting, "
+        out["why"] = ("no consent on record: %PROG% is patrolling, drafting, "
                      "gating, queueing and pacing, but nothing is clicked. "
                      "Read what it would do, then agree to it")
-        out["command"] = "fb2 consent grant"
+        out["command"] = "%PROG% consent grant"
         return out
     out["hash"] = out["agreed_hash"] = rec.get("hash", "")
     out["granted_at"] = float(rec.get("granted_at") or 0)
@@ -419,7 +419,8 @@ def state_of(cfg, st, snap=None):
         out["why"] = (f"{len(guarded_changes)} guarded setting(s) changed "
                       f"after you agreed; sends are on hold until you are "
                       f"shown the difference and agree again")
-        out["command"] = "fb2 consent show   # read the diff, then fb2 consent grant"
+        out["command"] = ("%PROG% consent show   # read the diff, then "
+                          "%PROG% consent grant")
     elif changed:
         out["why"] = (f"{len(changed)} non-guarded setting(s) changed since "
                       f"you agreed; sends continue because none of them "
@@ -492,5 +493,5 @@ def format_changes(rows, limit=14):
             lines.append(f"            to see the whole thing: {row['look']}")
     if len(rows) > limit:
         lines.append(f"  ... {len(rows) - limit} more "
-                     f"(`fb2 consent show --json` lists all)")
+                     f"(`%PROG% consent show --json` lists all)")
     return lines

@@ -90,14 +90,14 @@ def resolve_preset(cfg, preset_id):
         if row["id"] == preset_id:
             return row
     raise SystemExit(f"unknown persona preset {preset_id!r} "
-                     f"(fb2 persona list)")
+                     f"(%PROG% persona list)")
 
 
 def active_persona(cfg, st):
     """The persona the tool writes with. Returns (id, dict, problems)."""
     pid = st.kv_get("persona")
     if not pid:
-        return "", {}, ["no active persona: fb2 persona use <preset>"]
+        return "", {}, ["no active persona: %PROG% persona use <preset>"]
     row = resolve_preset(cfg, pid)
     try:
         data = load_persona(row["preset"])

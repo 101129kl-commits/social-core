@@ -899,3 +899,87 @@ def test_a_pack_that_declares_its_verbs_badly_offers_none(live, monkeypatch):
     monkeypatch.setattr(packs.active(), "tool_verbs", lambda: ["login"],
                         raising=False)
     assert packs.tool_verbs() == {}
+
+
+# ---------------------------------- what a core sentence tells you to type (M2)
+_INSTRUCTION = re.compile(r"\bfb2 [a-z]")
+
+# Files whose sentences about what to type now carry the placeholder. The list
+# is a promise, not a description: a file on it may not go back to quoting
+# fb2's name, and a file not on it has to say why it still does.
+PROG_CLEAN = ("cli.py", "consent.py", "doctor.py", "observe.py", "persona.py",
+              "step.py")
+
+# The remaining debt: measured, file by file, with the reason each is tolerated
+# and the count it is allowed at. Checked both ways — silence is not permission
+# (M2's first knife learned that a paid-off row becomes a licence for the next
+# violation), and a file may neither grow past its number nor quietly join the
+# list. `paths.py` is deliberately absent: it mentions fb2 in prose, which is a
+# sentence about the tool, not a thing it tells anybody to type.
+PROG_DEBT = {
+    "verbs_data.py": (29, "verb help text; argparse prints it, not"
+                          " `dialect.show`, so it needs the `prog` argument"),
+    "verbs_setup.py": (18, "verb help text, same reason"),
+    "flow.py": (22, "work-order prose naming fb2's verbs"),
+    "knobs.py": (7, "knob help; the sentences are built where the knob table"
+                    " is read"),
+    "state.py": (6, "audit and log hints naming fb2's verbs"),
+    "writers.py": (4, "binding diagnostics naming fb2's verbs"),
+    "notify.py": (2, "digest text naming fb2's verbs"),
+    "upkeep.py": (2, "retention hints naming fb2's verbs"),
+    "config.py": (2, "config diagnostics naming fb2's verbs"),
+    "dialect.py": (2, "prose about the voices themselves; naming fb2 there is"
+                      " the subject, not an instruction"),
+    "scout.py": (1, "one hint naming fb2's verbs"),
+}
+
+
+def _parser_help_lines(path):
+    """Line numbers owned by `build_parser`, when a file defines one.
+
+    argparse writes its own help, so the print-time placeholder never sees it:
+    those strings must be built from the `prog` argument instead, which is a
+    separate knife (M2 4-b). Excluding them here is a scope statement, and it
+    is checked, not assumed.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == "build_parser":
+            return set(range(node.lineno, (node.end_lineno or 0) + 1))
+    return set()
+
+
+def test_a_clean_file_never_quotes_one_voice_in_what_it_recommends():
+    bad = []
+    for name in PROG_CLEAN:
+        path = CORE / name
+        assert path.is_file(), name
+        # argparse writes its own help, and those lines are a separate knife
+        help_lines = _parser_help_lines(path)
+        for lineno, val in _code_strings(path):
+            if _INSTRUCTION.search(val) and lineno not in help_lines:
+                bad.append((name, lineno, val[:60]))
+    assert bad == [], bad
+
+
+def test_the_files_still_naming_fb2_are_named_and_counted():
+    """The ledger is checked both ways: no new file joins it quietly, and no
+    row outlives the debt it was written for."""
+    got = {}
+    for path in sorted(CORE.glob("*.py")):
+        if path.name in PROG_CLEAN:
+            continue
+        help_lines = _parser_help_lines(path)
+        hits = [n for n, v in _code_strings(path)
+                if _INSTRUCTION.search(v) and n not in help_lines]
+        if hits:
+            got[path.name] = len(hits)
+    assert set(got) == set(PROG_DEBT), (
+        "the files that still name fb2 in what they recommend are not the list"
+        " that said they would: " + repr(sorted(set(got) ^ set(PROG_DEBT))))
+    for name, (n, why) in PROG_DEBT.items():
+        assert why, name                          # a row that says nothing
+        assert got[name] == n, (                  # debt that grows, or quietly
+            f"{name} was registered at {n} sentences naming fb2, now it has "
+            f"{got[name]}")                       # shrank without the ledger
+                                                 # being told

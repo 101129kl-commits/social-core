@@ -73,7 +73,7 @@ def cmd_tasks(app, a):
     rows = flow.tasks(app.st, app.cfg, kind=a.kind, limit=a.limit)
     _show(a, {"tasks": rows},
           *([flow.order_line(p) for p in rows]
-            or ["(no open work orders — fb2 step will find some)"]))
+            or ["(no open work orders — %PROG% step will find some)"]))
     return 0
 
 
@@ -130,22 +130,22 @@ def cmd_pending(app, a):
             lines += [f"    ! the platform refuses this text as written: "
                       f"{', '.join(p['block_atoms'])}",
                       f"      what it wants: {p['block_fix']}",
-                      f"    -> fb2 ok {p['draft_id']} --edit \"...\" to rewrite "
+                      f"    -> %PROG% ok {p['draft_id']} --edit \"...\" to rewrite "
                       f"it yourself (back through the pipeline and this check), "
-                      f"or fb2 no {p['draft_id']} --reason \"...\" to send the "
+                      f"or %PROG% no {p['draft_id']} --reason \"...\" to send the "
                       f"job back to the writer with the measurement in hand"]
             if force_ok:
-                lines.append(f"      ... or fb2 ok {p['draft_id']} --force if "
+                lines.append(f"      ... or %PROG% ok {p['draft_id']} --force if "
                              f"you know better than the site this time "
                              f"(recorded; [gate] allow_block_override = false "
                              f"turns that off)")
         else:
             lines += [f"    gate: {', '.join(p['reasons']) or '(none given)'}",
-                      f"    -> fb2 ok {p['draft_id']} [--edit \"...\"] or "
-                      f"fb2 no {p['draft_id']} --reason \"...\""]
+                      f"    -> %PROG% ok {p['draft_id']} [--edit \"...\"] or "
+                      f"%PROG% no {p['draft_id']} --reason \"...\""]
         if p.get("note"):
             lines.append(f"    note: {p['note']}")
-        lines.append(f"    -> fb2 trace d{p['draft_id']} for the whole story")
+        lines.append(f"    -> %PROG% trace d{p['draft_id']} for the whole story")
     res = result.ok(verb="pending", data={"pending": rows},
                     reason="done_listed" if rows else "done")
     _show(a, {"pending": rows},
@@ -220,7 +220,7 @@ def cmd_status(app, a):
         if reg.get("note"):
             d["shared_ledger"]["note"] = reg["note"]
     pr = "; ".join(d["persona"]["problems"])
-    lines = [f"fb2 {d['version']} · identity {d['identity']} "
+    lines = [f"%PROG% {d['version']} · identity {d['identity']} "
              f"({d['identity_kind']})",
              f"  config: {d['paths']['state'].rsplit('/', 1)[0]}/config "
              f"| db: {d['paths']['db']}",
@@ -491,7 +491,7 @@ def cmd_risk(app, a):
     oid = observe.open_risk_order(app.st, app.cfg, items)
     lines = (["no findings — the risk officer is satisfied"] if not items
              else [f"{len(items)} finding(s):"] + [f"  - {x}" for x in items]
-                   + ([f"-> fb2 answer {oid} --reason \"what you did about "
+                   + ([f"-> %PROG% answer {oid} --reason \"what you did about "
                        f"it\"" if oid else ""]))
     _show(a, {"findings": items, "risk_order": oid}, *lines)
     return 0
@@ -510,7 +510,7 @@ def cmd_pause(app, a):
     _show(a, {"paused": True, "reason": app.pacer.pause_reason()},
           f"paused: {app.pacer.pause_reason()}",
           "  reads, jobs and drafts keep working; nothing gets sent until "
-          "`fb2 resume`")
+          "`%PROG% resume`")
     return 0
 
 

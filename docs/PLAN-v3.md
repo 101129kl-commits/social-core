@@ -609,6 +609,18 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
     藏身處 ✓。編輯一度把 `out.append ✓` 刪掉 ✓ 被 test_verbs ✓ 抓到 ✓(本輪第二次測試比我對「改好了 ✓」的
     自覺可靠 ✓)。238 → **242 ✓** ✓還剩 `CORE_STRING_ALLOW ✓` 三條(兩條 help 文字 ✓ 一條 humanizer 的
     FB 連結包覆特徵 ✓)✓ M2 繼續 ✓。
+  - 2026-07-30 再實作 ✓(第四刀前半 ✓):**核心建議的指令名跟著語氣走 ✓**。`%PROG% ✓` 由
+    `dialect.expand() ✓` 在列印那一刻填 ✓(human ✓ 行 ✓、JSON payload ✓ 遞迴 ✓、`die() ✓` 的 stderr ✓);
+    理由是那些句子多為模組層級常數 ✓ import ✓ 時語氣未定 ✓,那時問 `prog() ✓` 就把 fb2 凍進 ptt ✓。
+    缺陷實測 ✓:PTT ✓ 部署的 `doctor ✓` 十次叫人跑 `fb2 persona use ✓`/`fb2 scope add ✓`/`fb2 consent grant ✓`
+    ✓`status ✓` 標頭印 `fb2 3.0.0.dev0 ✓`。argparse help ✓ 例外(它自己印 ✓ 不走 `show ✓`)✓ 三口音 `--help ✓`
+    實測不含 `%PROG% ✓`;剩餘債登記為 `PROG_CLEAN ✓`(6 檔 ✓)與 `PROG_DEBT ✓`(11 檔 ✓ 95 句 ✓ 各帶數量與理由 ✓)
+    ✓**雙向檢查 ✓ 並實測會咬人 ✓**(塞回寫死的 ✓ rc 1 ✓;把債寫小 ✓ rc 1 ✓)。fb 側恒等 ✓:245 ✓ 項不改一行就綠 ✓。
+    自我指控 ✓:第一版 clean 守門**空過 ✓**(`help_lines ✓` 取到迴圈最後一檔 ✓)✓ ` ✓` 在檔裡落成真實
+    backspace ✓ → 正則永遠比不中 ✓;這是本輪第三次「綠 ✓」其實不綠 ✓。另 `ast.Constant.s ✓`(3.14 ✓ 已移除 ✓)
+    與一次 `sed -i ✓` 弄壞測試檔 ✓(本樹含 CJK ✓ 編輯一律用 Python ✓)。242 → **245 ✓**。欠 4-b ✓(argparse help ✓
+    與 knob help ✓ 要用 `prog` 參數 ✓)與**動作動詞 ✓**(`nothing is clicked ✓` 對 PTT ✓ 是假的 ✓)✓
+    兩者已登記為 **D9 ✓**。
 - **M3 共用層**:`ledger.db`(identities、spend 總量、consent_index)、
   共用 personas、`soc status-all|digest|ack|consent|ledger`、
   `approval_exempt` 的跨平台軟上限路徑。
@@ -808,7 +820,7 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
 
   還沒做 ✓：實機寫入 + 2FA(D7 ✓)、「兩次發送真的等了那個底」端到端經佇列驗證 ✓、出貨範例自身的整輪（窗口在凍結清單上 ✓ 加 `persona use` ✓ 是狀態側的事 ✓）、五個未接的 kind ✓、以及把 `pace_class` 的 per-看板粒度交回網站（核心只有一個時間戳 ✓ 這是形狀的限制 ✓ 不是我漏掉的實作 ✓）。
 
-  本輪已實作（M3-a ✓ 2026-07-30）：一台機器知道自己跑過幾個部署 ✓。計畫那一行把 M3 写成 `ledger.db(identities、spend 總量、consent_index)` ✓——**我按它做、但偏离了一处 ✓ 而且是有意的 ✓**：spend 總量不落进帳本 ✓ 改成按需从各部署自己的 `spends` 读 ✓(與 `Budget` 同一個 `identity AND day` 形状 ✓)。理由是把「一個事實兩個數 ✓」关在门外 ✓：帳本一旦复制花费 ✓ 就得负责同步 ✓ 而两边会在改設定或半天過去的那一刻開始分岐 ✓,共享视野从此变成第二个真相来源 ✓(这正是这棵树反复受伤的地方 ✓)。登记表以**放配置的資料夹**为 key ✓ 而不是身份名 ✓:身份名会撞 ✓ 資料夹不会 ✓,登记也因此在建造 `App` 处发生 ✓(不是只在 `init` ✓)——更早建好的部署仍会被看见 ✓、`last_seen_at` 也才真的有意义 ✓。
+  本輪已實作（M3-a ✓ 2026-07-30）：一台機器知道自己跑過幾個部署 ✓。計畫那一行把 M3 写成 `ledger.db(identities、spend 總量、consent_index)` ✓——**我按它做、但偏离了一处 ✓ 而且是有意的 ✓**：spend 總量不落进帳本 ✓ 改成按需从各部署自己的 `spends` 读 ✓(與 `Budget` 同一個 `identity AND day` 形状 ✓)。理由是把「一個事實兩個數 ✓」关在门外 ✓：帳本一旦复制花费 ✓ 就得负责同步 ✓ 而两边会在改設定或半天過去的那一刻開始分岐 ✓,共享视野从此变成第二个真相来源 ✓(这正是这棵树反复受伤的地方 ✓)。登記表以**放配置的資料夹**为 key ✓ 而不是身份名 ✓:身份名会撞 ✓ 資料夹不会 ✓,登記也因此在建造 `App` 处发生 ✓(不是只在 `init` ✓)——更早建好的部署仍会被看见 ✓、`last_seen_at` 也才真的有意义 ✓。
 
   验证 ✓：8 条新检查 ✓ 全绿 ✓ 且来源是探针而不是记忆 ✓(我先让探针跑过一遍 ✓ 才写测试 ✓)；两条红是我的测试构造错 ✓、不是代碼错 ✓——Windows 不肯改名一个还开着的 sqlite 档案 ✓(`WinError 32 ✓` → 那个检查当时在量它自己的环境 ✓)与 `KeyError: 'registration' ✓`(我混淆了 `observe.status` 与 `cmd_status` 两层 ✓)。整个 suite 从此不会写进操作者真实的 `~/.soc/ledger.db` ✓(conftest 新增一条 module 级 autouse ✓ 而提交条件里真的要求「跑完 199 项之后那个档案仍然不存在 ✓」✓)。
 

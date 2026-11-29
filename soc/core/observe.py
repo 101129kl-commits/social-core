@@ -417,10 +417,10 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
         out.append(f"config: {problem}")
     scope = [c for c in st.containers(enabled_only=False)]
     if not scope:
-        out.append("scope is empty — nothing will be patrolled; `fb2 scope "
+        out.append("scope is empty — nothing will be patrolled; `%PROG% scope "
                    "add <url>` a container you own or joined")
     elif not [c for c in scope if c["enabled"]]:
-        out.append("every container is paused (`fb2 scope on <id>`)")
+        out.append("every container is paused (`%PROG% scope on <id>`)")
     pid, pdata, pproblems = persona.active_persona(cfg, st)
     for problem in pproblems:
         out.append(f"persona: {problem}")
@@ -463,7 +463,7 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
         dropped = int(snap["queue"].get("dropped", 0))
         if dropped:
             out.append(f"{dropped} action(s) were dropped (max attempts) — "
-                       f"check the reason in `fb2 trace a<id>`")
+                       f"check the reason in `%PROG% trace a<id>`")
         needs_human_q = int(snap["queue"].get("needs_human", 0))
         if needs_human_q:
             out.append(f"{needs_human_q} action(s) sit at needs_human: a "
@@ -471,11 +471,11 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
     oldest = st.oldest_pending_draft_age_s()
     if oldest > 86400:
         out.append(f"oldest draft awaiting approval is {oldest // 3600}h old "
-                   f"— nudge the operator (`fb2 pending`)")
+                   f"— nudge the operator (`%PROG% pending`)")
     age = st.oldest_pending_notif_age_s()
     if age > 86400:
         out.append(f"oldest unacknowledged notification is {age // 3600}h old"
-                   f" — deliver it and `fb2 ack --all`")
+                   f" — deliver it and `%PROG% ack --all`")
     for source, label in ((readers, "read provider"),
                           (writers, "write provider")):
         if not source:
@@ -488,7 +488,7 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
     stale = notables.stale(st, days=notables.STALE_DEFAULT_D)
     if stale:
         out.append(f"{len(stale)} notables entries are older than "
-                   f"{notables.STALE_DEFAULT_D}d (list: `fb2 notable list "
+                   f"{notables.STALE_DEFAULT_D}d (list: `%PROG% notable list "
                    f"--stale-d {notables.STALE_DEFAULT_D}`)")
     # ---- consent: the switch that decides whether anything leaves ---------
     cs = consent_mod.state_of(cfg, st)
@@ -499,31 +499,31 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
         guarded = [c for c in cs["changed"] if c["guarded"]]
         out.append(f"consent: {len(guarded) or len(cs['changed'])} "
                    f"setting(s) changed since a person agreed; sends are held "
-                   f"until you read the difference (`fb2 consent show`)")
+                   f"until you read the difference (`%PROG% consent show`)")
     if not cs["required"]:
         out.append("consent: [consent] require = false — the ledger is off, "
-                   "so settings can change with nobody agreeing (`fb2 consent "
+                   "so settings can change with nobody agreeing (`%PROG% consent "
                    "show` still prints what is in force)")
     if getattr(cfg, "no_send", False):
         out.append("dry run: [write] no_send = true — the whole pipeline "
-                   "rehearses and nothing is clicked (`fb2 config unset "
+                   "rehearses and nothing is clicked (`%PROG% config unset "
                    "write.no_send` when you mean it)")
     # ---- retention: the part of a deployment that quietly grows ----------
     forced, size = upkeep.over_budget(cfg)
     mb, cap = 1048576.0, float(cfg.retention.get("max_db_mb", 0) or 0)
     if forced:
         out.append(f"state/fb2.db is over [retention] max_db_mb "
-                   f"({size / mb:.0f} MiB of {cap:.0f}): `fb2 db prune "
+                   f"({size / mb:.0f} MiB of {cap:.0f}): `%PROG% db prune "
                    f"--dry-run` shows what would go")
     elif cap and size > 0.8 * cap * mb:
         out.append(f"state/fb2.db is at {size / mb:.0f} MiB of the "
-                   f"{cap:.0f} MiB you allowed (`fb2 db tables` says where it "
-                   f"went, `fb2 db prune --dry-run` says what would go)")
+                   f"{cap:.0f} MiB you allowed (`%PROG% db tables` says where it "
+                   f"went, `%PROG% db prune --dry-run` says what would go)")
     if size > 8 * mb and all(int(cfg.retention.get(k, 0) or 0) == 0
                              for k in ("events_days", "drafts_days",
                                        "audit_days")):
         out.append("every [retention] knob is 0 (keep forever), so the "
-                   "database can only grow: `fb2 config set "
+                   "database can only grow: `%PROG% config set "
                    "retention.events_days 30` keeps the skeleton rows and "
                    "drops the raw payloads")
     return out
@@ -560,7 +560,7 @@ def digest_text(cfg, st, readers=None, pacer=None):
     cv = snap.get("gap_audit_cv")
     cv_txt = f"{cv:.2f}" if cv else "n/a"
     lines = [
-        f"fb2 daily digest {today} (persona {st.kv_get('persona') or '?'}, "
+        f"%PROG% daily digest {today} (persona {st.kv_get('persona') or '?'}, "
         f"identity {cfg.identity})",
         f"  events: {sum(ev.values())} total "
         f"({ev.get('sent', 0)} sent, {ev.get('manual', 0)} waiting for a "
