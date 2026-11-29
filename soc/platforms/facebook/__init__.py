@@ -15,6 +15,8 @@ answered, the manifest grows a method here — the engine does not grow another
 edit to the engine.
 """
 
+from pathlib import Path
+
 from . import containers as _containers
 
 id = "facebook"
@@ -140,3 +142,45 @@ class Pack:
         and the engine never gets to claim it knows this on Facebook's behalf.
         """
         return {}
+
+    def doctor_checks(cfg):
+        """The one question Facebook asks the operator's `doctor` to answer.
+
+        Selectors are this platform's private grammar: which box is the composer,
+        which button submits, which node opens a comment box. Nothing in the core
+        can know them, and until this hook existed the core pretended anyway - it
+        imported `providers.browser` from inside `doctor.run()` and printed this
+        row for every deployment, so (measured, not guessed) a PTT deployment
+        listed `browser selectors: defaults, ok` and was told that its Facebook
+        Playwright selectors were fine. A check that reads true about a machine
+        with no browser in it is worse than no check: it spends the operator's
+        attention on a platform they are not standing in.
+
+        The judgement about severity belongs here too, and it is not neutral. The
+        shipped defaults deliberately leave a few selectors empty - the measured
+        Facebook permalink composer is already there, while guessing a placeholder
+        button navigates away - and showing those as warnings made every fresh box
+        look half-broken. So an unset default moved to notes (`doctor --verbose`
+        prints them), while drift that would actually break a write still lands in
+        problems. Both halves of that decision are Facebook's, which is the whole
+        reason the row is declared rather than invented.
+        """
+        from .providers.browser import merged_selectors
+        from .providers.browser import selectors_default as SD
+
+        sel, unknown = merged_selectors(cfg.paths)
+        problems, notes = SD.problems(sel)
+        problems = list(problems)
+        if unknown:
+            problems.append(f"unknown selector keys in "
+                            f"config/selectors.toml: {unknown} "
+                            f"(typos do nothing at runtime)")
+        return [{
+            "name": "browser selectors",
+            "ok": not problems and not unknown,
+            "detail": ("defaults"
+                       if not Path(cfg.paths.selectors).exists()
+                       else "defaults + config/selectors.toml"),
+            "problems": problems,
+            "notes": notes,
+        }]

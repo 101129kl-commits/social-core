@@ -221,7 +221,9 @@ terminal closes. One caveat worth knowing, because it surprised the person who w
 `step --json` prints the round's own dictionary flat in every voice and carries no `rc`
 of its own, so the verdict lives only in the exit code (`ledger` and `status-all` do wrap
 in the wrapping voices). As of the cap's own round, `doctor` lists the shared record and
-the shared cap as two of its 25 checks, so a shared file that has gone unreadable, or a
+the shared cap as two of its checks - 25 of them on a Facebook deployment, 24 on a PTT
+one, because the selector row is the pack's question to ask and a pack that has no
+browser declines to ask it. So a shared file that has gone unreadable, or a
 `$SOC_SOFT_CAP` that is not a whole number, is red even in a deployment that never ran a
 read verb. It does not re-decide anything: it reports `ledger.describe` and
 `ledger.soft_state`, and it keeps their thresholds - absent is not unreadable, and

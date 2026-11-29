@@ -40,7 +40,7 @@ import pytest
 from conftest import cfg_text
 
 from soc.core import config as cfg_mod
-from soc.core import knobs, packs
+from soc.core import doctor, knobs, packs
 from soc.core.providers.rowmap import to_canonical
 from soc.core.state import State
 from soc.core.writers import Writers
@@ -78,14 +78,15 @@ CORE_STRING_ALLOW = {
 }
 
 # Core files that may import a platform module. Each row is a debt with a name,
-# not a surprise: read the line before adding one.
+# not a surprise: read the line before adding one. A row that stops matching a
+# real import is deleted by `test_the_import_allowlist_is_still_earning_its_
+# place` - the guard used to only catch imports WITHOUT a row, so a paid debt
+# stayed behind as permission for the next import: `doctor.py`'s row survived
+# the round that removed the import it described, and the suite stayed green.
 CORE_IMPORT_ALLOW = {
     "verbs_setup.py": "the browser provider's login and x-probe verbs are "
                       "fb2's; M2 moves them into the facebook pack (marked in "
                       "that file)",
-    "doctor.py": "the selector-liveness check reads the browser provider's "
-                 "selectors; M2 replaces it with a pack-contributed doctor "
-                 "check",
 }
 
 
@@ -142,30 +143,67 @@ def test_core_no_longer_owns_a_container_vocabulary():
         "by reading the new line): " + ", ".join(str(s) for s in stale))
 
 
+def _platform_imports(path):
+    """Every (lineno, module) in `path` that reaches into a platform pack.
+
+    Shared by the two assertions below, which have to agree: one says an
+    unlisted import is not allowed, the other says a listed import must still be
+    there. Written once on purpose - if they walked the tree differently, a
+    rename could satisfy one while silently stale-listing the other.
+    """
+    tree = ast.parse(io.open(path, encoding="utf-8").read())
+    out = []
+    for node in ast.walk(tree):
+        mods = []
+        if isinstance(node, ast.Import):
+            mods = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            mods = [node.module] + [f"{node.module}.{a.name}"
+                                    for a in node.names]
+        for mod in mods:
+            if mod.startswith("soc.platforms.facebook") or \
+                    mod.startswith("soc.platforms.mastodon"):
+                out.append((getattr(node, "lineno", 0), mod))
+    return out
+
+
 def test_core_does_not_import_a_platform_module():
     offenders = []
     for path in sorted(CORE.rglob("*.py")):
         rel = path.name
-        tree = ast.parse(io.open(path, encoding="utf-8").read())
-        for node in ast.walk(tree):
-            mods = []
-            if isinstance(node, ast.Import):
-                mods = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                mods = [node.module] + [f"{node.module}.{a.name}"
-                                        for a in node.names]
-            for mod in mods:
-                if mod.startswith("soc.platforms.facebook") or \
-                        mod.startswith("soc.platforms.mastodon"):
-                    if rel not in CORE_IMPORT_ALLOW:
-                        offenders.append(
-                            f"{rel}:{getattr(node, 'lineno', '?')} imports "
-                            f"{mod}")
+        for lineno, mod in _platform_imports(path):
+            if rel not in CORE_IMPORT_ALLOW:
+                offenders.append(f"{rel}:{lineno} imports {mod}")
     assert not offenders, (
         "a platform module imported by the core means a second platform needs "
-        "an engine edit. The two allowed imports are named in "
-        "CORE_IMPORT_ALLOW with the milestone that owes each one; offenders: "
+        "an engine edit. Every allowed import is named in CORE_IMPORT_ALLOW "
+        "with the milestone that owes it a move; offenders: "
         + "; ".join(offenders))
+
+
+def test_the_import_allowlist_is_still_earning_its_place():
+    """A permission nobody is using is a hazard, not a note.
+
+    The check above catches an import with no row; this one catches a row with
+    no import. `doctor.py` is the reason it exists: its row said M2 would
+    replace the selector check with a pack-contributed one, M2 did exactly that,
+    and the row stayed behind - because the guard only looked in one direction,
+    the suite stayed green, and the next person to import a platform module into
+    `doctor.py` would have been waved through by a debt that was already paid.
+    """
+    unused = []
+    for rel in sorted(CORE_IMPORT_ALLOW):
+        found = False
+        for path in sorted(CORE.rglob(rel)):
+            if _platform_imports(path):
+                found = True
+        if not found:
+            unused.append(rel)
+    assert not unused, (
+        "these CORE_IMPORT_ALLOW rows no longer match any import in the core - "
+        "either the debt is paid (delete the row and say which milestone paid "
+        "it) or the file moved (re-earn the row by reading the new line): "
+        + ", ".join(unused))
 
 
 # -------------------------------------------------------------- 3+4. the law
@@ -595,3 +633,80 @@ def test_doctor_reports_the_pack_that_is_in_force_with_its_own_law(live):
     assert "fake" in row["detail"], "the alternatives belong in the same place " \
                                     "that names the current one, because the " \
                                     "decision to switch is made here"
+
+
+# --------------------------------- 9. a doctor row follows the pack, not the core
+# `packs.doctor_checks` is the hook M2 was booked for: the core used to ask every
+# deployment the same Facebook question. What these two checks pin is the pair -
+# the deployment on the platform that owns the question keeps it, and a deployment
+# on another platform stops being answered for. The third half is the honest
+# failure: a pack may declare the hook badly, and the report must survive it.
+
+
+def test_a_ptt_deployment_is_not_asked_about_another_platforms_selectors(
+        live, ptt_pack, tmp_path):
+    fb = live("doctor", json=True)
+    assert fb.rc == 0, fb
+    fb_names = [c["name"] for c in fb.json["checks"]]
+    assert "browser selectors" in fb_names, (
+        "the Facebook deployment must keep the row it always had: moving the "
+        "decision into the pack is not the same as dropping the question")
+    cfg = _deploy(tmp_path, "ptt-doctor", '[platform]\nid = "ptt"\n')
+    st = State(cfg.paths.db, tz=cfg.tz, platform=cfg.platform)
+    r = doctor.run(cfg, st)
+    names = [c["name"] for c in r["checks"]]
+    assert "browser selectors" not in names, names
+    assert len(names) == len(fb_names) - 1, (names, fb_names)
+
+
+@pytest.fixture
+def odd_pack():
+    """A pack that declares `doctor_checks` but cannot answer with it."""
+    class _Odd:
+        id, display_name = "oddpack", "a pack that declares its doctor row badly"
+
+        @staticmethod
+        def container_key(raw):
+            return str(raw or "")
+
+        @staticmethod
+        def container_prefixes():
+            return ("odd/",)
+
+        @staticmethod
+        def classify_container(key):
+            return {"kind": "odd", "addressable": bool(key)}
+
+        @staticmethod
+        def doctor_checks(cfg):
+            return "I thought I was returning rows"
+
+    packs.register("oddpack", _Odd(), replace=True)
+    yield "oddpack"
+    packs.unregister("oddpack")
+
+
+def test_a_pack_that_declares_the_check_badly_costs_one_row_not_the_report(
+        tmp_path, odd_pack, monkeypatch):
+    cfg = _deploy(tmp_path, "odd-deploy", '[platform]\nid = "oddpack"\n')
+    st = State(cfg.paths.db, tz=cfg.tz, platform=cfg.platform)
+    # the point of the whole check: `doctor` is where an operator comes when
+    # something is already wrong, so a pack cannot be allowed to take the report
+    # down with it
+    r = doctor.run(cfg, st)
+    rows = [c for c in r["checks"] if c["name"] == "pack doctor checks"]
+    assert len(rows) == 1, [c["name"] for c in r["checks"]]
+    assert rows[0]["ok"] is False, rows[0]
+    assert "oddpack" in rows[0]["detail"], rows[0]
+    why = [p for p in r["problems"] if p.startswith("pack doctor checks")]
+    assert len(why) == 1, r["problems"]
+    assert "list of row dicts" in why[0], why[0]
+
+    # and the shape that actually happens in review: the hook raises
+    def boom(cfg):
+        raise RuntimeError("the pack reached for a module it does not have")
+
+    monkeypatch.setattr(packs.resolve("oddpack"), "doctor_checks", boom)
+    rows = packs.doctor_checks(cfg)
+    assert len(rows) == 1 and rows[0]["ok"] is False, rows
+    assert "RuntimeError" in rows[0]["problems"][0], rows

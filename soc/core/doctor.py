@@ -218,23 +218,18 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
            "`fb2 persona use <preset>`"), pproblems,
           [] if pdata else ["no active persona: generation cannot start"])
 
-    # ---- selectors (offline) ----------------------------------------------
-    from soc.platforms.facebook.providers.browser import merged_selectors
-    from soc.platforms.facebook.providers.browser import selectors_default as SD
-    sel, unknown = merged_selectors(cfg.paths)
-    sproblems, snotes = SD.problems(sel)
-    # the shipped defaults deliberately leave a few selectors empty (the
-    # measured Facebook permalink composer is already there; guessing a
-    # placeholder button navigates away). Showing those as warnings made every
-    # fresh box look half-broken, so they moved to notes: `fb2 doctor
-    # --verbose` prints them, and a real drift still lands in `problems`.
-    check("browser selectors", not sproblems and not unknown,
-          "defaults" if not Path(cfg.paths.selectors).exists()
-          else "defaults + config/selectors.toml",
-          sproblems + ([f"unknown selector keys in config/selectors.toml: "
-                        f"{unknown} (typos do nothing at runtime)"]
-                       if unknown else []),
-          [], snotes)
+    # ---- what the platform pack asks the doctor to check -------------------
+    # The pack's own questions, run through `packs.doctor_checks`. This block
+    # used to import one platform's provider module and print its row for every
+    # deployment on any platform; the row is declared now, so a PTT deployment
+    # stops being told its Facebook selectors are fine and a Facebook deployment
+    # keeps the row it always had. The core does not decide whether a missing
+    # selector is a warning or a note - the pack that shipped the defaults does -
+    # and a pack that declares the hook badly gets one red row rather than a
+    # traceback, because an operator is already here to find out what is wrong.
+    for row in packs.doctor_checks(cfg):
+        check(row["name"], row["ok"], row["detail"], row["problems"],
+              row["warnings"], row["notes"])
 
     # ---- provider bindings + capabilities ---------------------------------
     readers = readers or None

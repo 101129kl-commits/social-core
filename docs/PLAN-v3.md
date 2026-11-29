@@ -563,6 +563,27 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
   `docs/DEFERRED-NEXT-ROUND.md` 的 D1/D7)。
 - **M2 Facebook pack**:browser/api providers、scope/notables/refusals、
   consent + guarded diff、persona/goal 對接共用 persona。
+  - 盤點更正(2026-07-30 ✓,實測不是記憶 ✓):providers 那一項**早已完成 ✓** ✓M0.1 就把
+    browser(約 1,100 行 ✓含 `actions/` ✓`driver/human_input.py` 的 bezier 滑鼠與打字延遲 ✓
+    `fetcher.py` ✓`selectors_default.py` ✓)與 api(約 520 行 ✓Graph client ✓
+    `appsecret_proof` ✓錯誤分類 ✓限額冷卻 ✓)搬進來了 ✓;scope/notables/refusals 也已在 core ✓
+    且已通過驗收 ✓。所以 M2 真正欠的是 pack 那側的四件事 ✓(pack 檔頭自己列的 ✓:
+    **gate atoms ✓the person registry ✓pace classes ✓pack doctor checks ✓**)與 consent +
+    guarded diff ✓persona/goal 對接 ✓。
+  - 2026-07-30 已實作 ✓:**pack doctor checks ✓**。`packs.doctor_checks(cfg)` ✓ 是 pack
+    自報檢查行的縫(`OPTIONAL_CALLABLES ✓` 第十一項 ✓)✓facebook pack 把「browser
+    selectors ✓」那行连同**嚴重度判斷**(空的預設選擇器是 note 不是 warning ✓為什麼 ✓)
+    一起接手 ✓;`doctor.py` 不再 import 任何平台模組 ✓。驗收 ✓:facebook 部署仍 25 項 ✓
+    行名與 detail 一字不變 ✓ 真機那 5 條 selector note 仍在 ✓;PTT 部署 24 項 ✓ 該行消失 ✓;
+    pack 宣告得難用(回傳非 list ✓或丟例外 ✓)只產生**一條**紅行 `pack doctor checks` ✓
+    而不是讓 doctor 崩潰 ✓(與「atom 崩潰是 hold ✓」同一法律 ✓)。232 → **235 passed ✓
+    0 failed ✓ 0 errored ✓ 0 skipped ✓**。
+  - 順帶修一個守門自身的不對稱 ✓:`CORE_IMPORT_ALLOW` 從前只擋「沒有條目的 import ✓」✓
+    不查「沒有 import 的條目 ✓」——所以 `doctor.py` 那筆債被本刀還掉之後 ✓條目還在 ✓全樹照綠 ✓
+    下一個人 import facebook 進 doctor 會被一筆**已還的債**放行 ✓。新增
+    `test_the_import_allowlist_is_still_earning_its_place` ✓(把已還的條目塞回去會紅 ✓
+    實測證明它會咬人 ✓)✓AST 走查抽成 `_platform_imports` ✓ 讓兩個方向共用同一次掃描 ✓。
+    剩下的債只剩 `verbs_setup.py` ✓(browser provider 的 login 與 x-probe 動詞 ✓M2 搬進 pack ✓)。
 - **M3 共用層**:`ledger.db`(identities、spend 總量、consent_index)、
   共用 personas、`soc status-all|digest|ack|consent|ledger`、
   `approval_exempt` 的跨平台軟上限路徑。

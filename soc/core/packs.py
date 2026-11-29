@@ -86,7 +86,17 @@ OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
                       # with (Facebook's), and a PTT deployment could not bind a
                       # writer for a push until the pack got a say — see the
                       # purpose law in soc/core/config.py.
-                      "bind_names")
+                       "bind_names",
+                       # M2: the questions a pack wants the operator's `doctor` to
+                       # ask about its own platform. Before this hook the core
+                       # answered them itself - it imported one platform's provider
+                       # module and printed a `browser selectors` row for every
+                       # deployment, so (measured) a PTT deployment was shown
+                       # Facebook's Playwright selectors and told they were fine.
+                       # A check that reads true about a machine that has nothing to
+                       # do with the deployment in front of the operator is worse
+                       # than no check: it is a green light nobody earned.)
+                       "doctor_checks")
 
 
 OPTIONAL_STRS = ("voice",)      # which output accent the pack speaks (⑤)
@@ -797,3 +807,73 @@ def atoms_note():
     return (f"pack {pid} contributes {len(rows)} atom(s): "
             f"{len(blocks)} block ({', '.join(blocks) or 'none'}), "
             f"{len(holds)} hold ({', '.join(holds) or 'none'})")
+
+
+def _str_list(value):
+    """A declared list, or nothing. A pack that says `problems: None` or hands us
+    a bare string is not worth dying over, but the doctor must not print `None`
+    to an operator either."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return [str(v) for v in value]
+    return [str(value)]
+
+
+def _bad_pack_row(pid, why):
+    """One red row naming a badly declared answer, so a pack cannot take the whole
+    report down with it."""
+    return {"name": "pack doctor checks", "ok": False,
+            "detail": f"{pid}: doctor_checks() is declared but unusable",
+            "problems": [why], "warnings": [], "notes": []}
+
+
+def doctor_checks(cfg):
+    """The check rows the active pack asks the doctor to run, in the pack's words.
+
+    This is the seam `soc/platforms/facebook/__init__.py` booked as "pack doctor
+    checks", and it exists because the alternative had already shipped: the core
+    hard-coded `from soc.platforms.facebook.providers.browser import
+    merged_selectors` inside `doctor.run()`, which meant every deployment on any
+    platform got a Facebook row. A pack that declares no hook contributes no
+    rows, which is the correct answer for a platform with no browser - the
+    absence is the finding, not a gap to fill with someone else's defaults.
+
+    A row is a dict with `name`, `ok` and `detail`, plus optional `problems`,
+    `warnings` and `notes` (each a list of strings, or a bare string, or
+    nothing). A pack that returns something else produces one red row naming the
+    mistake instead of a traceback: the doctor is where an operator comes when
+    something is already wrong, so it has to survive a badly declared answer.
+    `atoms` applies the same rule to an atom that raises - a platform that
+    crashes is refused, not waved through.
+    """
+    pid = active_id()
+    try:
+        fn = getattr(active(), "doctor_checks", None)
+    except PackError as e:
+        return [_bad_pack_row(pid, f"the pack could not be loaded: {e}")]
+    if not callable(fn):
+        return []
+    try:
+        rows = fn(cfg)
+    except Exception as e:  # noqa: BLE001  (the doctor must outlive the pack)
+        return [_bad_pack_row(
+            pid, f"doctor_checks() raised {type(e).__name__}: {e}")]
+    if not isinstance(rows, list):
+        return [_bad_pack_row(
+            pid, f"doctor_checks() returned {type(rows).__name__}, "
+                 f"expected a list of row dicts")]
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or "name" not in row or "ok" not in row:
+            out.append(_bad_pack_row(
+                pid, f"a declared row was {row!r}; a row needs name and ok"))
+            continue
+        out.append({"name": str(row["name"]), "ok": bool(row["ok"]),
+                    "detail": str(row.get("detail", "")),
+                    "problems": _str_list(row.get("problems")),
+                    "warnings": _str_list(row.get("warnings")),
+                    "notes": _str_list(row.get("notes"))})
+    return out
