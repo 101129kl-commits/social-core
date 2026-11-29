@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -1005,3 +1006,151 @@ def test_no_send_dry_run_does_everything_but_click(live_no_first_seen):
     row = f.actions()[-1]
     assert row["status"] == "done"
     assert "no-send" in (row["result"] or "")
+
+
+# ------------------------------------------------- 12. the machine, not the deployment
+# The two `doctor` checks below answer about things that are not under
+# `state/<platform>/`: the shared record that lists this machine's deployments, and
+# `$SOC_SOFT_CAP`, the day total they share. Their thresholds are not invented here
+# — `ledger.describe` and `ledger.soft_state` decide them, and `soc ledger` /
+# `soc status-all` report the same answers — so what these checks pin is that the
+# doctor says the same thing the verbs do, in one line a person can act on, and that
+# one fault produces exactly one problem line. `docs/deploy.md` promises that deleting
+# the shared record "costs nothing but the shared view"; that promise lives here.
+#
+# Note the order these tests use: they point `$SOC_LEDGER` somewhere and only then
+# build or run in the deployment, because building an `App` (and therefore every verb,
+# including `doctor` itself) registers the deployment it is standing in. A record that
+# is simply absent cannot be produced by deleting the file before a verb runs — the
+# verb creates it. It is produced by a path that can never be created, which is the
+# shape an operator hits when `$SOC_LEDGER` points inside a folder that is a file.
+
+
+def _doctor(f):
+    r = f("doctor", json=True)
+    return r, {c["name"]: c for c in r.json["checks"]}
+
+
+def test_the_doctor_answers_for_the_shared_record_and_the_shared_cap(live,
+                                                                    monkeypatch,
+                                                                    tmp_path):
+    monkeypatch.setenv("SOC_LEDGER", str(tmp_path / "shared" / "ledger.db"))
+    monkeypatch.delenv("SOC_SOFT_CAP", raising=False)
+    r, checks = _doctor(live)
+    assert "shared ledger" in checks and "shared soft cap" in checks, sorted(checks)
+    assert checks["shared ledger"]["ok"], checks["shared ledger"]
+    assert checks["shared soft cap"]["ok"], checks["shared soft cap"]
+    # the path is in the detail, because the one question an operator asks next is
+    # "which file is this talking about" - and it is not inside the deployment folder
+    assert str(tmp_path / "shared" / "ledger.db") in checks["shared ledger"]["detail"]
+    assert "no shared cap" in checks["shared soft cap"]["detail"], \
+        checks["shared soft cap"]
+    shared = [p for p in r.json["problems"] if "shared" in p]
+    assert shared == [], r.json["problems"]
+
+
+def test_a_shared_record_that_will_not_open_costs_one_problem_not_two(live,
+                                                                      monkeypatch,
+                                                                      tmp_path):
+    bad = tmp_path / "broken.db"
+    bad.write_bytes(b"not a database at all")
+    monkeypatch.setenv("SOC_LEDGER", str(bad))
+    # a cap too, so the soft-cap check has an opinion: its answer is `unknown`, and
+    # the fault is still the file - one problem line, plus a warning that points at
+    # the check that already names it
+    monkeypatch.setenv("SOC_SOFT_CAP", "9")
+    r, checks = _doctor(live)
+    assert r.rc != 0, r
+    assert not checks["shared ledger"]["ok"], checks["shared ledger"]
+    assert "will not open" in checks["shared ledger"]["detail"], \
+        checks["shared ledger"]
+    ledger_problems = [p for p in r.json["problems"] if p.startswith("shared ledger")]
+    assert len(ledger_problems) == 1, r.json["problems"]
+    assert not [p for p in r.json["problems"] if p.startswith("shared soft cap")], \
+        r.json["problems"]
+    assert any("shared ledger" in w for w in r.json["warnings"]), r.json["warnings"]
+
+
+def test_a_shared_record_that_cannot_be_created_is_an_answer_not_a_fault(live,
+                                                                        monkeypatch,
+                                                                        tmp_path):
+    # the absent case the real world produces: the path's parent is a regular file,
+    # so no verb can create the record - and the answer is still "nothing registered
+    # yet", not a crash and not a zero
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("a file where a folder should be", encoding="utf-8")
+    monkeypatch.setenv("SOC_LEDGER", str(blocker / "ledger.db"))
+    monkeypatch.delenv("SOC_SOFT_CAP", raising=False)
+    r, checks = _doctor(live)
+    assert checks["shared ledger"]["ok"], checks["shared ledger"]
+    assert "not there yet" in checks["shared ledger"]["detail"], \
+        checks["shared ledger"]
+    assert not [p for p in r.json["problems"] if "shared ledger" in p], \
+        r.json["problems"]
+    assert any("nothing registered" in n for n in r.json["notes"]), r.json["notes"]
+
+
+def test_a_typo_in_the_shared_cap_is_a_red_line(live, monkeypatch, tmp_path):
+    monkeypatch.setenv("SOC_LEDGER", str(tmp_path / "shared" / "ledger.db"))
+    monkeypatch.setenv("SOC_SOFT_CAP", "twelve")
+    r, checks = _doctor(live)
+    assert not checks["shared soft cap"]["ok"], checks["shared soft cap"]
+    assert "twelve" in checks["shared soft cap"]["detail"], checks["shared soft cap"]
+    why = [p for p in r.json["problems"] if p.startswith("shared soft cap")]
+    assert len(why) == 1, r.json["problems"]
+    assert "floor" in why[0] and "parked" in why[0], why[0]
+
+
+def test_over_the_shared_total_the_doctor_names_the_way_back(live, monkeypatch,
+                                                             tmp_path):
+    ledger_db = tmp_path / "shared" / "ledger.db"
+    monkeypatch.setenv("SOC_LEDGER", str(ledger_db))
+    # zero is a real cap: nothing may go out that a person has not approved
+    monkeypatch.setenv("SOC_SOFT_CAP", "0")
+    r, checks = _doctor(live)
+    assert checks["shared soft cap"]["ok"], checks["shared soft cap"]
+    assert "over the shared total" in checks["shared soft cap"]["detail"], \
+        checks["shared soft cap"]
+    notes = [n for n in r.json["notes"] if n.startswith("shared soft cap")]
+    assert len(notes) == 1, r.json["notes"]
+    assert "status-all" in notes[0] and "ok <draft>" in notes[0], notes[0]
+
+
+def test_a_moved_folder_is_staleness_in_the_doctor_too(live, monkeypatch,
+                                                       tmp_path):
+    # the deployment moves away after it has registered: the record keeps the row,
+    # and both surfaces that read it must call that staleness, not a failure - the
+    # doctor agrees with `soc ledger`, which answers rc 0 for exactly this
+    home = tmp_path / "elsewhere"
+    monkeypatch.setenv("SOC_LEDGER", str(tmp_path / "shared" / "ledger.db"))
+    monkeypatch.delenv("SOC_SOFT_CAP", raising=False)
+    live("doctor", json=True)                     # registers this deployment
+    shutil.rmtree(str(live.home), ignore_errors=True)
+    r, checks = _doctor(live)
+    assert checks["shared ledger"]["ok"], checks["shared ledger"]
+    notes = [n for n in r.json["notes"] if n.startswith("shared ledger")]
+    assert notes and "no longer on disk" in notes[0], r.json["notes"]
+    assert not [p for p in r.json["problems"] if "shared ledger" in p], \
+        r.json["problems"]
+
+
+def test_the_shared_staleness_count_is_a_count_not_a_list(tmp_path):
+    # staleness belongs to the record, not to `cross_status` (which reads deployments
+    # as configured and never asks whether a remembered folder still exists). The
+    # count is `stale_count`, and the name is load-bearing: the first draft of the
+    # doctor check wrote len() around it and crashed on an integer.
+    from soc.core import ledger as L
+    from soc.core.step import App
+
+    folder = tmp_path / "deploy"
+    folder.mkdir()
+    (folder / "config.toml").write_text(cfg_text(), encoding="utf-8")
+    a = App(config=str(folder / "config.toml"), state=str(tmp_path / "st"))
+    rec = L.describe(a.cfg)
+    assert isinstance(rec["stale_count"], int), rec
+    assert isinstance(rec["rows"], list) and isinstance(rec["consents"], list), rec
+    assert not L.cross_status(a.cfg).get("stale"), L.cross_status(a.cfg)
+    # `cross_status` carries the record's readability instead, and both surfaces say
+    # the same thing about it: absent is not unreadable
+    assert rec["present"] is True and rec["unreadable"] is False, rec
+    assert L.cross_status(a.cfg)["ledger_unreadable"] is False, L.cross_status(a.cfg)

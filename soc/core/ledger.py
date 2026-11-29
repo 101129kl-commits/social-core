@@ -462,7 +462,15 @@ def cross_status(cfg, day=None):
 
 
 def describe(cfg):
-    """What the shared record itself knows about this machine, and what of it is stale.
+    """What the shared record itself knows about this machine, and what of it
+    is stale.
+
+    It is a COUNT, and it is called `stale_count` for that reason: the first draft of
+    the `doctor` check reached for `len(rec["stale"])` from memory and died on an
+    integer. `cross_status` does not answer staleness at all (it reads deployments as
+    configured, not as remembered), so a name that says which kind of answer this is
+    costs one word and saves the next caller the same call to `len()`.
+
 
     This answers a different question from `cross_status`, and the two payloads stay
     different on purpose. `cross_status` reports what each deployment is doing today,
@@ -484,7 +492,8 @@ def describe(cfg):
     led, path, problem = open_shared(write=False)
     key = deployment_key(cfg)
     out = {"path": path, "present": Path(path).exists(), "registered": False,
-           "me": key, "rows": [], "consents": [], "notes": [], "stale": 0,
+           "me": key, "rows": [], "consents": [], "notes": [],
+           "stale_count": 0,
            "orphan_agreements": 0, "unreadable": False}
     if not led:
         if not problem:
@@ -510,7 +519,7 @@ def describe(cfg):
         db_ok = bool(row["db_path"]) and Path(row["db_path"]).exists()
         gone = not folder_ok
         if gone:
-            out["stale"] += 1
+            out["stale_count"] += 1
         out["rows"].append({"deployment": dep, "platform": row["platform"],
                             "identity": row["identity"], "name": row["name"],
                             "me": dep == key, "last_seen_at": row["last_seen_at"],
@@ -526,8 +535,9 @@ def describe(cfg):
                                 "noted_at": float(c["noted_at"] or 0.0),
                                 "me": c["deployment"] == key,
                                 "orphan_agreement": orphan})
-    if out["stale"]:
-        out["notes"].append(f"{out['stale']} of {len(rows)} registered folder(s)"
+    if out["stale_count"]:
+        out["notes"].append(
+            f"{out['stale_count']} of {len(rows)} registered folder(s)"
                             " are no longer on disk; the record keeps them as"
                             " staleness instead of deleting them, which is what"
                             " it was designed to do")

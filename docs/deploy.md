@@ -170,8 +170,11 @@ For `status-all`, a deployment it cannot read is a failure: exit code 1, reason
 behaving as designed — a note, exit code 0. Only a record that exists but cannot be
 read costs exit code 1 there: when the record is the subject, no partial answer is
 left. That answer deliberately offers no next verb, because nothing clears a file
-that is not a database, and pointing at `doctor` would promise a ledger check that
-is booked rather than shipped.
+that is not a database, and `doctor` would only repeat what this line already says:
+it names the same path and the same remedy. (`doctor` does now carry a shared-ledger
+check, added in the same round as the cap itself - so if you are standing in a
+deployment and want the machine-level view without a read verb, that is the line to
+read, and its threshold comes from the same place as this one's.)
 
 Two things worth reading once, so that a surprise later is not a mystery. A
 machine that has never run a verb here says `nothing registered yet`, which is an
@@ -217,9 +220,13 @@ written to the append-only audit trail as `soft_cap`, so it is recoverable after
 terminal closes. One caveat worth knowing, because it surprised the person who wrote it:
 `step --json` prints the round's own dictionary flat in every voice and carries no `rc`
 of its own, so the verdict lives only in the exit code (`ledger` and `status-all` do wrap
-in the wrapping voices). Not yet done: `doctor` does not list the shared record as a check
-item, so a shared file that has gone unreadable is reported by the verbs that read it
-rather than by the doctor.
+in the wrapping voices). As of the cap's own round, `doctor` lists the shared record and
+the shared cap as two of its 25 checks, so a shared file that has gone unreadable, or a
+`$SOC_SOFT_CAP` that is not a whole number, is red even in a deployment that never ran a
+read verb. It does not re-decide anything: it reports `ledger.describe` and
+`ledger.soft_state`, and it keeps their thresholds - absent is not unreadable, and
+staleness is a note rather than a problem, which is why the doctor and `soc ledger` agree
+about rc on the same row.
 
 ## Rehearse before touching Facebook
 

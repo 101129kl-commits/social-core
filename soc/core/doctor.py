@@ -311,6 +311,80 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
     check("notifier", True, getattr(notifier, "channel", "?"),
           notifier.check(), notify.problems(cfg, st, notifier))
 
+    # ---- the machine, not this deployment ------------------------------------
+    # These are the only two checks whose subject can be broken by a NEIGHBOUR:
+    # neither lives under `state/<platform>/`, and both are shared by every
+    # deployment on this box. The thresholds are not invented here — `describe`
+    # and `soft_state` already decide what counts as absent, unreadable, over or
+    # unknown, and `soc ledger` / `soc status-all` report those same answers. What
+    # doctor adds is the one line a person can act on, before the first round
+    # rather than after a week of sends nobody noticed.
+    from . import ledger
+    rec = ledger.describe(cfg)
+    if rec["unreadable"]:
+        # A problem, not a warning: until a person moves or rebuilds the file,
+        # nothing on this machine can answer "what is this box's shared day
+        # total", and waiting does not fix a file that is not a database.
+        check("shared ledger", False,
+              f"{rec['path']} — it is there, but it will not open",
+              ["the shared record could not be opened, so this machine cannot "
+               "see its own deployments: move the file aside (it rebuilds itself "
+               "on the next verb) or restore it; waiting changes nothing. The "
+               "verbs that read it answer `deployment_broken` for the same "
+               "reason"], [])
+    elif not rec["present"]:
+        check("shared ledger", True,
+              f"{rec['path']} — not there yet: no verb has run on this machine "
+              "with this record, and the first one that runs creates it", [], [],
+              ["nothing registered yet; until then, `soc status-all` and "
+               "`soc ledger` can only speak for this deployment"])
+    else:
+        gone = rec["stale_count"]
+        check("shared ledger", True,
+              f"{rec['path']} — {len(rec['rows'])} deployment(s) registered, "
+              f"{len(rec['consents'])} agreement row(s), last use "
+              f"{'unknown' if not rec['rows'] else ''}".rstrip(),
+              [], [],
+              [f"{gone} registered row(s) point at a folder or database that is "
+               "no longer on disk; the record keeps them as staleness instead of "
+               "deleting them, which is what it was designed to do"]
+              if gone else [])
+
+    soft = ledger.soft_state(cfg)
+    if soft["cap_problem"]:
+        # A typo in an environment variable is worth a red line, because its
+        # effect is silent in exactly the wrong direction: the machine cannot tell
+        # "under the cap" from "unknown", so every send nobody approved is parked
+        # and the operator sees a queue that will not drain.
+        check("shared soft cap", False, f"$SOC_SOFT_CAP: {soft['cap_problem']}",
+              [f"$SOC_SOFT_CAP cannot be read as a whole number, so the shared "
+               "day total cannot be judged: until it is fixed, what the machine "
+               "can see is a floor rather than the total, and unapproved sends "
+               "are parked on purpose"], [])
+    elif soft["answer"] == "off":
+        check("shared soft cap", True,
+              "no shared cap set ($SOC_SOFT_CAP unset): each deployment's own "
+              "caps are the only limits, and that is the shipped behaviour",
+              [], [])
+    else:
+        n = len(soft["deployments"])
+        detail = (f"{soft['total']} of {soft['cap']} send(s) across {n} "
+                  f"deployment(s) on this machine")
+        over = soft["over"]
+        check("shared soft cap", True,
+              detail + (" — over the shared total: a send nobody has approved is "
+                        "held for a person, an approved one may still go under "
+                        "its own platform's cap" if over else
+                        " — under the shared total, sends go on their own tempo"),
+              [],
+              [f"the shared day total cannot be established (a registered "
+               "deployment's spend or the shared record itself is unreadable), so "
+               f"{soft['total']} is a floor, not the total — see the `shared "
+               "ledger` check above"] if soft["answer"] == "unknown" else [],
+              [f"new AI-initiated sends now need a person; `soc status-all` names "
+               f"whose day this is, and `ok <draft>` approves a parked one"]
+              if over else [])
+
     for text in cfg.warnings():
         # a provider option key the provider does not read is worth saying out
         # loud, but a fork may have added it, so it is a warning and not a red

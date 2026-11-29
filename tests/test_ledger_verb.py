@@ -70,7 +70,7 @@ def test_the_record_is_the_subject_and_it_reports_no_spend_at_all(fb):
     assert mine["identity"] == other["identity"], (
         "same identity name, two folders — the keying law of the record, visible "
         "from the position above both of them")
-    assert d["stale"] == 0 and d["unreadable"] is False, d
+    assert d["stale_count"] == 0 and d["unreadable"] is False, d
 
 
 def test_a_moved_folder_is_staleness_and_not_a_failure(fb):
@@ -88,7 +88,7 @@ def test_a_moved_folder_is_staleness_and_not_a_failure(fb):
     r = fb("ledger", json=True)
     assert r.rc == 0, r
     d = r.json
-    assert d["stale"] == 1, d
+    assert d["stale_count"] == 1, d
     row = next(x for x in d["rows"] if x["deployment"] == key)
     assert row["folder_gone"] is True and row["db_gone"] is True, row
     assert row["config_path"] == "/nowhere/config.toml", row

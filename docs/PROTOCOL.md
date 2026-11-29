@@ -679,7 +679,13 @@ platform block is visible there as `draft_blocked` with the atoms that spoke.
 `risk --json` lists findings without acting. `digest` is today's summary.
 A dashboard is just a renderer of `status`; it does not get its own loop.
 
-`doctor` runs 23 checks, three of them new since the split: `platform pack` (which
+`doctor` runs 25 checks, five of them new since the split. The two newest answer about
+the machine rather than the deployment - the shared record, and `$SOC_SOFT_CAP` - and
+both report what `ledger.describe` / `ledger.soft_state` already decided rather than
+re-deciding it here, including the two laws the record already keeps: absent and
+unreadable are different sentences, and staleness is a note rather than a problem (so
+`doctor` and `soc ledger` give the same rc answer about the same row). The other three:
+`platform pack` (which
 pack is in force, who chose it, the container-law result, what it could switch to,
 whether existing scope rows still mean what that pack thinks, and the dials that
 pack owns in its own section — §5), `output
@@ -1009,6 +1015,8 @@ two rows in one queue.
 又一處同一類缺陷是讀探針輸出讀出來的 ✓ 不是我先想到的 ✓:記錄讀不到時 ✓ 散文仍然說「no deployment has ever registered on this machine ✓」✓ 那是這一整輪第三個同樣的錯指令 ✓（把一個讀不到的東西講成一個還沒有的東西 ✓）✓ 而我已經替 `status-all` 寫過兩次這條法律 ✓ 所以守門與它的註解跟犯錯的那個動詞同一口氣改掉 ✓。它不證明的 ✓:軟上限的**執行** ✓(`approval_exempt` ✓ 依然不存在 ✓)、`doctor` 的帳本檢查項 ✓、`digest`/`ack`/`consent` 現在仍是**單一部署**的動詞 ✓（這輪沒有悄悄把它們改成跨部署 ✓）、以及實機 PTT 寫入仍卡在 D7 ✓。D3 那五個動詞 ✓ 到這裡收盤 ✓:三個早就在 ✓ 兩個本刀補上 ✓。row 23 的「尚未做 ✓」把 `ledger` 列在內 ✓,那是同一天早半刀的快照 ✓ 本刀讓它成真 ✓——兩行同日 ✓ 所以這裡不靠「那是舊快照 ✓」推托 ✓而是直接指回去 ✓。
 
 25. **M3-c（2026-07-30）：共享當日總量從「讀得到 ✓」變成「停得住 ✓」，而且它停的是未批准的發送 ✓。** 執行點在 `Runner.run_once()` ✓ 站在平台自己那個每日上限旁邊 ✓ 而且刻意放在 `Budget.try_consume()` **之前** ✓——順序不是隨便排的 ✓:一筆被共享上限延後的發送必須完整地回到佇列 ✓ 否則它替一筆根本沒發生的發送付了錢 ✓ 於是一整天被延後的發送會把自己的延後報成自己的一天 ✓ 共享總量被自己的流量抬高 ✓。這個順序在這裡不是靠行號釘住 ✓ 而是靠後果釘住 ✓:`test_a_parked_send_does_not_pay_for_a_send_it_did_not_make` 讀的是 `Budget.used_today()` 前後不變 ✓ 任何把檢查挪到花費之後的改動都會讓它變紅 ✓。「人已批准 ✓」這個事實放在 action 自己的 JSON `payload` 裡 ✓(`payload["approved"]` ✓)而不是新增欄位 ✓:`actions` 表沒有批准欄 ✓ 而這個專案不做 schema migration ✓。它的來源只有兩個enqueue點 ✓——`flow.py` 裡那個只在 gate 自己放行之後才到達的自動路徑 ✓(沒有人看過這段文字 ✓)與那個被 `ok` 走到、週邊寫著「a human decided in its place ✓」的批准路徑 ✓(一個人決定過 ✓)。 答案是四種 ✓ 不是兩種 ✓:`off`(沒設上限 ✓ 此時連共享檔案都不會開 ✓ 所以从沒要求過共享上限的部署行為完全沒变 ✓ 這比嘴上說「預設關閉 ✓」有力 ✓ 因為它是被檢查的 ✓)、`under` ✓、`over` ✓、`unknown` ✓。`unknown` **不併進 `under`** ✓:某個已註冊部署的花費讀不到 ✓、`$SOC_SOFT_CAP` 不是整數 ✓、或共享記錄存在卻開不了 ✓(前一次改動漏了 `elif problem:` 分支裡那個旗標 ✓ 於是註記說著「開不了 ✓」而 `unreadable` 還是 False ✓——旗標與句子必须一起動 ✓ 自動化的人讀的是旗標 ✓)——那些情形下看得見的數是**下限 ✓ 不是總量 ✓**,未批准的發送要停 ✓。 兩層各自負責 ✓ 都被實測釘住 ✓:人已批准的發送**不被軟上限停** ✓ 卻仍被平台自己的硬上限打回 `retrying` ✓,而且留下的訊息唸出數字與單位(`daily total for this platform (40/day) reached` ✓)——那正是「說出是哪個上限停的 ✓」那條规矩要的東西 ✓,而我這個檢查第一版斷言的是自己猜的較寬句子 ✓ 紅在一個答得比我預料更好的產品上 ✓。 輪次那一邊 ✓ 停下的工作由 `drain()` 從停它的那個物件帶回來 ✓(`drain.soft_cap_parked` ✓),`round_result()` ✓ 因此產出 `soft_cap_reached` ✓——那個理由码在表上躺了很久都沒有產出者 ✓ 這一輪它終於有人產 ✓;`waiting()` ✓ 只在佇列裡**確實有未批准的工作**時才說 `soft_cap_reached` ✓(一排全是已批准的佇列並沒有在等人 ✓ 騙 `watch` 去睡錯東西是錯的 ✓)。離開碼由方言表决定 ✓:HUMAN 层在 `fb2` 與 `ptt` 兩個語氣都是 rc 2 ✓(我第一版从 `round_result` 註解裡那句 rc 1 讀出一條關於 PTT 的一般规矩 ✓ 那句话讲的是 BUDGET 层 ✓ 红的是我自己的誤讀 ✓);三個語氣各跑過一次真实輪次 ✓ 不是从一個語氣推其他兩個 ✓。**順帶釘住一個既存實態 ✓**:`step --json` 在任何語氣都把輪次 dict 攤平印出 ✓ payload 裡沒有 `rc`/`error`/`reason_code` ✓——與 `ledger`、`status-all` 會被包殼不一样 ✓,所以輪次的層級只存在於 exit code ✓;這個不對稱先前已記在 M2 的動詞信封那一項 ✓,本輪只把第三個具體实例加進去 ✓ 沒有在節拍改動裡順手修它 ✓。 還沒做 ✓:`doctor` 的帳本檢查項 ✓(那是 M3-c 剩下的那一半 ✓),以及 `digest`/`ack`/`consent` 仍是單部署動詞 ✓。
+
+26. **M3-c 尾段（2026-07-30）：`doctor` 終於也回答關於「這台機器」的兩個問題，而它沒有因此變成第二個判斷者。** 新增兩項檢查——共用記錄在不在、開不開，以及 `$SOC_SOFT_CAP` 是設了、未設、超過、打錯還是讀不到——數字一律轉述 `ledger.describe` / `ledger.soft_state`，不在 doctor 裡重發一套門檻。三條既有法律因此自動套上：不在與讀不到分兩句（「not there yet」對「it is there, but it will not open」）；搬走的資料夾是 note 不是 problem，所以 doctor 與 `soc ledger` 對同一列的 rc 說法一致，不會一個喊紅線一個說小事；一個故障只許產生一條 problem 行——記錄壞掉時軟上限那項只能答 `unknown`，它給一條 warning 指向帳本那項，而不是第二次宣稱同一件事。順帶把 `describe` 的計數改名 `stale_count`，理由是量出來的而非憑空的：第一版 doctor 照記憶寫 `len(rec["stale"])`，在整數上炸；而我腦中「`cross_status` 有個 `stale` list」也是錯的，它根本不回答過期。**教訓：payload 的形狀一律用探針量，不要用記憶——本輪已為同一條付過十一輪學費。** 驗收：225 → 232 passed / 0 failed / 0 errored / 0 skipped，新增 7 項都在 `tests/test_acceptance.py`（doctor 的家，沒另開新檔），既有的「新部署離線必須綠」與「provider 服務不了的綁定是 doctor 紅線」仍綠，預設配置下未部署失敗仍是原本那 5 項（persona、browser×2、scope、consent）——新檢查一條 problem 都不加。`doctor` 總數 23 → 25（§10 那句現在式已同步）。M3 三件到此收齊，仍不在 M3 範圍的是實機 PTT 寫入（D7：要帳號與同出口 IP 的人工 2FA），而 `digest`/`ack`/`consent` 仍是單一部署（刻意，尚未跨部署）。
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,
 and `--no-send` leaving the pipeline otherwise identical. And the order a
