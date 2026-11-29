@@ -695,3 +695,31 @@ def _executed_literals(path):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) \
                 and id(node) not in docs:
             yield node.value
+
+
+def test_the_words_the_pack_hands_the_prompt_are_the_ones_the_guide_uses(
+        ptt_pack):
+    """A PTT writer must not be told to write a 貼文, or to post into a 粉絲團.
+
+    M2 moved the nouns out of the core (`packs.nouns`) because the persona
+    prompt names things out loud - "you see a {post} (from {place})", "output
+    only the {comment}" - and while the core owned those words a PTT deployment
+    was told, in the sentence whose only job is to say where the writer is
+    standing, that its post came from a 粉絲團/社團.
+
+    `place` and `post` are pinned against `config/ptt.example.toml` rather than
+    against this file's own opinion: the example is what an operator reads when
+    setting a deployment up, so if the guide says 看板/文章 and the pack answers
+    with other words, the guide and the prompt end up describing two different
+    sites. `comment` is 推文 because that is what the reference skill calls the
+    object (its own description reads "reading 推/噓/→ comments"); it is asserted
+    here so the table is complete, and end to end in
+    `tests/test_platform_packs.py`.
+    """
+    got = ptt_pack.nouns()
+    assert got == {"place": "看板", "comment": "推文", "post": "文章"}, got
+    example = (REPO / "config" / "ptt.example.toml").read_text(encoding="utf-8")
+    for slot in ("place", "post"):
+        assert got[slot] in example, (
+            f"the shipped PTT guide uses a different word for {slot}: pack says "
+            f"{got[slot]!r}, the example config does not contain it")

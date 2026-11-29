@@ -1,6 +1,6 @@
 # 計畫 v3:把 fb2 與 ptt-skill 拆成「平台中立核心 + 三段式平台 pack」的單一 monorepo
 
-> 這份是**實作契約**(decision-complete),不是討論紀錄。範圍外的东西一律列在
+> 這份是**實作契約**(decision-complete),不是討論紀錄。範圍外的東西一律列在
 > `docs/DEFERRED-NEXT-ROUND.md`。來源:`D:/fb-tools-2`(fb2 v2.0.0)與
 > `D:/ptt-skill`(pi-ptt-skill 0.1.0),兩者本輪凍結不改。
 
@@ -584,6 +584,18 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
     `test_the_import_allowlist_is_still_earning_its_place` ✓(把已還的條目塞回去會紅 ✓
     實測證明它會咬人 ✓)✓AST 走查抽成 `_platform_imports` ✓ 讓兩個方向共用同一次掃描 ✓。
     剩下的債只剩 `verbs_setup.py` ✓(browser provider 的 login 與 x-probe 動詞 ✓M2 搬進 pack ✓)。
+  - 2026-07-30 再實作 ✓:**prompt 大聲說出的名詞 ✓**。`nouns` 進 `OPTIONAL_CALLABLES ✓`
+    (第十二項 ✓)✓三個槽 `place`/`comment`/`post` ✓。缺陷是量出來的 ✓:PTT 部署被告知貼文來自
+    「粉絲團/社團 ✓」✓寫作紀律的標題是「留言紀律 ✓」✓而 PTT 上那個被管線保護的東西叫推文 ✓。
+    不宣告的 pack 拿通用詞(發言/發文 ✓)✓`place` 用自家 `display_name` ✓✓**沉默不會被獎賞成
+    預設平台的詞 ✓**;宣告炸掉一樣降階 ✓(名詞講錯是丟臉 ✓prompt 建不起來是一輪失敗 ✓)。
+    `refusals.LADDER` 第三階改成 `{comment}` 槽 ✓由 `ladder_hint` 在交付那一刻填 ✓。守門加長
+    `FB_DISPLAY_NOUNS ✓` 與 grammar 令牌一起掃核心可執行字串 ✓——**它當場抓出我只修了一半 ✓**
+    (HUMANIZER_RULES 本體深處還藏著「只有留言本身 ✓」✓沒這條掃描我就帶半套出貨 ✓)。出貨 PTT 包的
+    `place`/`post` ✓釘在 `config/ptt.example.toml ✓` 的用詞上 ✓(guides 與 prompt 不能講成兩個網站 ✓);
+    facebook 側 prompt 一字不變 ✓。測試也修了我自己的錯主體 ✓(拿該檔的排練包 ✓ 驗 PTT 用詞 ✓
+    而排練包本來就不宣告 nouns ✓ 產品是對的 ✓測錯了 ✓)。235 → **238 ✓** ✓核心的可執行字串現在
+    0 個未准許的平台名詞 ✓(守門自己的視角 ✓)。**教訓 ✓:加長一條掃描線 ✓勝過我一打的「我改完了 ✓」✓**
 - **M3 共用層**:`ledger.db`(identities、spend 總量、consent_index)、
   共用 personas、`soc status-all|digest|ack|consent|ledger`、
   `approval_exempt` 的跨平台軟上限路徑。

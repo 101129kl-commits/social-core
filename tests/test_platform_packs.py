@@ -26,7 +26,11 @@ These checks are the walls around that:
    skeleton in miniature);
 7. switching platform underneath an existing scope table warns, and re-asks
    consent, instead of going quiet;
-8. the dial is explained, guarded, and its default agrees with the registry's.
+8. the dial is explained, guarded, and its default agrees with the registry's;
+9. a `doctor` row comes from the pack that has the thing to check, and a badly
+   declared hook costs one row rather than the whole report;
+10. the words a prompt says out loud come from the pack too - a PTT writer is
+   not told to write a 貼文 into a 粉絲團.
 """
 
 import ast
@@ -40,7 +44,7 @@ import pytest
 from conftest import cfg_text
 
 from soc.core import config as cfg_mod
-from soc.core import doctor, knobs, packs
+from soc.core import doctor, knobs, packs, persona, refusals
 from soc.core.providers.rowmap import to_canonical
 from soc.core.state import State
 from soc.core.writers import Writers
@@ -53,8 +57,17 @@ CORE = REPO / "soc" / "core"
 # literals in executable code*: half of this repo's English is prose about
 # PTT boards and Facebook Pages, and a scan that shouted at prose would be
 # switched off within a week.
-FB_CONTAINER_GRAMMAR = ("groups/", "page/", "pages/", "profile/", "other/host",
-                        "facebook.com", "fb.com", "profile.php", "story_fbid")
+FB_CONTAINER_GRAMMAR = ("groups/", "page/", "pages/", "profile/",
+                        "other/host", "facebook.com", "fb.com",
+                        "profile.php", "story_fbid")
+
+# The words the core is not allowed to say about another platform's objects.
+# The grammar tokens above catch a container written in Facebook's shape; these
+# catch the other half - a sentence written aloud to an outside agent. `留言` is
+# on the list because the core's own prompt discipline used to be titled
+# 「留言紀律」, which told a PTT writer its deliverable was a comment.
+FB_DISPLAY_NOUNS = ("粉絲團", "社團", "貼文", "留言")
+
 
 # (file, token) -> why it may stay, and which milestone owes it a move. Fill a
 # row in only after reading the line: an allowlist without a reason written by
@@ -120,7 +133,7 @@ def test_core_no_longer_owns_a_container_vocabulary():
     for path in sorted(CORE.rglob("*.py")):
         rel = path.relative_to(CORE).as_posix()
         for lineno, val in _code_strings(path):
-            for tok in FB_CONTAINER_GRAMMAR:
+            for tok in FB_CONTAINER_GRAMMAR + FB_DISPLAY_NOUNS:
                 if tok not in val:
                     continue
                 why = CORE_STRING_ALLOW.get((rel, tok))
@@ -710,3 +723,122 @@ def test_a_pack_that_declares_the_check_badly_costs_one_row_not_the_report(
     rows = packs.doctor_checks(cfg)
     assert len(rows) == 1 and rows[0]["ok"] is False, rows
     assert "RuntimeError" in rows[0]["problems"][0], rows
+
+
+# ------------------------------------------- 10. the nouns a prompt says aloud
+# Container grammar is the half M0.2 ③ moved; the other half is the sentence the
+# engine dictates to an outside agent - "you see a {post} (from {place})", "write
+# only the {comment}". Those nouns are platform facts, and while the core owned
+# them a PTT deployment was told - in the sentence whose whole job is to say where
+# the writer is standing - that its post came from a 粉絲團/社團.
+
+
+_PROMPT_PERSONA = {
+    "name": "檢查者", "archetype": "路過的網友", "personality": "",
+    "voice": {}, "stance_map": {}, "goal": "", "taboo": [],
+}
+
+
+class _Boardy:
+    """A pack that does name its things - the shape the shipped packs use."""
+    id, display_name = "boardy", "Boardy Example Board"
+
+    @staticmethod
+    def container_key(raw):
+        return str(raw or "")
+
+    @staticmethod
+    def container_prefixes():
+        return ("boardy/",)
+
+    @staticmethod
+    def classify_container(key):
+        return {"kind": "board", "addressable": bool(key)}
+
+    @staticmethod
+    def nouns():
+        return {"place": "看板", "comment": "推文",
+                "post": "文章"}
+
+
+def _prompt_for(pack_id, tmp_path):
+    """The prompt's own words, from a deployment that really binds that pack.
+
+    Bound, not merely registered: `nouns()` answers for the pack in force, and
+    this file already learned once that leaning on whichever pack another test
+    left bound is green by luck of ordering, not by construction.
+    """
+    cfg = _deploy(tmp_path, f"prompt-{pack_id}",
+                  f'[platform]\nid = "{pack_id}"\n')
+    assert packs.active_id() == pack_id, packs.active_id()
+    return persona.render_gen_prompt(
+        _PROMPT_PERSONA, {"kind": "post", "text": "週六要揪團嗎"},
+        container=None)
+
+
+def test_a_prompt_speaks_the_platforms_own_words(live, tmp_path):
+    fb = _prompt_for("facebook", tmp_path)
+    assert "粉絲團/社團" in fb and "一則貼文" in fb, fb
+    # the Facebook deployment loses nothing: moving a fact into the pack is not
+    # the same as deleting it, and the sentence an outside agent writes from has
+    # to be identical to the one it read before the move
+    assert refusals.ladder_hint(3).startswith("只輸出留言"),         refusals.ladder_hint(3)
+
+    packs.register("boardy", _Boardy(), replace=True)
+    try:
+        got = _prompt_for("boardy", tmp_path)
+    finally:
+        packs.unregister("boardy")
+    assert "看板" in got and "一則文章" in got, got
+    assert "粉絲團" not in got and "貼文" not in got, got
+
+
+class _Plain:
+    id, display_name = "pllnoun", "Plain Example Network"
+
+    @staticmethod
+    def container_key(raw):
+        return str(raw or "")
+
+    @staticmethod
+    def container_prefixes():
+        return ("pllnoun/",)
+
+    @staticmethod
+    def classify_container(key):
+        return {"kind": "thing", "addressable": bool(key)}
+
+
+class _Sour(_Plain):
+    id, display_name = "sournoun", "Sour Example Network"
+
+    @staticmethod
+    def nouns():
+        raise RuntimeError("the noun table lives behind a bug")
+
+
+def test_a_pack_that_declares_no_nouns_borrows_nobody_elses(tmp_path):
+    """The fallback must be generic, not the default platform's.
+
+    A third-party pack that stays silent should not be rewarded with Facebook's
+    vocabulary - that inheritance IS the bug the hook exists to remove. And a
+    hook that raises has to degrade the same way: a wrong noun is embarrassing,
+    an unbuildable prompt is a failed round, and `ladder_hint`/`render_gen_prompt`
+    are called on paths that already handle a refusal, not a crash.
+    """
+    for cls in (_Plain, _Sour):
+        packs.register(cls.id, cls(), replace=True)
+        try:
+            cfg = _deploy(tmp_path, f"plain-{cls.id}",
+                          f'[platform]\nid = "{cls.id}"\n')
+            assert packs.active_id() == cls.id, packs.active_id()
+            got = packs.nouns()
+            assert got["comment"] == "發言" and got["post"] == "發文", got
+            assert got["place"] == cls.display_name, got
+            text = persona.render_gen_prompt(
+                _PROMPT_PERSONA, {"kind": "post", "text": "週六要揪團嗎"},
+                container=None)
+            assert "粉絲團" not in text and "貼文" not in text, (cls.id, text)
+            assert cls.display_name in text, (cls.id, text[:200])
+        finally:
+            packs.unregister(cls.id)

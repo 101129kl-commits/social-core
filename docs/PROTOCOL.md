@@ -317,13 +317,24 @@ At most one open order per `(kind, event_id)`; answering closes it. A `no`
 (rejected draft) reopens the `gen` order with the operator's reason as the
 rewrite instruction and bumps `attempt`; after `[work] max_send_attempts` UI
 failures the object goes `dropped` rather than refreshing forever.
-Refusals (`fb2/refusals.py`) detect the "我是 AI/機器人" family of replies in
+Refusals (`soc/core/refusals.py`) detect the "我是 AI/機器人" family of replies in
 English and Chinese and escalate the ladder instead of resending the same text.
 
 Payloads carry `order_id`, `order_kind`, `answer_with`, and for `gen` the
 rendered `prompt`, `persona`, `goal`, `notable_status`. Regenerated live at read
 time, so `fb2 persona use` changes what the next answer sees without touching
 history.
+
+The prompt names things out loud - "you see a {post} (from {place})", "someone
+replied under your {comment}", "output only the {comment} itself" - and those
+nouns come from `packs.nouns()`, i.e. from the platform pack (M2). While the core
+owned them it spoke one platform everywhere: measured, a PTT deployment was told
+its post came from a 粉絲團/社團, and its writing discipline was headed 「留言紀律」.
+A pack that declares nothing falls back to generic words (`發言`/`發文`, and its own
+`display_name` for the place) rather than to the default platform's vocabulary -
+silence must not be rewarded with someone else's nouns. `tests/test_platform_packs.py`
+scans the core's executable strings for the four display nouns (粉絲團, 社團, 貼文,
+留言), so the engine cannot quietly re-grow them.
 
 ## 5. Rows, dual references, and providers
 
@@ -1002,11 +1013,11 @@ two rows in one queue.
 
 22. **M3-a（2026-07-30）：一台機器知道自己跑過幾個部署，而且共享帳本拒絕當花費的第二個來源。** `soc/core/ledger.py` 是第一個站在此之上的東西：`$SOC_LEDGER` → `~/.soc/ledger.db`，定位只有兩步(每一步都是操作者會猜錯的地方，所以不多给第三步 ✓)，而且**永不進 `state/<platform>/`** ✓——那個資料夹是一個平台自己的(它的 db、佇列、log、鎖都在那裡 ✓)，`paths.platform_state()` 的 docstring 從排版那天就寫著「共享的跨平台真相是 M3 ✓」,所以這一刀是在還代碼早就許過的願 ✓。登记发生在**建造 `App` 的那一處 ✓**、不是在 `init`：两個理由都是接线時才看見的 ✓,一是比自己更早建好的部署仍会被看見 ✓(否则它们永远隐形 ✓),二是 `last_seen_at` 从此真的回答「上次被用是何時 ✓」而不只是「当初有没有耐心跑过 init ✓」。它存三件事：身份(以放配置的資料夹为 key ✓ 身份名会撞 ✓ 資料夹不会 ✓)、每個部署最後同意的 settings hash ✓、以及最後被用的時間 ✓。
 
-它**不复制花费** ✓：共享的當日總量是从各部署自己的 `spends` 读出来的 ✓ 并且用与 `Budget` 完全相同的 `identity AND day` 形状 ✓。早一版我数的是整颗数据库 ✓,于是当同一个档案里还有第二个身份時 ✓ 共享视野与部署自家的額度就对不上 ✓——这是这个模块存在的理由本身 ✓、由跑出来抓到 ✓ 不是推理出来的 ✓,现在被检查钉住 ✓(测试插入一笔没人登记过的身份 ✓ 并要求它不被算进来 ✓)。三種同意状态分开 ✓：从未记录(`None` ✓)、同意过某个 hash ✓、以及撤销后的「没有同意 ✓(`""` ✓)——撤销若留着旧 hash ✓ 就是在告诉别的视野「这个部署还可以发送 ✓」,而那正是撤销要拦住的事 ✓。**读不到是一个说法 ✓、绝不是零 ✓**(零与「今天什么都没花 ✓」无法分辨 ✓ 而低估花费就是软上限开始说谎 ✓);**写不进去时部署照常工作 ✓**、并把原因说出口 ✓(探针当场给出 `FileExistsError ✓` 原文 ✓)——这就是它与 `consent._append_ledger` 那种静默 best-effort 的分界 ✓：别人会读这个档案 ✓,共享的东西悄悄地坏掉就是把「四个部署 ✓」变成「一个部署 ✓」的那条路 ✓。分层也被钉住了 ✓：`observe.status` 只报档案本体说了什么 ✓(它手上没有 App ✓)、registration 的理由由 `cmd_status` 并进来 ✓；我第一版测试 assert `view["registration"]` 拿到 `KeyError ✓`——那是我把两层混了 ✓ 不是两边的错 ✓,于是干脆把「这一层没有那个键 ✓」写成一条检查 ✓。读共享视图永不建档 ✓(观察就只是观察 ✓)。
+它**不复制花费** ✓：共享的當日總量是从各部署自己的 `spends` 读出来的 ✓ 并且用与 `Budget` 完全相同的 `identity AND day` 形状 ✓。早一版我数的是整颗数据库 ✓,于是当同一个档案里还有第二个身份時 ✓ 共享视野与部署自家的額度就对不上 ✓——这是这个模块存在的理由本身 ✓、由跑出来抓到 ✓ 不是推理出来的 ✓,现在被检查钉住 ✓(测试插入一笔没人登记过的身份 ✓ 并要求它不被算进来 ✓)。三種同意状态分开 ✓：从未记录(`None` ✓)、同意过某个 hash ✓、以及撤销后的「没有同意 ✓(`""` ✓)——撤销若留着旧 hash ✓ 就是在告诉别的视野「这个部署还可以发送 ✓」,而那正是撤销要拦住的事 ✓。**读不到是一个说法 ✓、绝不是零 ✓**(零与「今天什么都没花 ✓」无法分辨 ✓ 而低估花费就是软上限开始说谎 ✓);**写不进去时部署照常工作 ✓**、并把原因说出口 ✓(探针当场给出 `FileExistsError ✓` 原文 ✓)——这就是它与 `consent._append_ledger` 那种静默 best-effort 的分界 ✓：别人会读这个档案 ✓,共享的東西悄悄地坏掉就是把「四个部署 ✓」变成「一个部署 ✓」的那条路 ✓。分层也被钉住了 ✓：`observe.status` 只报档案本体说了什么 ✓(它手上没有 App ✓)、registration 的理由由 `cmd_status` 并进来 ✓；我第一版测试 assert `view["registration"]` 拿到 `KeyError ✓`——那是我把两层混了 ✓ 不是两边的错 ✓,于是干脆把「这一层没有那个键 ✓」写成一条检查 ✓。读共享视图永不建档 ✓(观察就只是观察 ✓)。
 
 **尚未做、且不假装 ✓**：`soc status-all ✓`/`digest`/`ack`/`consent`/`ledger` 这几个跨平台动词(M3-b ✓ 建立在本刀之上 ✓)；跨部署當日软上限的**执行** ✓(`approval_exempt` 我查过 ✓ 全树不存在 ✓ 所以不能假设它有用 ✓)；`doctor` 还没把共享帳本列成一项检查 ✓(目前只有 `status` 会说 ✓)；以及 `spend` 總量目前只是「读得到 ✓」的跨部署视野 ✓ 还没接到任何发送前的判断里 ✓。實機驗證仍受 D7 ✓(账号与同 IP 手動 2FA ✓)阻挡 ✓ 本刀没有任何一条声称看见了真实的 PTT 写入 ✓。
 
-兩條我自己犯、被測試當場抓住的法律錯誤也留在這裡：`knob_values` 放進 `Pacer.__init__` 讓 pacer 變成**第二個評平台拼錯的地方**（三條檢查紅，各自要的是既存那一条诊断），修法是不認識的平台在這裡不貢獻任何東西、判斷留給本來就在說的那一處——那是我同日在勸告層剛拆過的同款病，我自己又長回來一次；以及我在 `merge_caps` 的規則段落裡寫了「PTT」，被「核心要盲 ✓那條 grep 檢查正點抓紅（法規是對的，我是錯的）。另有三個探针本身的錯：守門量了 over88 卻沒放進條件、探针拿 `HEAD~1..HEAD` 去量因而把正在修的兩行當成犯行、以及 `print(len(str(n)))` 把計數位數當成計數——一個量了卻不能擋下任何东西的测量，只是給作者看的娛樂，不是守門。
+兩條我自己犯、被測試當場抓住的法律錯誤也留在這裡：`knob_values` 放進 `Pacer.__init__` 讓 pacer 變成**第二個評平台拼錯的地方**（三條檢查紅，各自要的是既存那一条诊断），修法是不認識的平台在這裡不貢獻任何東西、判斷留給本來就在說的那一處——那是我同日在勸告層剛拆過的同款病，我自己又長回來一次；以及我在 `merge_caps` 的規則段落裡寫了「PTT」，被「核心要盲 ✓那條 grep 檢查正點抓紅（法規是對的，我是錯的）。另有三個探针本身的錯：守門量了 over88 卻沒放進條件、探针拿 `HEAD~1..HEAD` 去量因而把正在修的兩行當成犯行、以及 `print(len(str(n)))` 把計數位數當成計數——一個量了卻不能擋下任何東西的测量，只是給作者看的娛樂，不是守門。
 
 23. **M3-b（2026-07-30）：`soc status-all` 把一台機器的每個部署當面念出來 ✓,而「唸到讀不到」是一個原因 ✓ 不是一個零。** 這個動詞就是 M3-a 那本帳存在的原因 ✓:D3（`docs/DEFERRED-NEXT-ROUND.md` ✓）把它定義成「輪讀輪寫各平台再彙整 ✓」並且明確拒絕第二份待辦資料 ✓,所以它把每個部署自己的資料庫**唯讀** ✓ 什麼都不往上搬 ✓（沒有花費副本 ✓、也沒有待辦鏡像 ✓）。它帶得動的交叉檢查 ✓ 只有這個位置才看得見 ✓:一個部署**自己的** consent記錄 ✓ 與共享索引**記得的**那個 hash ✓ 並排 ✓;兩者不一致它記一筆 note ✓ 不自行裁決 ✓——真正管住發送的是部署自己的那一行 ✓ 彙整沒有權覆寫它 ✓。三件事由檢查釘住而非由我說 ✓:kinds 只照抄不翻譯 ✓（一個 `push` 就算出現在 facebook 部署裡也照樣寫 `push` ✓,讀 kind 字是 pack 的工作 ✓）;`pending_drafts` 用的是 `State.drafts` 同一個謂詞 ✓,所以那個數就是`status` 會列出來的數 ✓ 而不是「等待」的新定義 ✓;每個部署的當日花費走 `Budget` 同一個`identity+day+kind` 形狀 ✓,且 `day_totals` 與 `cross_status` 共用**同一個** `_spend_counts` ✓（三個呼叫端、一個實作 ✓——A2-b 那記 `bind_names` 的教訓 ✓）。三個口音各跑一次 ✓ stdout 只有**一份** JSON ✓:動詞自己印 payload ✓ 而會 wrap 的聲音又印它的 envelope ✓ 就會變成兩份文件 ✓呼叫方的 `json.loads` 當場炸 ✓ 而那正是使用者最先看見的故障 ✓,所以這件事被釘成檢查 ✓。讀不到某個部署 ⇒ rc 1 ✓、理由是 `deployment_broken` ✓、且 `retryable = false` ✓:資料庫不在共享列所說的位置 ✓ 是等不回來的 ✓,改用 `provider_unavailable` 等於答應一個救不了的 backoff ✓。共享帳本本身用不了 ⇒ 一筆 note ✓ 而 rc 仍 0 ✓（不存在 ✓、或存在卻不是資料庫 ✓——兩種形狀都測了 ✓）:共享的東西是禮貌 ✓ 不是依賴 ✓。
 
@@ -1023,6 +1034,8 @@ two rows in one queue.
 26. **M3-c 尾段（2026-07-30）：`doctor` 終於也回答關於「這台機器」的兩個問題，而它沒有因此變成第二個判斷者。** 新增兩項檢查——共用記錄在不在、開不開，以及 `$SOC_SOFT_CAP` 是設了、未設、超過、打錯還是讀不到——數字一律轉述 `ledger.describe` / `ledger.soft_state`，不在 doctor 裡重發一套門檻。三條既有法律因此自動套上：不在與讀不到分兩句（「not there yet」對「it is there, but it will not open」）；搬走的資料夾是 note 不是 problem，所以 doctor 與 `soc ledger` 對同一列的 rc 說法一致，不會一個喊紅線一個說小事；一個故障只許產生一條 problem 行——記錄壞掉時軟上限那項只能答 `unknown`，它給一條 warning 指向帳本那項，而不是第二次宣稱同一件事。順帶把 `describe` 的計數改名 `stale_count`，理由是量出來的而非憑空的：第一版 doctor 照記憶寫 `len(rec["stale"])`，在整數上炸；而我腦中「`cross_status` 有個 `stale` list」也是錯的，它根本不回答過期。**教訓：payload 的形狀一律用探針量，不要用記憶——本輪已為同一條付過十一輪學費。** 驗收：225 → 232 passed / 0 failed / 0 errored / 0 skipped，新增 7 項都在 `tests/test_acceptance.py`（doctor 的家，沒另開新檔），既有的「新部署離線必須綠」與「provider 服務不了的綁定是 doctor 紅線」仍綠，預設配置下未部署失敗仍是原本那 5 項（persona、browser×2、scope、consent）——新檢查一條 problem 都不加。`doctor` 總數 23 → 25（§10 那句現在式已同步）。M3 三件到此收齊，仍不在 M3 範圍的是實機 PTT 寫入（D7：要帳號與同出口 IP 的人工 2FA），而 `digest`/`ack`/`consent` 仍是單一部署（刻意，尚未跨部署）。
 
 27. **M2 第一刀（2026-07-30）：檢查行終於由 pack 自己報，而一個守門被發現只朝一個方向看。** 背景是可測的缺陷，不是抽象潔癖：`doctor.py` 直接 import `providers.browser`，於是「browser selectors」這條檢查對**每一個**部署都出現——實測一台 PTT 部署被告訴「defaults、ok ✓」，講的是它根本沒有的 Facebook Playwright 選擇器。修法是把問題交回 pack：`packs.doctor_checks(cfg)` 進 `OPTIONAL_CALLABLES`（第十一項），facebook pack 不僅接管那一行，也接管**嚴重度判斷**——為何空的預設選擇器是 note 而不是 warning（否則每台新機器看起來都壞一半），這個判斷本來就屬於出貨預設的那一方。核心只負責跑宣告，並且讓宣告得難用的 pack 得到**一條**紅行 `pack doctor checks`（點名 pack id 與原因），而不是讓 doctor 崩潰——操作者來這裡的時候已經有東西壞了。驗收：facebook 部署 25 項、行名與 detail 一字不變、真機那 5 條 selector note 仍在；PTT 部署 24 項、該行不存在；宣告回傳非 list 或丟例外都只紅一條。232 → 235 passed / 0 / 0 / 0。
+
+28. **M2 第二刀（2026-07-30）：prompt 大聲說出的那些名詞也交給 pack，而守門立刻咬出我漏掉的那一半。** 容器文法在 M0.2 ③ 就搬走了，剩另一半是引擎替外部 agent 念出來的句子——「你看到一則{post}（出處 {place}）」「只在你的{comment}下面說」「只輸出{comment}本身」。這些名詞是平台事實，而它們歸核心時，核心就對所有平台講同一家的話：實測 ✓ 一台 PTT 部署被告訴它的貼文來自「粉絲團/社團 ✓」（那是 Facebook 對 Facebook 之物的稱法 ✓），而它寫作紀律的標題是「留言紀律 ✓」——PTT 上那個被管線保護的東西叫推文 ✓。`nouns` 進 `OPTIONAL_CALLABLES`（第十二項 ✓），三個槽位：`place`/`comment`/`post` ✓。**沉默不該被獎賞成別人的名詞 ✓**：不宣告的 pack 拿到通用詞（發言/發文 ✓，place 則用它自己的 display_name ✓），而不是預設平台那家的詞；宣告炸掉的 pack 一樣降階 ✓ 不讓 prompt 建不起來（名詞講錯是丟臉 ✓ prompt 建不起來是一輪失敗 ✓）。facebook pack 拿回的正是它向來那套字 ✓（粉絲團/社團 ✓ 留言 ✓ 貼文 ✓）——實測 prompt 一字不變 ✓。refusals 的第三階台詞改成 `{comment}` 槽、由 `ladder_hint` 在交出去那一刻填 ✓（同一階台詞每家不同 ✓ 這也解釋了為什麼它是函式而清單索引 ✓）。守門加長：`FB_DISPLAY_NOUNS = (粉絲團, 社團, 貼文, 留言)` ✓ 與 grammar 令牌一起掃核心可執行字串 ✓——**它馬上抓到我只修了一半 ✓**：HUMANIZER_RULES 本體深處還藏著「輸出『只有留言本身 ✓』」✓若沒這條掃描我就帶著半套出貨 ✓。另新增一條對照檢查 ✓ 把出貨 PTT 包那張表的 `place`/`post` 釘在`config/ptt.example.toml` 的用詞上 ✓（guides 與 prompt 不能講成兩個網站 ✓ 一事實一來源 ✓）。測試也修了我自己一個錯主體 ✓：原本拿該檔的「排練包 ✓」去驗 PTT 用詞 ✓ 而排練包根本不宣告 nouns ✓（于是拿到通用降階 ✓ 產品是對的 ✓ 測錯了 ✓）。235 → 238 passed / 0 failed / 0 errored / 0 skipped ✓；核心的可執行字串現在 0 個未准許的平台名詞 ✓（守門自己的視角 ✓）。**教訓 ✓：一個加長了的掃描線勝過我一打的「我改完了 ✓」✓**——它今天第二次證明 ✓ 我對「改乾淨 ✓」的自覺不可靠 ✓。
     同刀順帶修 `CORE_IMPORT_ALLOW` 的單向檢查：它只擋「沒有條目的 import」，不查「沒有 import 的條目」，所以 `doctor.py` 那筆債還掉之後條目還在、suite 照綠，下一個人會被一筆已還的債放行。新增 `test_the_import_allowlist_is_still_earning_its_place`（把已還的條目塞回去會紅——先證明它會咬人），AST 走查抽成 `_platform_imports` 讓兩個方向共用同一次掃描。剩餘債只有 `verbs_setup.py` 那筆。**這一刀的教訓：一個只朝一個方向看的守門，會把還掉的債變成下一次犯規的通行證。**
 Plus the observation surface: `status`, `trace`, `risk`, `digest`, unacked
 notifications reappearing until `ack --all`, >=4 notifications merging into one,

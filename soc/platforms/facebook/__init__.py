@@ -184,3 +184,16 @@ class Pack:
             "problems": problems,
             "notes": notes,
         }]
+
+    def nouns():
+        """What a sentence on this platform has to call things.
+
+        These are not decoration. The persona prompt tells an outside agent
+        where it is standing - "you see a {post} (from {place})", "someone
+        replied under your {comment}" - and a sentence built with the wrong
+        nouns puts the writer in the wrong venue: a 粉絲團 is a Page, a 社團 is
+        a Group, and neither exists on a BBS. The words are the ones fb2's
+        prompts have always used, kept here so the engine can stop saying them
+        on our behalf.
+        """
+        return {"place": "粉絲團/社團", "comment": "留言", "post": "貼文"}

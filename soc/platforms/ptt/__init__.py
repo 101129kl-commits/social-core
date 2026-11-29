@@ -770,3 +770,22 @@ class Pack:
         guardians are the evidence nothing was retuned.
         """
         return {k: dict(v) for k, v in PACE_CLASSES.items()}
+
+    def nouns():
+        """The words a sentence on PTT has to use, taken from what this repo
+        already ships for PTT rather than invented here.
+
+        `config/ptt.example.toml` calls the container a 看板 and its contents
+        文章 ("身分辨(看板、文章類)..."), and the reference skill names a comment
+        推 (its own description reads "reading 推/噓/→ comments"). Those three are
+        the pack's answer, because the alternative is what the core used to do:
+        measured, a PTT deployment with no container on the event was told its
+        post came from a 粉絲團/社團 — Facebook's word for a Facebook thing, in a
+        prompt whose whole job is to tell a writer where they are standing.
+
+        The nouns are deliberately not a translation table for every kind: the
+        three slots are the only ones the engine has to speak aloud. A board, an
+        article and a push are already named by the pack's own classify output
+        (`board`, `article`, `push`) for everything machine-readable.
+        """
+        return {"place": "看板", "comment": "推文", "post": "文章"}

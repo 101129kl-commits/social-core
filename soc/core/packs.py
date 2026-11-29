@@ -96,7 +96,15 @@ OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
                        # A check that reads true about a machine that has nothing to
                        # do with the deployment in front of the operator is worse
                        # than no check: it is a green light nobody earned.)
-                       "doctor_checks")
+                       "doctor_checks",
+                       # M2: the words this platform uses when a sentence about
+                       # a post has to name the thing it sits in. The persona
+                       # prompt is assembled in the core, and it has to say
+                       # something where a container is unknown - until now it
+                       # said Facebook's, so (measured) a PTT deployment was told
+                       # its article came from a "粉絲團/社團". A pack that stays
+                       # silent gets generic words, not the default platform's.)
+                       "nouns")
 
 
 OPTIONAL_STRS = ("voice",)      # which output accent the pack speaks (⑤)
@@ -876,4 +884,47 @@ def doctor_checks(cfg):
                     "problems": _str_list(row.get("problems")),
                     "warnings": _str_list(row.get("warnings")),
                     "notes": _str_list(row.get("notes"))})
+    return out
+
+
+# What a sentence about a post has to call things when the pack does not say.
+# These are deliberately not Facebook's words: falling back to the default
+# platform's vocabulary is exactly the bug this hook removes, and a third-party
+# pack should not inherit it as a reward for not declaring.
+GENERIC_NOUNS = {"comment": "發言", "post": "發文"}
+
+
+def nouns():
+    """What this platform calls a post, a comment, and the place a post lives.
+
+    The core writes the persona prompt - the sentences an outside agent is told
+    to write from - and those sentences name things: "you see a {post} (from
+    {place})", "someone replied under your {comment}". Naming is the pack's
+    job, and until this hook existed the core named anyway. Measured: a PTT
+    deployment with no container on the event was told its post came from a
+    粉絲團/社團, which is Facebook's word for a Facebook thing.
+
+    A pack answers with a dict - the slots are `place`, `comment` and `post` -
+    and only has to answer the ones it has opinions about. The fallbacks are
+    generic Chinese (`發言`/`發文`) or, for `place`, the pack's own
+    `display_name`, which is a fact the pack had to provide anyway. A hook that
+    crashes or returns junk falls back the same way rather than taking the
+    prompt down: a wrong noun is embarrassing, an unbuildable prompt is a failed
+    round.
+    """
+    m = active()
+    table = {}
+    fn = getattr(m, "nouns", None)
+    if callable(fn):
+        try:
+            got = fn()
+        except Exception:  # noqa: BLE001  (a wrong noun, not a failed round)
+            got = None
+        if isinstance(got, dict):
+            table = {str(k): str(v).strip() for k, v in got.items()
+                     if isinstance(v, str) and str(v).strip()}
+    out = dict(GENERIC_NOUNS)
+    out.update(table)
+    if not out.get("place"):
+        out["place"] = str(getattr(m, "display_name", "") or "").strip()
     return out

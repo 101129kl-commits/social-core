@@ -16,13 +16,18 @@ contract is "the comment text, nothing else".
 import tomllib
 from pathlib import Path
 
-HUMANIZER_RULES = """留言紀律(送件管線會擋，違反會被退回):
+from . import packs
+
+# The heading names the deliverable, and the deliverable is the platform's
+# word to give: on PTT what the pipeline is protecting is a 推文, and a
+# heading that says 留言 is the same slip the prompt body used to make.
+HUMANIZER_RULES = """{comment}紀律(送件管線會擋，違反會被退回):
 - 繁體中文、口語、簡短(平均約90字、上限200)；不用 markdown、不用项目符号、不用 # 標題
 - 不用破摺號/連結符(— – “ ”)，用 -- \" ' 就好
 - 禁止 AI 口頭禪: 此外/另外/總而言之/然而/綜上/值得注意/深入/豐富/多元/赋能/抓手/闭环/tapestry/delve/leverage/crucial
 - 一句話能講完就不要寫兩句；偶爾只回 3~6 個字；偶爾反問
 - 不用hashtag連發(最多1個)、幾乎不貼連結、不重複別人(或自己)講過的句子
-- 輸出「只有留言本身」: 不要解釋、不要前言後語、不要引號框住、不要代稱自己是 AI/助手
+- 輸出「只有{comment}本身」: 不要解釋、不要前言後語、不要引號框住、不要代稱自己是 AI/助手
 - 若真的不能回答，就給一句中性的大白話(例:「這我就不清楚了，我去問問看」)，不要說你無法參與/超出範圍"""
 
 REQUIRED_KEYS = ("name", "personality", "goal")
@@ -181,14 +186,19 @@ def render_gen_prompt(p, event, container=None, notable_status="unknown",
     if p.get("taboo"):
         lines.append("絕對不主動提: " + "、".join(p["taboo"]))
     kind, ev_text = ev.get("kind", ""), ev.get("text", "")
+    # the nouns are the pack's: this prompt is handed to an outside agent
+    # as "write like you are standing here", and standing on PTT is not
+    # standing in a 粉絲團. See `packs.nouns`.
+    noun = packs.nouns()
     if ev_text:
         if kind in ("reply_to_self", "comment"):
-            lines.append(f"有人在你的留言/貼文下面說:「{ev_text[:300]}」"
-                         f"(作者: {ev.get('author', '?')})")
+            lines.append(
+                f"有人在你的{noun['comment']}/{noun['post']}下面說:"
+                f"「{ev_text[:300]}」(作者: {ev.get('author', '?')})")
         else:
             where = f"{container.get('kind')}:{container.get('key')}" \
-                if container else "粉絲團/社團"
-            lines.append(f"你看到一則貼文:「{ev_text[:300]}」(出處: {where})")
+                if container else noun["place"]
+            lines.append(f"你看到一則{noun['post']}:「{ev_text[:300]}」(出處: {where})")
     hint = stance.get(kind) or stance.get("default") or ""
     if hint:
         lines.append(f"遇到這種情況的慣常做法: {hint}")
@@ -201,7 +211,7 @@ def render_gen_prompt(p, event, container=None, notable_status="unknown",
         lines.append(f"- {t}")
     if style_prompt:
         lines.append(style_prompt.strip()[:600])
-    lines.append(HUMANIZER_RULES)
+    lines.append(HUMANIZER_RULES.replace("{comment}", noun["comment"]))
     if attempt > 1 and style_hint:
         lines.append(f"(第 {attempt} 次嘗試) {style_hint}")
     return "\n".join(lines)
