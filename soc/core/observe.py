@@ -440,10 +440,18 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
             # two different instructions they are.
             why = wait.get("reason") or "lower [limits] caps before resuming"
             # the epoch, not a wall time, is the last thing an operator wants
-            # to read at 9pm while deciding whether to touch the account
+            # to read at 9pm while deciding whether to touch the account.
+            # (M2) the line used to end in a parenthetical pointing at a
+            # Facebook document, appended to *every* platform's cooldown, so a
+            # PTT identity parked for a push failure was sent to read about a
+            # Facebook checkpoint. The reason text is composed by whoever parked
+            # the identity (the provider, `runner.py:182` passes `str(e)`), so
+            # the pointer belongs in that sentence: the facebook browser already
+            # gives it where it matters. The core stays silent about a doc it
+            # cannot know is relevant.)
             out.append(f"cooldown until "
-                       f"{human_ts(wait.get('until'), cfg.tz)} ({cfg.tz}): "
-                       f"{why} (docs/checkpoint_decoder.md)")
+                       f"{human_ts(wait.get('until'), cfg.tz)} "
+                       f"({cfg.tz}): {why}")
         if snap["budget_left_today"] == 0 and queued:
             out.append(f"daily cap ({snap['daily_comment_cap']}) reached with "
                        f"{queued} action(s) left — raise the cap or wait for "

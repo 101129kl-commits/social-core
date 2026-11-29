@@ -20,7 +20,9 @@ Then, once, by hand:
 ```bash
 fb2 scope add https://www.facebook.com/groups/<gid>/    # a container you joined
 fb2 persona use gentle_auntie && fb2 goal set "被動回應親切的阿姨"
-fb2 login          # only if a [read]/[write] binding says "browser"
+fb2 login          # only if a [read]/[write] binding says "browser" —
+                   # a pack without a browser has no such verb and says so,
+                   # it does not open someone else's site for you
 fb2 consent show   # the settings it would send under, printed to be read
 fb2 consent grant  # until a person agrees, nothing is ever clicked
 fb2 step --json    # the first real round

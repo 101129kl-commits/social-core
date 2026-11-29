@@ -8,10 +8,9 @@ to the same single state database, so they are safe to run at any time
 (including while `fb2 watch` holds the round lock — they never send).
 """
 
-import json
 
-from . import dialect, doctor as doctor_mod, notables, persona, result
-from soc.platforms.facebook.providers import browser as browser_provider   # M0.2: becomes a facebook-pack verb + doctor check; the core must not know this module
+from . import (dialect, doctor as doctor_mod, notables, packs,
+               persona, result)
 from .util import die, fmt_table, trunc
 
 
@@ -137,33 +136,30 @@ def _na_first(res):
 
 
 # -------------------------------------------------------------------- login
+# These two verbs are not data-plane verbs: they drive whatever interaction
+# this platform offers a human, and they report what that platform's own
+# instrument measured. So the pack runs them (M2) and the core only prints,
+# which keeps `--json` and the voice's exit codes in force. Before the seam
+# the core imported a platform module to run them, and (measured) a PTT
+# deployment typing `fb2 login` got a Chromium window on facebook.com.
+def _pack_verb(name, app, a):
+    verb = packs.tool_verbs().get(name)
+    if verb is None:
+        die(f"`{name}` is not a verb this deployment's pack offers "
+            f"(pack: {packs.active_id()}) — this platform reaches the "
+            f"site another way; `doctor` lists what it does provide",
+            1, reason="usage_verb")
+    rep, lines, rc = verb(app, a)
+    _show(a, rep, *lines)
+    return rc
+
+
 def cmd_login(app, a):
-    ctx = app.readers.ctx_for("browser")
-    rep = browser_provider.login(ctx, headed=not a.headless)
-    ok = bool(rep.get("logged_in"))
-    _show(a, rep, f"profile: {rep['profile']}",
-          f"logged in: {ok} ({rep.get('url_after', '')})",
-          f"block text: {rep.get('block_text') or '(none)'}",
-          "" if ok else "still not logged in — run `fb2 login` without "
-                        "--headless and do it in a window")
-    return 0 if ok else 2
+    return _pack_verb("login", app, a)
 
 
 def cmd_x_probe(app, a):
-    ctx = app.readers.ctx_for("browser")
-    rep, path = browser_provider.probe(app.cfg, ctx, a.url, a.out)
-    counts = {k: v.get("count", -1) for k, v in rep["selectors"].items()
-              if v.get("configured")}
-    zero = [k for k, n in counts.items() if n == 0]
-    _show(a, rep, f"page after: {rep.get('page_url_after')} "
-                  f"(logged_in={rep.get('logged_in')})",
-          "locator hit counts: " + json.dumps(counts, ensure_ascii=False),
-          (f"these matched NOTHING (DOM drift or the wrong page type): "
-           f"{', '.join(zero)}\n  fix in config/selectors.toml — see docs/"
-           f"checkpoint_decoder.md for what FB was showing" if zero
-           else "every locator matched"),
-          f"report: {path}")
-    return 0
+    return _pack_verb("x-probe", app, a)
 
 
 # -------------------------------------------------------------------- scope

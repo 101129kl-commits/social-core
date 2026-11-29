@@ -143,6 +143,66 @@ class Pack:
         """
         return {}
 
+    def verb_login(app, a):
+        """The interactive browser login, and what to say about its report.
+
+        Moved verbatim from `soc/core/verbs_setup.py` (M2): same words, same
+        exit code. The advice line is kept here because it names this
+        platform's window - a person has to click in it.
+        """
+        from .providers import browser
+
+        ctx = app.readers.ctx_for("browser")
+        rep = browser.login(ctx, headed=not a.headless)
+        ok = bool(rep.get("logged_in"))
+        lines = [f"profile: {rep['profile']}",
+                 f"logged in: {ok} ({rep.get('url_after', '')})",
+                 f"block text: {rep.get('block_text') or '(none)'}",
+                 "" if ok else "still not logged in — run `fb2 login` without "
+                               "--headless and do it in a window"]
+        return rep, lines, (0 if ok else 2)
+
+    def verb_x_probe(app, a):
+        """Measure locator liveness, and name the file that fixes it.
+
+        Also verbatim (M2). The remedy sentence is a platform fact: it points
+        at this platform's locator file and this platform's decoder document.
+        """
+        import json
+
+        from .providers import browser
+
+        ctx = app.readers.ctx_for("browser")
+        rep, path = browser.probe(app.cfg, ctx, a.url, a.out)
+        counts = {k: v.get("count", -1) for k, v in rep["selectors"].items()
+                  if v.get("configured")}
+        zero = [k for k, n in counts.items() if n == 0]
+        lines = [f"page after: {rep.get('page_url_after')} "
+                 f"(logged_in={rep.get('logged_in')})",
+                 "locator hit counts: " + json.dumps(counts,
+                                                      ensure_ascii=False),
+                 (f"these matched NOTHING (DOM drift or the wrong page type): "
+                  f"{', '.join(zero)}\n  fix in config/selectors.toml — see "
+                  f"docs/checkpoint_decoder.md for what FB was showing"
+                  if zero else "every locator matched"),
+                 f"report: {path}"]
+        return rep, lines, 0
+
+    def tool_verbs():
+        """The two verbs this pack runs, end to end. See `packs.tool_verbs`.
+
+        Plain functions, no `self` - like every other hook here, this class is
+        a namespace the loader reads, not an object it instantiates. (A `self`
+        here made the lookup raise, and the accessor's fallback turned a real
+        verb into "this pack offers none". Same trap, second half: a method
+        cannot see its own class body, so the siblings are taken through the
+        class name - bare `verb_login` here is a NameError, which the accessor
+        again would have swallowed.)
+        """
+        names = ("login", "x-probe")
+        return {n: getattr(Pack, "verb_" + n.replace("-", "_"))
+                for n in names}
+
     def doctor_checks(cfg):
         """The one question Facebook asks the operator's `doctor` to answer.
 

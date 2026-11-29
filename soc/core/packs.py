@@ -104,7 +104,14 @@ OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
                        # said Facebook's, so (measured) a PTT deployment was told
                        # its article came from a "粉絲團/社團". A pack that stays
                        # silent gets generic words, not the default platform's.)
-                       "nouns")
+                       "nouns",
+                       # M2: verbs a pack runs itself. `login` and `x-probe`
+                       # drive whatever interaction this platform offers a
+                       # human, so the pack has to own them: the core used to
+                       # import one platform's provider module to run them, and
+                       # (measured) a PTT deployment running `fb2 login` opened a
+                       # Chromium window and logged into Facebook.)
+                       "tool_verbs")
 
 
 OPTIONAL_STRS = ("voice",)      # which output accent the pack speaks (⑤)
@@ -836,6 +843,35 @@ def _bad_pack_row(pid, why):
     return {"name": "pack doctor checks", "ok": False,
             "detail": f"{pid}: doctor_checks() is declared but unusable",
             "problems": [why], "warnings": [], "notes": []}
+
+
+def tool_verbs():
+    """Verbs the active pack runs itself, by name.
+
+    `login` and `x-probe` are not data-plane verbs: they drive whatever
+    interaction this platform offers a human, and they print what that
+    platform's own report contains. Before M2 the core imported a platform
+    module to run them, which meant - measured - that a PTT deployment running
+    `fb2 login` opened a Chromium window and logged into Facebook.
+
+    An entry is a callable taking (app, args) and returning
+    (payload, lines, rc). The pack supplies the words and the exit code; the
+    core does the printing, so `--json` and the rc dialect still apply. A pack
+    that declares nothing, or declares it badly, offers none of them, and the
+    verb says so instead of driving somebody else's site.
+    """
+    m = active()
+    fn = getattr(m, "tool_verbs", None)
+    if not callable(fn):
+        return {}
+    try:
+        got = fn()
+    except Exception:  # noqa: BLE001  (a missing verb, not a failed round)
+        return {}
+    if not isinstance(got, dict):
+        return {}
+    return {k: v for k, v in got.items()
+            if isinstance(k, str) and callable(v)}
 
 
 def doctor_checks(cfg):

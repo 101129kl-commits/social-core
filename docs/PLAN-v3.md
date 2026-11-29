@@ -596,6 +596,19 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
     facebook 側 prompt 一字不變 ✓。測試也修了我自己的錯主體 ✓(拿該檔的排練包 ✓ 驗 PTT 用詞 ✓
     而排練包本來就不宣告 nouns ✓ 產品是對的 ✓測錯了 ✓)。235 → **238 ✓** ✓核心的可執行字串現在
     0 個未准許的平台名詞 ✓(守門自己的視角 ✓)。**教訓 ✓:加長一條掃描線 ✓勝過我一打的「我改完了 ✓」✓**
+  - 2026-07-30 再實作 ✓:**`login` 與 `x-probe` 由 pack 自己跑 ✓**。`tool_verbs` 進 `OPTIONAL_CALLABLES ✓`(第十三項 ✓)✓
+    pack 交回 `(payload, lines, rc)` ✓ **核心只負責列印 ✓ `--json` 與語氣表的 exit code 照樣生效 ✓**。
+    前後都實測 ✓:改動前一台 PTT 部署打 `fb2 login` 真的開 Chromium ✓ 登 facebook.com ✓ rc 2 ✓;改後回答
+    「這個 pack 沒有這個動詞 ✓(fb 語氣 rc 1 ✓、ptt 語氣 rc 4 ✓ + `usage_verb ✓` envelope ✓)」✓
+    而 facebook 部署**五行輸出逐行相同 ✓ rc 2 ✓**(同條件不加 `--headless ✓` 比對 ✓)✓ 搬事實不等於刪事實 ✓。
+    `CORE_IMPORT_ALLOW ✓` 自此為空 ✓;順手修同類第三處 ✓:`status` 的 cooldown 行不再替所有平台
+    指 Facebook 的文件 ✓(`runner.py:182 ✓` 存的 reason 本就是停下帳號那一方寫的句子 ✓)✓路徑是核心的 ✓
+    對平台自家文件的建議是 pack 的 ✓。兩個 Python 陷阱 ✓:pack 的 class 是載入器讀的命名空間 ✓hook 不寫
+    `self ✓`;class-body 名字在方法內看不見 ✓ 兄弟函式要經 `Pack.` 取 ✓。**兩次都被我的 `except` 吞成
+    「這個 pack 沒有動詞 ✓」**✓ 教訓 ✓:寬鬆降階必須配一條釘住正向案例的測試 ✓否則它就是 bug 的
+    藏身處 ✓。編輯一度把 `out.append ✓` 刪掉 ✓ 被 test_verbs ✓ 抓到 ✓(本輪第二次測試比我對「改好了 ✓」的
+    自覺可靠 ✓)。238 → **242 ✓** ✓還剩 `CORE_STRING_ALLOW ✓` 三條(兩條 help 文字 ✓ 一條 humanizer 的
+    FB 連結包覆特徵 ✓)✓ M2 繼續 ✓。
 - **M3 共用層**:`ledger.db`(identities、spend 總量、consent_index)、
   共用 personas、`soc status-all|digest|ack|consent|ledger`、
   `approval_exempt` 的跨平台軟上限路徑。

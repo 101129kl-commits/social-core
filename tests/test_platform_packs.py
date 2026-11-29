@@ -37,6 +37,7 @@ import ast
 import io
 import json
 import re
+import types
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -96,11 +97,7 @@ CORE_STRING_ALLOW = {
 # place` - the guard used to only catch imports WITHOUT a row, so a paid debt
 # stayed behind as permission for the next import: `doctor.py`'s row survived
 # the round that removed the import it described, and the suite stayed green.
-CORE_IMPORT_ALLOW = {
-    "verbs_setup.py": "the browser provider's login and x-probe verbs are "
-                      "fb2's; M2 moves them into the facebook pack (marked in "
-                      "that file)",
-}
+CORE_IMPORT_ALLOW = {}   # M2: empty — no core module imports a platform
 
 
 def _code_strings(path):
@@ -842,3 +839,63 @@ def test_a_pack_that_declares_no_nouns_borrows_nobody_elses(tmp_path):
             assert cls.display_name in text, (cls.id, text[:200])
         finally:
             packs.unregister(cls.id)
+
+
+# ------------------------------------------------------- verbs a pack runs (M2)
+def test_the_facebook_pack_offers_the_verbs_it_runs(live, tmp_path):
+    """`login` and `x-probe` are the pack's, not the core's."""
+    _deploy(tmp_path, "fbverbs", '[platform]\nid = "facebook"\n')
+    assert set(packs.tool_verbs()) == {"login", "x-probe"}, packs.tool_verbs()
+    assert all(callable(v) for v in packs.tool_verbs().values())
+
+
+def test_a_deployment_on_another_platform_is_not_driven_through_facebook(
+        live, ptt_pack, tmp_path, capsys):
+    """Measured before this seam: a PTT deployment typing `fb2 login` opened a
+    Chromium window on facebook.com. It now says it has no such verb."""
+    _deploy(tmp_path, "pttverbs", '[platform]\nid = "ptt"\n')
+    assert packs.tool_verbs() == {}, packs.tool_verbs()
+    from soc.core import verbs_setup
+
+    ns = types.SimpleNamespace(headless=True, url="", out=None, json=False)
+    try:
+        verbs_setup._pack_verb("login", None, ns)
+        raise AssertionError("die() should have exited")
+    except SystemExit as e:
+        assert e.code == 1, e.code          # the fb voice reads USAGE as 1
+    got = capsys.readouterr()
+    said = (got.out + got.err)
+    assert "pack: ptt" in said, said
+    assert "facebook.com" not in said and "Chromium" not in said, said
+
+
+def test_the_remedy_words_live_in_the_pack_not_the_core():
+    """The locator report tells a person which document explains what the site
+    was showing. That document is a platform's, so the sentence is the pack's.
+
+    Scope note, written because my first draft of this test was too wide: it
+    also banned `selectors.toml` from the core, and failed on `paths.py`,
+    `doctor.py`, `observe.py`. Those three name the *path* to a deployment's
+    locator file - a plumbing fact `status` and `doctor` have to report for any
+    platform that has one - whereas the remedy sentence names a *document* and
+    explains what to read. Paths are the core's; advice about a platform's own
+    documentation is the pack's.
+    """
+    core = [p.name for p in sorted(CORE.glob("*.py"))
+            if "checkpoint_decoder" in p.read_text(encoding="utf-8")]
+    assert core == [], core
+    pack = (Path(__file__).resolve().parents[1] / "soc" / "platforms"
+            / "facebook" / "__init__.py")
+    assert "checkpoint_decoder" in pack.read_text(encoding="utf-8")
+
+
+def test_a_pack_that_declares_its_verbs_badly_offers_none(live, monkeypatch):
+    """A hook that raises, or answers junk, must cost the verb and not the
+    round - and must not fall back to another platform's browser."""
+    monkeypatch.setattr(packs.active(), "tool_verbs",
+                        lambda: (_ for _ in ()).throw(RuntimeError("boom")),
+                        raising=False)
+    assert packs.tool_verbs() == {}
+    monkeypatch.setattr(packs.active(), "tool_verbs", lambda: ["login"],
+                        raising=False)
+    assert packs.tool_verbs() == {}
