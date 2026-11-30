@@ -5,13 +5,15 @@
 **① 抓內容 → ② 用 work order 準備回覆(大脑在工具外面)→ ③ 透過排程佇列傳回平台**。
 
 已註冊的 pack(`[platform] id` 的三個備選項):`facebook`(providers 已在 pack 裡)、
-`fake`(測試骨架,自報旋鈕與 byte 上限)、`ptt`（**M1-a pack、M1-b 兩個 read provider、M1-c push 寫入端、PTT 部署範例配置、PTT 部署巡謗/讀取已跑通 CLI（發送未證）**:文法、
+`fake`(測試骨架,自報旋鈕與 byte 上限)、`ptt`（**M1-a pack、M1-b 兩個 read provider、M1-c push 寫入端、PTT 部署範例配置、PTT 部署巡邏/讀取已跑通 CLI（發送未證）**:文法、
 口音、`[ptt]` 旋鈕、big5 byte 上限、命名空間原子、`pace_class` 全部由它宣告;
-readers、writers 與 PTT 自己的動詞**還沒接**,核心也不認識「PTT」這個字)。
+讀取端與 push 寫入端都已接 ✓,核心也聽得懂 `ptt` 這個口音 ✓;
+未證的只有**實機發送** ✓(要帳號 + 同出口 IP 的手動 2FA ✓,見 `docs/DEFERRED-NEXT-ROUND.md` 的 D7 ✓)
 
 - 實作契約:`docs/PLAN-v3.md`（decision-complete;範圍外的東西在
   `docs/DEFERRED-NEXT-ROUND.md`）
 - 繼承下來的行為契約:`docs/PROTOCOL.md`（fb2 的 8 步一輪、28 動詞、rc 0/1/2/5）；本核心其後長出 `status-all` 與 `ledger`（M3-b 兩半 ✓），所以今天是 30 個 ✓——那個 28 是繼承下來的那一組 ✓ 不是現在的數 ✓,兩件事分開寫 ✓免得讀者以為契約被改 ✓
+- 接手文件:`docs/HANDOVER.md`（現在在哪、怎麼驗證、哪些法律不能碰、下一刀切哪裡）
 - 舊的兩顆樹(`D:/fb-tools-2`、`D:/ptt-skill`)依計畫**凍結不改**,只当參考。
 
 ## 目前進度（`python -c "import soc.platforms as p; print(p.MILESTONES['M0.1'])"`）
@@ -27,7 +29,7 @@ readers、writers 與 PTT 自己的動詞**還沒接**,核心也不認識「PTT�
 
 ## 跑測試
 ```bash
-python -m pytest -q            # 245 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三檔、結果語音三口音、pack 旋鈕、節奏分布與可重現排程 + M1-a 的 PTT pack:容器文法與口音、七顆 `[ptt]` 旋鈕與 consent、big5 byte 上限與命名空間原子、`pace_class` 的載入時驗證,以及節奏尺改成「對照同一跑的空白輪」後的那組取樣控制、M1-b 的離線/線上讀取器與共用映射、M1-c 的 push 寫入端與「 landed / cannot tell / not there 」三口回答、把 `[read]/[write]` 可綁的名字交給 pack、M1-d 的 PTT 部署範例與透過真的 CLI 跑的整輪巡邏 + M1-d B 段把 pack 的上限與間隔底接進發送時鐘(哪個數生效 ✓ 留了出處 ✓) + M3-a 的共享帳本(身份登記、consent 索引、跨部署當日總量) ✓ + M3-b 的 `status-all`(三個口音各只印一份 JSON ✓、讀別的部署絕不寫別的部署 ✓、讀不到就是一個原因不是一個零 ✓) + M3-b 下 `ledger`(帳本自己的過期 ✓ 孤兒同意 ✓ 讀不到的記錄是原因 ✓) + M3-c 的共享軟上限執行(未批准的發送被**鄰居**的當日總量停成需要人 ✓人已批准的仍要過平台自己的硬上限 ✓停下的那筆不扣預算 ✓三種口音的離開碼各自跑過 ✓) + M3-c 尾段 `doctor` 的兩項機器級檢查(共用記錄在不在與開不開是分開的事 ✓軟上限是設了、超過、打錯還是讀不到 ✓門檻來自 `ledger` 自己 ✓不在 doctor 裡重發一次 ✓ + M2 首刀 pack 自報檢查行(選擇器那行歸 Facebook pack 問 ✓PTT 部署不再被問 ✓宣告得難用只紅一條 ✓)第二刀連 prompt 大聲說出的名詞也交給 pack ✓(PTT 不再被告知「粉絲團/社團 ✓」或「留言紀律 ✓」✓不宣告就拿通用詞 ✓不會被獎賞成預設平台的詞 ✓;第三刀把 `login` 與 `x-probe` 也交給 pack ✓(`packs.tool_verbs ✓`)✓核心最後一筆平台 import 清空 ✓ `CORE_IMPORT_ALLOW = {} ✓`✓PTT 部署打 `fb2 login` 不再被開一台 Chromium 去登 Facebook ✓;第四刀前半讓核心建议你打什麼指令時改用你正在聽的口音 ✓(`%PROG% ✓` 在列印時才展開 ✓;PTT ✓ 部署不再被叫去跑 `fb2 persona use ✓` ✓ 10 次 ✓)))
+python -m pytest -q            # 246 項離線檢查(59 項自 fb2 原封搬來 + M0.2 的分層額度/視窗、pack 容器法、閘門三檔、結果語音三口音、pack 旋鈕、節奏分布與可重現排程 + M1-a 的 PTT pack:容器文法與口音、七顆 `[ptt]` 旋鈕與 consent、big5 byte 上限與命名空間原子、`pace_class` 的載入時驗證,以及節奏尺改成「對照同一跑的空白輪」後的那組取樣控制、M1-b 的離線/線上讀取器與共用映射、M1-c 的 push 寫入端與「 landed / cannot tell / not there 」三口回答、把 `[read]/[write]` 可綁的名字交給 pack、M1-d 的 PTT 部署範例與透過真的 CLI 跑的整輪巡邏 + M1-d B 段把 pack 的上限與間隔底接進發送時鐘(哪個數生效 ✓ 留了出處 ✓) + M3-a 的共享帳本(身份登記、consent 索引、跨部署當日總量) ✓ + M3-b 的 `status-all`(三個口音各只印一份 JSON ✓、讀別的部署絕不寫別的部署 ✓、讀不到就是一個原因不是一個零 ✓) + M3-b 下 `ledger`(帳本自己的過期 ✓ 孤兒同意 ✓ 讀不到的記錄是原因 ✓) + M3-c 的共享軟上限執行(未批准的發送被**鄰居**的當日總量停成需要人 ✓人已批准的仍要過平台自己的硬上限 ✓停下的那筆不扣預算 ✓三種口音的離開碼各自跑過 ✓) + M3-c 尾段 `doctor` 的兩項機器級檢查(共用記錄在不在與開不開是分開的事 ✓軟上限是設了、超過、打錯還是讀不到 ✓門檻來自 `ledger` 自己 ✓不在 doctor 裡重發一次 ✓ + M2 首刀 pack 自報檢查行(選擇器那行歸 Facebook pack 問 ✓PTT 部署不再被問 ✓宣告得難用只紅一條 ✓)第二刀連 prompt 大聲說出的名詞也交給 pack ✓(PTT 不再被告知「粉絲團/社團 ✓」或「留言紀律 ✓」✓不宣告就拿通用詞 ✓不會被獎賞成預設平台的詞 ✓;第三刀把 `login` 與 `x-probe` 也交給 pack ✓(`packs.tool_verbs ✓`)✓核心最後一筆平台 import 清空 ✓ `CORE_IMPORT_ALLOW = {} ✓`✓PTT 部署打 `fb2 login` 不再被開一台 Chromium 去登 Facebook ✓;第四刀前半讓核心建议你打什麼指令時改用你正在聽的口音 ✓(`%PROG% ✓` 在列印時才展開 ✓;PTT ✓ 部署不再被叫去跑 `fb2 persona use ✓` ✓ 10 次 ✓)))
 python -m soc.core doctor --json   # 免安裝、離線:缺什麼列什麼(含可執行順序的 punch list)
 pip install -e .                   # 装完出現三個指令:`fb2`(Facebook 口音)、`ptt`(PTT 的 envelope)、`soc`(中立形状,給跨平台工具讀)
                                    # 注意:user install 的 Scripts 目錄常常不在 PATH 上(pip 會警告),

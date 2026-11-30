@@ -456,3 +456,22 @@ def test_notable_suggest_counts_and_quotes_but_leaves_the_verdict_to_you(live):
     assert "fb2 notable upsert" in h.out, h
     assert "--status watch" in h.out, h
     assert "your call" in h.out, h
+
+
+def test_handover_names_paths_that_exist():
+    """`docs/HANDOVER.md` is the file a newcomer trusts first, so every repo
+    path it prints has to exist. The check is dumb on purpose: it scans for
+    `soc/...`, `config/...`, `docs/...` and `tools/...` tokens and asks the
+    filesystem. It is this test that would have caught the handover claiming a
+    `soc/platforms/mastodon/` pack that M4 has not written yet.
+    """
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "docs" / "HANDOVER.md").read_text(encoding="utf-8")
+    named = set(re.findall(
+        r"((?:soc|config|docs|tools)/[A-Za-z0-9_./-]+)", text))
+    missing = sorted(p for p in named
+                     if not (root / p.rstrip(".,)")).exists()
+                     and not (root / (p.rstrip(".,)") + ".py")).exists())
+    assert missing == [], missing

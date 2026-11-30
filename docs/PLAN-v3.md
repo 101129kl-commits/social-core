@@ -585,7 +585,7 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
     實測證明它會咬人 ✓)✓AST 走查抽成 `_platform_imports` ✓ 讓兩個方向共用同一次掃描 ✓。
     剩下的債只剩 `verbs_setup.py` ✓(browser provider 的 login 與 x-probe 動詞 ✓M2 搬進 pack ✓)。
   - 2026-07-30 再實作 ✓:**prompt 大聲說出的名詞 ✓**。`nouns` 進 `OPTIONAL_CALLABLES ✓`
-    (第十二項 ✓)✓三個槽 `place`/`comment`/`post` ✓。缺陷是量出來的 ✓:PTT 部署被告知貼文來自
+    (第九項 ✓ 實測該 tuple 共 10 項 ✓)✓三個槽 `place`/`comment`/`post` ✓。缺陷是量出來的 ✓:PTT 部署被告知貼文來自
     「粉絲團/社團 ✓」✓寫作紀律的標題是「留言紀律 ✓」✓而 PTT 上那個被管線保護的東西叫推文 ✓。
     不宣告的 pack 拿通用詞(發言/發文 ✓)✓`place` 用自家 `display_name` ✓✓**沉默不會被獎賞成
     預設平台的詞 ✓**;宣告炸掉一樣降階 ✓(名詞講錯是丟臉 ✓prompt 建不起來是一輪失敗 ✓)。
@@ -596,7 +596,7 @@ newest/user/doctor/selftest/policy/budget/ledger/config/version` **全部保留�
     facebook 側 prompt 一字不變 ✓。測試也修了我自己的錯主體 ✓(拿該檔的排練包 ✓ 驗 PTT 用詞 ✓
     而排練包本來就不宣告 nouns ✓ 產品是對的 ✓測錯了 ✓)。235 → **238 ✓** ✓核心的可執行字串現在
     0 個未准許的平台名詞 ✓(守門自己的視角 ✓)。**教訓 ✓:加長一條掃描線 ✓勝過我一打的「我改完了 ✓」✓**
-  - 2026-07-30 再實作 ✓:**`login` 與 `x-probe` 由 pack 自己跑 ✓**。`tool_verbs` 進 `OPTIONAL_CALLABLES ✓`(第十三項 ✓)✓
+  - 2026-07-30 再實作 ✓:**`login` 與 `x-probe` 由 pack 自己跑 ✓**。`tool_verbs` 進 `OPTIONAL_CALLABLES ✓`(第十項 ✓)✓
     pack 交回 `(payload, lines, rc)` ✓ **核心只負責列印 ✓ `--json` 與語氣表的 exit code 照樣生效 ✓**。
     前後都實測 ✓:改動前一台 PTT 部署打 `fb2 login` 真的開 Chromium ✓ 登 facebook.com ✓ rc 2 ✓;改後回答
     「這個 pack 沒有這個動詞 ✓(fb 語氣 rc 1 ✓、ptt 語氣 rc 4 ✓ + `usage_verb ✓` envelope ✓)」✓
