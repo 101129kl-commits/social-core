@@ -7,10 +7,9 @@ document on stdout per run. A verb that prints its own payload while the wrappin
 voices also print an envelope would emit two documents and `json.loads` would fail,
 which is precisely how the double-print this file pins was found.
 
-Why the second-deployment helper is repeated here instead of lifted into
-`tests/conftest.py`: conftest is the harness every other file builds on, and a
-helper that exactly two files use does not belong on that shared surface — the
-same reason `_spend_counts` is one function but not one module.
+The second-deployment and spend helpers now live in `tests/conftest.py`:
+three files ended up carrying private copies, which is exactly when a
+harness helper stops being local (D8 in `docs/DEFERRED-NEXT-ROUND.md`).
 
 Why the day is named in some checks and not others: the library answers for a day
 the caller names (`tests/test_ledger.py` pins that arithmetic against `Budget`,
@@ -23,8 +22,8 @@ of a silent zero.
 from __future__ import annotations
 
 import conftest
-import json
 import sqlite3
+import json
 import time
 from pathlib import Path
 
@@ -32,7 +31,6 @@ import pytest
 
 from soc.core import cli
 from soc.core import ledger as L
-from soc.core.step import App
 
 
 @pytest.fixture(autouse=True)
@@ -41,34 +39,11 @@ def shared_ledger_per_test(tmp_path, monkeypatch):
     yield
 
 
-def _second_deployment(parent, name="B"):
-    """Another deployment: another folder, its own config file, same identity name.
-
-    The identity name is deliberately the fixture's own (`conftest.cfg_text`), so
-    the two rows can only be told apart by folder — which is the ledger's keying
-    law, and the only honest way to show it at the verb surface.
-    """
-    folder = Path(parent) / name
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "config.toml").write_text(conftest.cfg_text(), encoding="utf-8")
-    return App(config=str(folder / "config.toml"),
-               state=str(Path(parent) / f"st-{name}"))
-
-
-def _spend(app, kinds, day):
-    con = sqlite3.connect(str(app.cfg.paths.db))
-    for k in kinds:
-        con.execute("INSERT INTO spends(identity,kind,day,ts) VALUES(?,?,?,?)",
-                    (app.cfg.identity, k, day, time.time()))
-    con.commit()
-    con.close()
-
-
 def test_the_verb_answers_for_the_machines_today_and_marks_the_one_you_are_in(fb):
     """Two deployments, two rows, exactly one of them marked `*`/`me`."""
-    b = _second_deployment(fb.home.parent, "B")
+    b = conftest.deployment(fb.home.parent, "B")
     today = time.strftime("%Y-%m-%d")
-    _spend(b, ["comment"], today)
+    conftest.spend(b, ["comment"], today)
 
     body = fb("status-all", json=True).json
     assert body["registered"] is True, body
@@ -92,9 +67,9 @@ def test_the_kinds_it_shows_are_the_platform_words_and_nobody_translates_them(fb
     Interpreting kind names is the pack's job, so the shared view echoes what each
     deployment's own table says.
     """
-    b = _second_deployment(fb.home.parent, "K")
+    b = conftest.deployment(fb.home.parent, "K")
     today = time.strftime("%Y-%m-%d")
-    _spend(b, ["push", "arrow", "comment"], today)
+    conftest.spend(b, ["push", "arrow", "comment"], today)
     body = fb("status-all", json=True).json
     row = next(e for e in body["deployments"] if not e["me"])
     assert row["spend_kinds"] == {"arrow": 1, "comment": 1, "push": 1}, row
@@ -165,7 +140,7 @@ def test_an_unreadable_deployment_costs_rc_never_a_quiet_zero(fb):
     deployment needs a person — and the PTT envelope says plainly that the answer is
     not retryable, with the folder to go and run in.
     """
-    b = _second_deployment(fb.home.parent, "M")
+    b = conftest.deployment(fb.home.parent, "M")
     led, _path, _problem = L.open_shared()
     led._db.execute("UPDATE identities SET db_path=? WHERE deployment LIKE ?",
                     (str(fb.home.parent / "moved-away.db"), "%M"))
@@ -236,7 +211,7 @@ def test_reading_another_deployment_never_writes_to_it(fb):
     another deployment's file would be starting a second truth, which is exactly
     what the deferral doc says this verb must not be.
     """
-    b = _second_deployment(fb.home.parent, "W")
+    b = conftest.deployment(fb.home.parent, "W")
     db = Path(b.cfg.paths.db)
     before = (db.stat().st_mtime_ns, db.stat().st_size)
 

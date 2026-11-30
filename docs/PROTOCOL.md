@@ -383,6 +383,16 @@ Facebook 自己的牆在 `actions/base.navigate()` 統一偵測，所有讀寫�
 `~/.soc/ledger.db`）：這台機器跑過哪些資料夾、各自最後同意的 hash、
 最後使用時間。它不存花費；花費永遠從各部署自己的 `spends` 讀。
 
+Persona 定義也有一層部署**之上**的共用池：`~/.soc/personas`，由
+`SOC_PERSONAS` 覆蓋，不看 `[platform] id`。讀的順序是 repo presets →
+部署自己的 `state/personas` → 共用池，同名以前面的為準；
+`persona new --shared` 才寫進共用池，其餘 `persona new` 仍寫在部署裡。
+`persona list/show`、`status`、`doctor` 都會報 `source`（repo / custom /
+shared）。**共用的是定義，不是選擇**：`persona use` 的激活與
+`goal set` 的覆寫留在各部署自己的 state，所以 A 部署改目的不會
+改到 B 部署的 brief。這是同一條老規矩——共用身份與定義，
+花費與覆寫留在各自部署。
+
 `$SOC_SOFT_CAP` 是另一個**機器級**數字，所以是環境變數而不是
 `[limits]` key：寫進 N 份部署設定就是 N 個來源。缺少代表沒有限制；
 `0` 是真正的上限（沒有任何人核准的送出可以走）；不是整數或負值是

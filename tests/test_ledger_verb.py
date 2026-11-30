@@ -56,7 +56,7 @@ def test_the_record_is_the_subject_and_it_reports_no_spend_at_all(fb):
     reads only the record, so its payload has neither key. If a future edit copied
     spend up here, this check is what would notice the second source appearing.
     """
-    _b, _key = _second_deployment(fb)
+    _b, _key = conftest.deployment(fb.home.parent, with_key=True)
     r = fb("ledger", json=True)
     assert r.rc == 0, r
     d = r.json
@@ -82,7 +82,7 @@ def test_a_moved_folder_is_staleness_and_not_a_failure(fb):
     quoted from the run, and the `*` legend and `FOLDER GONE` marker are checked in
     the human output where they exist.
     """
-    _b, key = _second_deployment(fb)
+    _b, key = conftest.deployment(fb.home.parent, with_key=True)
     _relocate(key)
 
     r = fb("ledger", json=True)

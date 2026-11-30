@@ -124,8 +124,10 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
         "version": __import__("soc.core").__version__,
     }
     pid, pdata, problems = persona.active_persona(cfg, st)
+    row = persona.resolve_preset(cfg, pid) if pid else None
     out["persona"] = {"id": pid, "brief": persona.brief(pdata) if pdata
                       else "", "problems": problems,
+                      "source": persona.source_of(row) if row else "(none)",
                       "goal": st.kv_get("goal") or (pdata or {}).get("goal",
                                                                      "")}
     if pacer:

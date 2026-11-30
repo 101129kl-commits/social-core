@@ -43,7 +43,6 @@ approve-after-park round trip needs the live-write work that D7 still blocks.
 from __future__ import annotations
 
 import conftest
-import sqlite3
 import time
 from pathlib import Path
 
@@ -51,7 +50,7 @@ import pytest
 
 from soc.core import cli
 from soc.core import ledger as L
-from soc.core.step import App, round_result
+from soc.core.step import round_result
 from soc.core.writers import Target
 
 
@@ -67,41 +66,6 @@ def shared_ledger_per_test(tmp_path, monkeypatch):
 def _target():
     return Target(url="https://example.com/p/1", external_id="post-1",
                   container="grp-1", marker="first post")
-
-
-def _deployment(parent, tag, **cfg_kw):
-    """One deployment, in its OWN folder, built the way the App is built for real.
-
-    The folder is not cosmetic: the shared ledger keys a deployment by the folder
-    its config file sits in (`ledger.deployment_key`), so two configs written into
-    one folder are ONE deployment as far as the ledger is concerned. An earlier
-    probe of this feature wrote six configs side by side and cheerfully reported
-    "the neighbour's day tripped the cap" while there was no neighbour at all — one
-    row, one deployment, two state databases. So the folder is what makes the word
-    "neighbour" mean anything in this file.
-    """
-    folder = Path(parent) / f"deploy-{tag}"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "config.toml").write_text(conftest.cfg_text(**cfg_kw),
-                                        encoding="utf-8")
-    return App(config=str(folder / "config.toml"),
-               state=str(Path(parent) / f"st-{tag}"))
-
-
-def _spent(app, count, day, kind="group_comment"):
-    """Put `count` sends on the wire for `app`, straight into its own table.
-
-    Written as rows rather than by calling `Budget`, because the point is what
-    another deployment sees: `Budget` is the writer that owns these numbers, and a
-    check that reached the total through the same writer it is testing would prove
-    less than it looks like.
-    """
-    con = sqlite3.connect(str(app.cfg.paths.db))
-    for _ in range(count):
-        con.execute("INSERT INTO spends(identity,kind,day,ts) VALUES(?,?,?,?)",
-                    (app.cfg.identity, kind, day, time.time()))
-    con.commit()
-    con.close()
 
 
 def _today():
@@ -121,9 +85,9 @@ def test_the_shared_total_is_the_neighbour_s_day_as_well(tmp_path, monkeypatch):
     only ever saw its own `spends` table, so two deployments at 30 sends each were
     60 on the wire while each believed it was under a cap of 60.
     """
-    mine = _deployment(tmp_path, "mine")
-    neighbour = _deployment(tmp_path, "neighbour")
-    _spent(neighbour, 3, _today())
+    mine = conftest.deployment(tmp_path, "mine")
+    neighbour = conftest.deployment(tmp_path, "neighbour")
+    conftest.spend(neighbour, ["group_comment"], _today(), count=3)
     monkeypatch.setenv("SOC_SOFT_CAP", "3")
     st = L.soft_state(mine.cfg)
     assert st["total"] == 3, st
@@ -142,8 +106,8 @@ def test_our_own_count_is_included_even_when_registration_failed(tmp_path, monke
     The record here exists but will not open — so registration failed, and this is
     the case that guard exists for.
     """
-    d = _deployment(tmp_path, "broken")
-    _spent(d, 2, _today())
+    d = conftest.deployment(tmp_path, "broken")
+    conftest.spend(d, ["group_comment"], _today(), count=2)
     # A cap has to exist before an `unknown` verdict can mean anything: with no cap
     # at all `soft_state` answers `off` without opening the file, which is what
     # `test_no_cap_set_changes_nothing_and_the_file_is_not_even_read` pins, on
@@ -168,7 +132,7 @@ def test_zero_is_a_cap_and_not_a_switch(tmp_path, monkeypatch):
     means "stop", and a reader that treats falsy as off would keep sending.
     """
     monkeypatch.setenv("SOC_SOFT_CAP", "0")
-    d = _deployment(tmp_path, "zero")
+    d = conftest.deployment(tmp_path, "zero")
     st = L.soft_state(d.cfg)
     assert st["cap"] == 0 and st["answer"] == "over", st
     assert st["park_unapproved"] is True and st["over"] is True, st
@@ -184,7 +148,7 @@ def test_a_cap_that_is_not_a_number_is_unknown_not_under(tmp_path,
     specific value in its own words.
     """
     monkeypatch.setenv("SOC_SOFT_CAP", "twelve")
-    d = _deployment(tmp_path, "typo")
+    d = conftest.deployment(tmp_path, "typo")
     st = L.soft_state(d.cfg)
     assert st["answer"] == "unknown" and st["cap"] is None, st
     assert st["unknown"] == 1 and st["park_unapproved"] is True, st
@@ -206,7 +170,7 @@ def test_no_cap_set_changes_nothing_and_the_file_is_not_even_read(tmp_path):
     changes", and it is cheaper too — `Pacer.waiting()` asks this question every
     round.
     """
-    d = _deployment(tmp_path, "plain")
+    d = conftest.deployment(tmp_path, "plain")
     aid = _enqueue(d, "model wrote this")
     out = d.pacer.drain()
     assert out["soft_cap_parked"] == [], out
@@ -229,9 +193,9 @@ def test_an_unapproved_send_is_parked_and_its_draft_asks_for_a_person(
     total, the cap, and how many deployments make it up, and it ends by telling the
     operator which verb puts the decision back in human hands.
     """
-    mine = _deployment(tmp_path, "mine")
-    neighbour = _deployment(tmp_path, "neighbour")
-    _spent(neighbour, 3, _today())
+    mine = conftest.deployment(tmp_path, "mine")
+    neighbour = conftest.deployment(tmp_path, "neighbour")
+    conftest.spend(neighbour, ["group_comment"], _today(), count=3)
     monkeypatch.setenv("SOC_SOFT_CAP", "3")
     ev, _created = mine.st.add_event(
         {"kind": "post", "external_id": "post-1", "author": "someone-unknown",
@@ -264,9 +228,9 @@ def test_a_parked_send_does_not_pay_for_a_send_it_did_not_make(
     lying. This asserts the consequence rather than the source order, so moving the
     check anywhere below the spend makes it red.
     """
-    mine = _deployment(tmp_path, "mine")
-    neighbour = _deployment(tmp_path, "neighbour")
-    _spent(neighbour, 2, _today())
+    mine = conftest.deployment(tmp_path, "mine")
+    neighbour = conftest.deployment(tmp_path, "neighbour")
+    conftest.spend(neighbour, ["group_comment"], _today(), count=2)
     monkeypatch.setenv("SOC_SOFT_CAP", "2")
     before = mine.pacer.budget.used_today()
     aid = _enqueue(mine, "model wrote this")
@@ -296,8 +260,9 @@ def test_an_approved_send_runs_past_the_shared_cap_but_not_the_platform_s(
     than I had guessed, and the guess was the thing to fix.
     """
     monkeypatch.setenv("SOC_SOFT_CAP", "0")
-    d = _deployment(tmp_path, "approved")
-    _spent(d, int(d.cfg.limits.daily_comment_cap), _today())
+    d = conftest.deployment(tmp_path, "approved")
+    conftest.spend(d, ["group_comment"], _today(),
+                    count=int(d.cfg.limits.daily_comment_cap))
     aid = _enqueue(d, "ok'd by a person", approved=True)
     out = d.pacer.drain()
     assert out["soft_cap_parked"] == [], "the human's decision must not be parked"
@@ -317,9 +282,9 @@ def test_the_soft_cap_event_reaches_the_append_only_trail(tmp_path, monkeypatch)
     hours, this one is the machine's total. `f.audit()` is the harness for reading
     those two streams back.
     """
-    mine = _deployment(tmp_path, "mine")
-    neighbour = _deployment(tmp_path, "neighbour")
-    _spent(neighbour, 1, _today())
+    mine = conftest.deployment(tmp_path, "mine")
+    neighbour = conftest.deployment(tmp_path, "neighbour")
+    conftest.spend(neighbour, ["group_comment"], _today())
     monkeypatch.setenv("SOC_SOFT_CAP", "1")
     _enqueue(mine, "model wrote this")
     mine.pacer.drain()
@@ -340,10 +305,10 @@ def test_the_pacer_names_the_soft_cap_only_for_sends_nobody_approved(
     whatever this dict hands it.
     """
     monkeypatch.setenv("SOC_SOFT_CAP", "0")
-    a = _deployment(tmp_path, "approved-only")
+    a = conftest.deployment(tmp_path, "approved-only")
     _enqueue(a, "a person said ok", approved=True)
     assert a.pacer.waiting()["state"] != "soft_cap_reached", a.pacer.waiting()
-    b = _deployment(tmp_path, "unapproved")
+    b = conftest.deployment(tmp_path, "unapproved")
     _enqueue(b, "the model wrote this")
     w = b.pacer.waiting()
     assert w["state"] == "soft_cap_reached", w
@@ -363,16 +328,14 @@ def test_the_round_answers_for_a_person_in_all_three_voices(tmp_path, capsys,
     `round_result`'s mention of rc 1 as a rule about PTT when it is a sentence about
     the BUDGET tier, and was red on my own misreading rather than on a bug.
 
-    What the payload carries, measured rather than assumed: `step --json` prints the
-    round's own dictionary flat in every voice — `consent`, `drain`, `sync`,
-    `pending_drafts` at the top level — and carries NO `rc`, no `error` and no
-    `reason_code` inside it. That differs from `ledger` and `status-all`, which the
-    wrapping voices do wrap, and it means the tier survives only in the exit code.
-    So the machine-readable assertions below are about `drain` and `sync` (what the
-    queue did, and what came back to `tasks`), and the rc is asserted where it
-    actually lives. The asymmetry is pre-existing and already booked in
-    `docs/DEFERRED-NEXT-ROUND.md` as the M2 verb-envelope item; this round adds the
-    third concrete instance to it rather than fixing it under a pacing change.
+    What the payload carries, measured rather than assumed: once `payload`
+    unwraps the voice, the *domain* dict is the round's own dictionary —
+    `consent`, `drain`, `sync`, `pending_drafts` at the top level — with no
+    `rc`, `error` or `reason_code` inside it. Those live in the envelope for
+    PTT/core and in the exit code for fb2 (the envelope-symmetry check in
+    `test_core_result.py` pins all three verbs and all three voices). So the
+    assertions below are about `drain` and `sync`, and the tier is asserted
+    where it actually lives.
     """
     monkeypatch.setenv("SOC_SOFT_CAP", "0")
     for entry, expect_rc in ((cli.main_fb2, 2), (cli.main_ptt, 2),
@@ -392,12 +355,11 @@ def test_the_round_answers_for_a_person_in_all_three_voices(tmp_path, capsys,
         assert body["sync"]["needs_human"] >= 1, (name, body["sync"])
         delta = body["drain"]["queue_delta"] or {}
         assert delta.get("needs_human") == 1, (name, delta)
-        # The round payload carries no rc of its own in any voice: `step
-        # --json` prints the round's own dictionary flat, so the tier is in
-        # the exit code and nowhere else. Pinned rather than assumed.
+        # Below the envelope, the round's own dict carries no tier field:
+        # the wrapping voices put it outside `data`, fb2 in the exit code.
         own = [k for k in ("rc", "error", "reason_code") if k in body]
         assert not own, (
-            "if this changed, the envelope unification booked for M2 landed"
+            "if this changed, the round's domain shape grew a tier field"
             " and this check should be read again", name, own)
 
 
@@ -440,7 +402,7 @@ def test_the_soft_state_payload_carries_every_key_in_every_answer(
     keys = {"answer", "cap", "cap_problem", "day", "deployments", "notes", "over",
             "park_unapproved", "path", "present", "registered", "total", "unknown",
             "unreadable"}
-    d = _deployment(tmp_path, "plain")
+    d = conftest.deployment(tmp_path, "plain")
     monkeypatch.delenv("SOC_SOFT_CAP", raising=False)
     answers = [L.soft_state(d.cfg)]
     monkeypatch.setenv("SOC_SOFT_CAP", "9")

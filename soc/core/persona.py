@@ -13,10 +13,45 @@ Refusal-avoidance is deliberate: the instruction layer never says
 contract is "the comment text, nothing else".
 """
 
+import os
 import tomllib
 from pathlib import Path
 
 from . import packs
+
+# The persona pool sits ABOVE the deployments, like the shared ledger: one
+# machine, one set of personas, whatever platform a deployment talks to. It is
+# an environment variable rather than a config key for the same reason spend is
+# not copied into the ledger — writing it into N deployment configs would make
+# N sources for one fact (docs/PROTOCOL.md, §12).
+SHARED_ENV = "SOC_PERSONAS"
+
+
+def shared_dir():
+    """The folder of personas every deployment on this machine can use.
+
+    `$SOC_PERSONAS` names it outright (containers, CI, a shared volume), else
+    `~/.soc/personas`. It never consults `[platform] id` or a deployment's
+    state path: a shared thing cannot be defined by one of the things it is
+    shared between. Reads must not create it; only `persona new --shared`
+    writes here.
+    """
+    env = os.environ.get(SHARED_ENV)
+    if env:
+        return Path(env).expanduser().resolve()
+    return Path("~/.soc/personas").expanduser().resolve()
+
+
+def source_of(row):
+    """Where a listed persona came from: repo preset, local custom, or shared."""
+    if row.get("shared"):
+        return "shared"
+    return "custom" if row.get("custom") else "repo"
+
+
+def shared_persona_path(pid):
+    """The file a `--shared` persona is written to, and read back from."""
+    return shared_dir() / f"{pid}.toml"
 
 # The heading names the deliverable, and the deliverable is the platform's
 # word to give: on PTT what the pipeline is protecting is a 推文, and a
@@ -52,36 +87,47 @@ def validate_persona(d):
 
 
 def preset_dirs(cfg):
-    """Repo presets first, then the writable state dir (custom personas).
-    Never the cwd — an agent that forgets to `cd` must not change which
-    personas exist."""
+    """Three layers, in the order they win: repo, deployment, shared.
+
+    Repo presets ship with the code and always win by name; a persona written
+    in this deployment's own state folder wins over the machine-wide pool, so
+    a local edit cannot be silently overridden by a neighbour. The shared pool
+    is last: it fills the gaps, and an id written there is answerable from
+    every deployment. Never the cwd — an agent that forgets to `cd` must not
+    change which personas exist. Only the local folder is created on a read;
+    the shared folder is created when somebody writes into it.
+    """
     out = [cfg.paths.presets]
     custom = cfg.paths.state / "personas"
     custom.mkdir(parents=True, exist_ok=True)
     out.append(custom)
+    out.append(shared_dir())
     return out
 
 
 def list_presets(cfg):
     custom = cfg.paths.state / "personas"
+    shared = shared_dir()
     seen, out = {}, []
     for d in preset_dirs(cfg):
         if not Path(d).exists():
             continue
+        local, is_shared = Path(d) == custom, Path(d) == shared
         for p in sorted(Path(d).glob("*.toml")):
             if p.name.startswith("_") or p.name in seen:
                 continue
             seen[p.name] = p
+            row = {"id": p.stem, "archetype": "", "preset": str(p),
+                   "custom": local, "shared": is_shared}
             try:
                 data = load_persona(p)
-                out.append({"id": p.stem, "name": data.get("name") or p.stem,
-                            "archetype": data.get("archetype") or "",
-                            "preset": str(p),
-                            "custom": Path(d) == custom})
+                row["name"] = data.get("name") or p.stem
+                row["archetype"] = data.get("archetype") or ""
             except (OSError, tomllib.TOMLDecodeError) as e:
-                out.append({"id": p.stem, "name": "(unreadable)",
-                            "archetype": str(e)[:60], "preset": str(p),
-                            "custom": Path(d) == custom})
+                row["name"] = "(unreadable)"
+                row["archetype"] = str(e)[:60]
+            row["source"] = source_of(row)
+            out.append(row)
     return out
 
 

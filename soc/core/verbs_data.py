@@ -259,8 +259,9 @@ def cmd_db(app, a):
             die(f"backup to {dest} failed: {e}", 1)
         _show(a, {"backup": str(dest), "size_bytes": size},
               f"wrote {dest} ({_bytes(size)}) — the Playwright profile and the "
-              f"persona files live beside the database, so for a whole "
-              f"deployment copy the state/ folder")
+              f"this deployment's personas live beside the database, so "
+              f"copy the state/ folder; `@PROG@ persona new --shared` writes to "
+              f"the machine-wide pool instead ($SOC_PERSONAS)")
         return 0
     if action == "sql":
         sql = " ".join(a.query).strip().rstrip(";")

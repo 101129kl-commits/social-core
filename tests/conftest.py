@@ -142,6 +142,26 @@ def shared_ledger_off_the_machine(tmp_path_factory):
 
 
 @pytest.fixture(scope="module", autouse=True)
+def shared_personas_off_the_machine(tmp_path_factory):
+    """The same fence for the machine-wide persona pool as for the ledger.
+
+    `persona.preset_dirs` now reads `~/.soc/personas` in every deployment, so a
+    suite run on a machine that actually uses shared personas would otherwise
+    see someone else's definitions — and `persona new --shared` would write
+    into them. A throwaway folder makes the tests answer about the repo, not
+    about the operator's machine.
+    """
+    was = os.environ.get("SOC_PERSONAS")
+    os.environ["SOC_PERSONAS"] = str(
+        tmp_path_factory.mktemp("shared-personas") / "personas")
+    yield
+    if was is None:
+        os.environ.pop("SOC_PERSONAS", None)
+    else:
+        os.environ["SOC_PERSONAS"] = was
+
+
+@pytest.fixture(scope="module", autouse=True)
 def fake_clock():
     """One pacer clock per test module, installed where the queue is decided.
 
@@ -302,6 +322,53 @@ class Res:
 
     def __repr__(self):
         return f"rc={self.rc}\n--- stdout ---\n{self.out}--- stderr ---\n{self.err}"
+
+
+def deployment(parent, name="B", *, text=None, state=None, with_key=False):
+    """Another deployment: another folder, its own config, same identity name.
+
+    The shared ledger keys a deployment by the folder its config sits in, so
+    writing two configs into one folder would report "neighbour" where there
+    is none — a bug this helper's `mkdir` exists to make impossible. `text`
+    defaults to the harness config so two deployments really do share an
+    identity name, and only the folder tells them apart. `with_key` also
+    returns the ledger key, for checks that point a registered row somewhere
+    unreadable.
+
+    Lifted here from three files that each carried a private copy: the "only
+    two callers" reason for keeping it local stopped being true when the
+    machine-wide ledger tests arrived (docs/DEFERRED-NEXT-ROUND.md, D8).
+    """
+    from soc.core import ledger as L
+    from soc.core.step import App
+
+    folder = Path(parent) / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "config.toml").write_text(text or cfg_text(), encoding="utf-8")
+    app = App(config=str(folder / "config.toml"),
+              state=str(state or (Path(parent) / f"st-{name}")))
+    if with_key:
+        return app, L.deployment_key(app.cfg)
+    return app
+
+
+def spend(app, kinds, day, *, count=1, identity=None, ts=None):
+    """Put spend rows straight into `app`'s own database, not through `Budget`.
+
+    `Budget` is the writer that owns these numbers; a check that reached the
+    total through the same writer it is testing would prove less than it looks
+    like. `count` rows per kind, optionally under another identity or a fixed
+    timestamp, because the shared view must not claim credit for spend from a
+    deployment nobody registered.
+    """
+    con = _sql.connect(str(app.cfg.paths.db))
+    for kind in kinds:
+        for _ in range(count):
+            con.execute("INSERT INTO spends(identity,kind,day,ts) VALUES(?,?,?,?)",
+                        (identity or app.cfg.identity, kind, day,
+                         time.time() if ts is None else ts))
+    con.commit()
+    con.close()
 
 
 def payload(body):

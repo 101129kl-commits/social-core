@@ -210,7 +210,11 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
     from . import persona
     presets = persona.list_presets(cfg)
     broken = [p["id"] for p in presets if p["name"] == "(unreadable)"]
-    check("presets", bool(presets), f"{len(presets)} personas available",
+    sources = {s: sum(1 for p in presets if p["source"] == s)
+               for s in ("repo", "shared", "custom")}
+    check("presets", bool(presets),
+          f"{len(presets)} personas available (repo {sources['repo']}, "
+          f"shared {sources['shared']}, local {sources['custom']})",
           [f"preset {b} cannot be parsed" for b in broken])
     pid, pdata, pproblems = persona.active_persona(cfg, st)
     check("active persona", bool(pdata),

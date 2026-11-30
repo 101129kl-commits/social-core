@@ -55,7 +55,9 @@ def cmd_init(app, a):
           f"write bindings: {dict(cfg.write)}",
           "next:\n" + "\n".join(steps) + "\n" + one_call + "\n"
           f"state is disposable: delete {cfg.paths.state} to start over "
-          f"(logins,\npersonas and the consent ledger live there too). "
+          f"(logins and\nthe consent ledger live there; personas written "
+          f"with `@PROG@ persona new --shared`\nlive above every deployment in "
+          f"{persona.shared_dir()}). "
           f"{cfg.paths.local_config}\nis the machine-written settings layer: "
           f"`@PROG@ config set` writes it, init does not.")
     return 0
@@ -235,11 +237,12 @@ def cmd_persona(app, a):
     if a.action == "list":
         rows = persona.list_presets(cfg)
         act = st.kv_get("persona")
-        _show(a, {"personas": rows, "active": act},
+        _show(a, {"personas": rows, "active": act,
+                  "shared_dir": str(persona.shared_dir())},
               fmt_table([{"*": "*" if r["id"] == act else "", "id": r["id"],
                           "name": r["name"], "archetype": r["archetype"],
-                          "custom": "y" if r["custom"] else ""}
-                         for r in rows]) or "(no presets in data/presets)")
+                          "source": r["source"]}
+                         for r in rows]) or "(no personas available)")
         return 0
     if a.action == "use":
         row = persona.use(cfg, st, a.id)
@@ -249,11 +252,14 @@ def cmd_persona(app, a):
         return 0
     if a.action == "show":
         pid, data, problems = persona.active_persona(cfg, st)
+        row = persona.resolve_preset(cfg, pid) if pid else None
+        source = persona.source_of(row) if row else "(none)"
         _show(a, {"id": pid, "data": data, "problems": problems,
-                  "goal": st.kv_get("goal")},
+                  "goal": st.kv_get("goal"), "source": source},
               f"persona {pid or '(none)'}"
               + (f": {persona.brief(data)}" if data else ""),
-              f"file: {persona.resolve_preset(cfg, pid)['preset'] if pid else '(none)'}",
+              f"source: {source}",
+              f"file: {row['preset'] if row else '(none)'}",
               f"goal: {st.kv_get('goal') or (data or {}).get('goal') or '(unset)'}",
               *[f"problem: {p}" for p in problems],
               *([f"personality: {trunc(data.get('personality') or '', 400)}",
@@ -269,8 +275,11 @@ def cmd_persona(app, a):
                   "taboo": a.taboo or [], "sample_lines": a.sample or [],
                   "voice": dict(kv.split("=", 1) for kv in (a.voice or [])
                                 if "=" in kv)}
-        path = cfg.paths.state / "personas" / f"{a.id}.toml"
+        shared = bool(getattr(a, "shared", False))
+        path = (persona.shared_persona_path(a.id) if shared
+                else cfg.paths.state / "personas" / f"{a.id}.toml")
         try:
+            path.parent.mkdir(parents=True, exist_ok=True)
             persona.write_persona(path, fields)
             data = persona.load_persona(path)
             bad = persona.validate_persona(data)
@@ -281,10 +290,13 @@ def cmd_persona(app, a):
                 f"(name, personality and goal are required)", 1)
         if a.use:
             persona.use(cfg, st, a.id)
-        _show(a, {"id": a.id, "path": str(path), "problems": bad},
-              f"wrote {path}" + (f"; persona is now {a.id}" if a.use
-                                 else f"\n  activate it with `@PROG@ persona "
-                                      f"use {a.id}`"))
+        where = ("shared with every deployment on this machine"
+                 if shared else f"local to {cfg.paths.state}")
+        _show(a, {"id": a.id, "path": str(path), "problems": bad,
+                  "source": "shared" if shared else "custom"},
+              f"wrote {path} ({where})"
+              + (f"; persona is now {a.id}" if a.use
+                 else f"\n  activate it with `@PROG@ persona use {a.id}`"))
         return 0
     if a.action == "style":
         texts = [d["text"] for d in st.drafts(status="sent", limit=a.limit)
@@ -308,12 +320,21 @@ def cmd_persona(app, a):
 
 
 def cmd_goal(app, a):
+    cfg, st = app.cfg, app.st
     if a.action == "set":
-        persona.set_goal(app.st, a.text)
-    _show(a, {"goal": app.st.kv_get("goal"),
-              "persona": app.st.kv_get("persona")},
-          f"goal: {app.st.kv_get('goal') or '(unset)'} "
-          f"(persona {app.st.kv_get('persona') or '(none)'})")
+        persona.set_goal(st, a.text)
+    pid = st.kv_get("persona")
+    row = persona.resolve_preset(cfg, pid) if pid else None
+    source = persona.source_of(row) if row else "(none)"
+    # The override is this deployment's; the persona's own goal stays in the
+    # file it came from. Saying so is what makes a shared persona safe to use:
+    # a goal written here cannot silently rewrite a neighbour's brief.
+    _show(a, {"goal": st.kv_get("goal"), "persona": pid,
+              "persona_source": source},
+          f"goal: {st.kv_get('goal') or '(unset)'} "
+          f"(persona {pid or '(none)'}, {source})",
+          "the goal is this deployment's override; the persona file keeps "
+          "its own goal")
     return 0
 
 
@@ -530,6 +551,10 @@ def register(sub, common):
                    help="a line you would actually write (repeatable)")
     p.add_argument("--voice", action="append", metavar="KEY=VALUE",
                    help="e.g. --voice sentence_len_min=8")
+    p.add_argument("--shared", action="store_true",
+                   help="write to the machine-wide persona pool, so other "
+                        "deployments can use it too (default: this "
+                        "deployment's own state folder)")
     p.add_argument("--use", action="store_true", help="activate immediately")
     p = nsub(psub, "style", help="learn the voice profile from your own "
                                  "sent replies + persona sample lines")

@@ -21,12 +21,12 @@ status / trace。
 |---|---|
 | M0 / M0.2 | 完成 |
 | M1 | 抓取、工作單、推播寫入與回讀離線完成；實機寫入待 D7 |
-| M2 | pack 檢查行、prompt 名詞、工具動詞、程式名與動作動詞已做；共用 persona 待做 |
+| M2 | 完成：檢查行、prompt 名詞、工具動詞、程式名與動作動詞、共用 personas |
 | M3 | 完成，含 `doctor` 的機器級檢查與共享軟上限執行 |
 | M4 | 待做（mastodon 骨架；此資料夾尚不存在） |
 | M5 | 文件已重寫 |
 
-今日實測（可直接重跑）：**249 passed / 0 failed / 0 skipped**；
+今日實測（可直接重跑）：**255 passed / 0 failed / 0 skipped**；
 `doctor` 在 Facebook 部署 25 項、PTT 部署 24 項；
 剛 checkout 的樹上有 5 項紅（persona、browser ×2、scope、consent），
 那是「尚未部署」，不是壞了。
@@ -129,6 +129,7 @@ Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
 | `SOC_SOFT_CAP` | 機器級共用當日總量；只寫在環境，不進 `[limits]` |
 | `SOC_PLATFORM` | 選 pack |
 | `SOC_LEDGER` | 共用帳本路徑；測試用它隔開真帳本 |
+| `SOC_PERSONAS` | 共用 persona 池的資料夾（預設 `~/.soc` 下的 `personas/`）；測試用它隔開真正的共用 persona |
 | `SOC_PTT_ID` / `SOC_PTT_PW` | 憑證的**名字**，不是值 |
 | `PTT_ARTICLE_URL` | PTT 文章網址 |
 | `SOC_PACING_DEBUG` | 只有測試讀，印節奏數字 |
@@ -138,10 +139,7 @@ Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
 
 ## 8. 下一刀切哪裡
 
-1. **persona / goal 對接共用 personas**，並還 D8 的兩筆小債：
-   三個測試檔各有一份 `_second_deployment()` / `_spend()`；
-   `step --json` 與 `doctor --json` 的 envelope 形狀不對稱。
-2. **M4 mastodon 骨架 pack**：只證明新增平台不改核心。
+1. **M4 mastodon 骨架 pack**：只證明新增平台不改核心。
    小心「假缺口」——先前曾因 glob 誤讀，把已實作的 provider
    當成缺好幾行。
 

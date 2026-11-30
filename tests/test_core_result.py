@@ -461,6 +461,36 @@ def test_the_envelope_and_the_exit_code_cannot_disagree(tmp_path, capsys):
         "a person's job forever")
 
 
+def test_every_verb_speaks_one_envelope_per_voice(tmp_path, capsys):
+    """D8's envelope item, paid: `step` used to be the odd one out.
+
+    `ledger` and `status-all` went through `dialect.show`, while `step` has its
+    own printer and printed its round dict flat in every voice. Now the same
+    `payload_for` decides all three. fb2 still prints the domain dict verbatim
+    — that is its contract, not an asymmetry — and the two wrapping voices
+    carry the same keys for every verb, so a reader can use one parser.
+    """
+    f = Fb2(tmp_path, capsys, cfg_text())
+    f.setup()
+    fb = json.loads(f("step", json=True).out)
+    assert "ok" not in fb and "command" not in fb, sorted(fb)  # shipped fb2
+    for voice, keys in ((PTT, ("command", "meta")),
+                        (CORE, ("verb", "rc", "reason_code", "mapping"))):
+        for verb in ("step", "ledger", "status-all"):
+            r = f("--dialect", voice, verb, json=True)
+            assert r.rc == 0, (voice, verb, r.out, r.err)
+            body = json.loads(r.out)
+            assert body.get("ok") is True, (voice, verb, body)
+            for key in keys:
+                assert key in body, (voice, verb, sorted(body))
+            if voice == PTT:
+                assert body["command"] == verb, body
+                assert "rc" not in body, (
+                    "PTT keeps rc out of the envelope by contract")
+            else:
+                assert body["verb"] == verb and body["rc"] == 0, body
+
+
 # ---------------------------------------------------------------- who chooses
 def test_the_pack_names_the_voice_and_the_operator_outranks_it(tmp_path,
                                                                capsys,

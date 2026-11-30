@@ -113,15 +113,17 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   不能只看「登入成功」。回讀失敗 → `unverified` → `NeedsHuman`，
   **不得自動重發**，避免雙推。
 
-## D8 兩筆小債
+## D8 兩筆小債（都已收）
 
-1. `step --json` 在三種口音都把輪次 dict 攤平印出，payload 裡沒有
-   `rc` / `error` / `reason_code`；`ledger`、`status-all` 在 wrapping
-   口音下會被包。統一信封之前別單方面改其中一邊。
-2. `_second_deployment()` 與 `_spend()` 在三個測試檔各有一份複製：
-   `tests/test_status_all.py`、`tests/test_ledger_verb.py`、
-   `tests/test_soft_cap.py`。原本「只有兩個檔案用所以不共用」的理由
-   已經失效，下輪應上提到 `tests/conftest.py`。
+1. **信封對稱已完成**：`step` 自己有 printer，一度把輪次 dict 在 wrapping
+   口音下也攤平印出，與 `ledger` / `status-all` 不同。`step --json` 現在
+   也走同一個 `dialect.payload_for`；PTT 與 core 對這三個動詞都帶
+   `ok` 與各自的 `command` / `verb`、`rc` / `error`，fb2 仍照出貨契約
+   攤平 domain dict。`test_core_result.py` 的 envelope 對稱檢查釘住三者，
+   `test_soft_cap.py` 的註解也改成講「信封之下沒有 tier 欄位」。
+2. **共用 helper 已上提**：`tests/conftest.py` 現在提供 `deployment()`
+   與 `spend()`；原先散在 `test_status_all.py`、`test_ledger_verb.py`、
+   `test_soft_cap.py`、`test_ledger.py` 的私版全部移除。
 
 ## D9 口音的尾巴
 
@@ -135,4 +137,18 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   `dialect.expand()` 也認識同一個 token，因此 knob 說明、JSON payload、
   `die()` 的 stderr 與 `step` 自己的 printer 都跟著語音走。
   `PROG_DEBT` 清空，掃描線現在連 help 都查。
-- **這項到此收齊**；剩下的 M2 尾巴只有 persona / goal 對接共用 personas。
+- **這項到此收齊**；M2 尾巴的 persona / goal 也已完成，見下節。
+
+## M2 尾段：persona / goal 對接共用 personas
+
+- 共用層新增 `persona.shared_dir()`：預設 `~/.soc/personas`，
+  由 `SOC_PERSONAS` 覆蓋，不看 `[platform] id`、不看部署 state。
+  `preset_dirs()` 三層依序是 repo presets、部署自己的 personas、共用池；
+  同名時前面那層贏，所以本機改寫不會被鄰居蓋掉。
+- `persona new --shared` 寫進共用池；`persona list/show`、`status`、
+  `doctor` 都報告 `source`（repo / custom / shared）。
+  `goal set` 仍是**該部署的覆寫**：共用定義走到每台機器，但目的不會
+  被某台機器的 `goal set` 改寫。這是共用帳本的老規矩——共用身份與
+  同意定義，花費與覆寫留在各自部署。
+- `tests/conftest.py` 也把 `SOC_PERSONAS` 指向暫時資料夾，測試不會
+  讀到操作者真正的共用 persona。

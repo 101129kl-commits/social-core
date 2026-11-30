@@ -22,6 +22,8 @@ them:
 """
 from __future__ import annotations
 
+import conftest
+
 import sqlite3
 from pathlib import Path
 
@@ -109,17 +111,11 @@ def test_the_shared_day_total_is_the_number_the_deployment_itself_counts(tmp_pat
     real in an earlier draft of the code.
     """
     app = _deployment(tmp_path, "spend")
-    con = sqlite3.connect(str(app.cfg.paths.db))
-    for _ in range(2):
-        con.execute("INSERT INTO spends(identity,kind,day,ts) VALUES(?,?,?,?)",
-                    (app.cfg.identity, "comment", DAY, 1000.0))
-    for _ in range(2):
-        # an identity that was never registered: the shared view does not get to
-        # claim credit for spend it never saw a deployment for
-        con.execute("INSERT INTO spends(identity,kind,day,ts) VALUES(?,?,?,?)",
-                    ("someone-else", "push", DAY, 1000.0))
-    con.commit()
-    con.close()
+    conftest.spend(app, ["comment"], DAY, count=2, ts=1000.0)
+    # an identity that was never registered: the shared view does not get to
+    # claim credit for spend it never saw a deployment for
+    conftest.spend(app, ["push"], DAY, count=2,
+                   identity="someone-else", ts=1000.0)
 
     led, _path, _problem = L.open_shared()
     dt = led.day_totals(day=DAY)
