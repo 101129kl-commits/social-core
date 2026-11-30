@@ -82,7 +82,7 @@ def triage_payload(st, cfg, event, container=None, order=None):
     if p["notable_status"] == "unknown" and \
             gate_mod.rules.sensitive_hits(cfg.read_words(), event, ""):
         p["hint"] = ("sensitive topic and an unknown author: research the "
-                     "person first (fb2 x-probe / read.profile + your own "
+                     "person first (@PROG@ x-probe / read.profile + your own "
                      "web search), then answer with --notable-status")
     elif p["notable_status"] in notables.CONFIRMED:
         p["hint"] = ("author is a confirmed notable: verdict manual "
@@ -131,7 +131,7 @@ def gen_payload(st, cfg, event, container=None, order=None,
             style_prompt=humanize.style_prompt(cfg, cfg.identity),
             attempt=int(p["attempt"] or 1), style_hint=p["style_hint"])
     else:
-        p["prompt"] = "no active persona — run `fb2 persona use <preset>`"
+        p["prompt"] = "no active persona — run `@PROG@ persona use <preset>`"
     return p
 
 
@@ -203,7 +203,7 @@ def order_line(p, prompt=True):
         statuses = "|".join(NOTABLE_STATUSES)
         research = (f' [--notable-status {statuses} --evidence "..."]'
                     if p.get("notable_status") == "unknown" else "")
-        line += (f"\n      -> fb2 answer {oid} --verdict "
+        line += (f"\n      -> @PROG@ answer {oid} --verdict "
                  f"{'|'.join(VERDICTS)} --reason \"why\"{research}")
         return line
     if kind == "gen":
@@ -219,14 +219,14 @@ def order_line(p, prompt=True):
         if prompt and p.get("prompt"):
             body = str(p["prompt"]).replace("\n", "\n      ")
             line += f"\n      PROMPT: {body}"
-        line += (f"\n      -> fb2 answer {oid} --text \"...\"  "
+        line += (f"\n      -> @PROG@ answer {oid} --text \"...\"  "
                  f"(only the comment; it then goes through the gate, which "
                  f"may still hold it for approval)")
         return line
     if kind == "notables":
         return (f"[{oid}] RESEARCH {p.get('author') or '?'} "
                 f"{p.get('person_url') or ''} (profile provider: "
-                f"{p.get('read_profile_binding') or '?'})\n      -> fb2 "
+                f"{p.get('read_profile_binding') or '?'})\n      -> @PROG@ "
                 f"answer {oid} --notable-status {'|'.join(NOTABLE_STATUSES)} "
                 f"--evidence \"how you know\" (never guess: an unverified "
                 f"answer reopens the order)")
@@ -235,9 +235,9 @@ def order_line(p, prompt=True):
         line = f"[{oid}] RISK {len(items)} finding(s)"
         for f in items[:12]:
             line += f"\n      - {f}"
-        line += (f"\n      -> fb2 answer {oid} --reason \"what you did "
-                 f"about it\" (or fb2 pause --reason \"...\" / "
-                 f"fb2 resume)")
+        line += (f"\n      -> @PROG@ answer {oid} --reason \"what you did "
+                 f"about it\" (or @PROG@ pause --reason \"...\" / "
+                 f"@PROG@ resume)")
         return line
     return f"[{oid}] {kind.upper()} {p}"
 
@@ -497,7 +497,7 @@ def answer_gen(st, cfg, writers, order, text, reason=""):
         notify.queue(st, "pipeline",
                      f"Draft for event #{event['id']} was blocked by the text "
                      f"pipeline: {'; '.join(prepared.reasons)} — rewrite it "
-                     f"(fb2 answer again or fix and fb2 draft)", event["id"])
+                     f"(@PROG@ answer again or fix and @PROG@ draft)", event["id"])
         mirror(cfg, "draft_rejected", draft_id=did, event_id=event["id"],
                reasons=prepared.reasons)
         return R(False, 2,
@@ -550,11 +550,11 @@ def answer_gen(st, cfg, writers, order, text, reason=""):
                      f"Draft #{did} for event #{event['id']} is refused by "
                      f"{', '.join(res.block_atoms)}: {fix} — the text is what "
                      f"has to change, not the situation, and there are three "
-                     f"ways to change it: `fb2 no {did} --reason \"too long "
+                     f"ways to change it: `@PROG@ no {did} --reason \"too long "
                      f"for this platform\"` sends it back to the writer with "
-                     f"the measurement; `fb2 ok {did} --edit \"...\"` rewrites "
+                     f"the measurement; `@PROG@ ok {did} --edit \"...\"` rewrites "
                      f"it yourself (it goes back through the pipeline and the "
-                     f"platform's own check); or `fb2 ok {did} --force` if you "
+                     f"platform's own check); or `@PROG@ ok {did} --force` if you "
                      f"know better than the site this time — that one is "
                      f"allowed unless [gate] allow_block_override = false, and "
                      f"is recorded on the draft either way", event["id"])
@@ -563,17 +563,17 @@ def answer_gen(st, cfg, writers, order, text, reason=""):
                rule_hit=res.rule_hit)
         return R(False, 2,
                  "the platform will not take this text as written: " + fix +
-                 f" — the text is the problem, not the situation. `fb2 no {did} "
+                 f" — the text is the problem, not the situation. `@PROG@ no {did} "
                  f"--reason \"over the platform's limit\"` reopens this job so "
                  f"the writer can try again with the measurement in hand; "
-                 f"`fb2 ok {did} --edit \"...\"` fixes it yourself; "
-                 f"`fb2 ok {did} --force` sends it anyway if you know better "
+                 f"`@PROG@ ok {did} --edit \"...\"` fixes it yourself; "
+                 f"`@PROG@ ok {did} --force` sends it anyway if you know better "
                  f"than the site this time",
                  {"draft_id": did, "gate": "block",
                   "block_atoms": res.block_atoms, "reasons": res.reasons,
                   "rule_hit": res.rule_hit,
                   "fix": fix, "cleaned": prepared.text,
-                  "retry": f"fb2 no {did} --reason \"...\""})
+                  "retry": f"@PROG@ no {did} --reason \"...\""})
     status_map = {"ai_auto": "triaged", "ai_notify": "triaged"}
     st.set_event(event["id"], status=status_map.get(event.get("decision")
                                                     or "", "drafted"),
@@ -598,7 +598,7 @@ def answer_gen(st, cfg, writers, order, text, reason=""):
                      f"Draft #{did} for event #{event['id']} "
                      f"({event.get('author')!r}) waits for approval "
                      f"[{'; '.join(res.reasons)}]: {prepared.text[:120]} — "
-                     f"fb2 ok {did} / fb2 no {did}", event["id"])
+                     f"@PROG@ ok {did} / @PROG@ no {did}", event["id"])
         return R(True, 0, f"draft {did} held for approval: "
                           + "; ".join(res.reasons), out)
     target = Target(url=event.get("url") or "",
@@ -660,7 +660,7 @@ def approve(st, cfg, writers, draft_id, edit=None, force=False):
     if not prepared.ok:
         return R(False, 2, "the edit reintroduced a pipeline blocker: "
                            + "; ".join(prepared.reasons)
-                           + " (fb2 ok --edit ... --force to override)",
+                           + " (@PROG@ ok --edit ... --force to override)",
                  {"reasons": prepared.reasons, "cleaned": prepared.text})
 
     # M0.2 ④: the platform gets asked again, of the text that is actually about
@@ -682,7 +682,7 @@ def approve(st, cfg, writers, draft_id, edit=None, force=False):
         if not force:
             return R(False, 2,
                      "the platform will not take this text as written: " + fix
-                     + f" (fb2 ok {draft_id} --edit \"...\" to change the text, "
+                     + f" (@PROG@ ok {draft_id} --edit \"...\" to change the text, "
                      f"or --force if you know better than the site this time)",
                      {"block_atoms": forced_past, "fix": fix,
                       "cleaned": prepared.text})
@@ -691,12 +691,12 @@ def approve(st, cfg, writers, draft_id, edit=None, force=False):
                      "the platform will not take this text as written: " + fix
                      + " — and this deployment has [gate] "
                        "allow_block_override = false, so even a human has to "
-                       f"change the text: fb2 ok {draft_id} --edit \"...\". What "
-                       "that knob means: fb2 config explain "
+                       f"change the text: @PROG@ ok {draft_id} --edit \"...\". What "
+                       "that knob means: @PROG@ config explain "
                        "gate.allow_block_override",
                      {"block_atoms": forced_past, "fix": fix,
                       "cleaned": prepared.text,
-                      "hint": "fb2 config explain gate.allow_block_override"})
+                      "hint": "@PROG@ config explain gate.allow_block_override"})
     note = []
     if edit is not None:
         note.append("edited by human at approval")

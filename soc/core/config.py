@@ -138,7 +138,7 @@ def _read_toml(path):
     except Exception as e:
         if str(path).endswith("local.toml"):
             raise ValueError(f"{path}: {e} — this file is machine-written by "
-                             f"`fb2 config set`; deleting it is safe (its "
+                             f"`@PROG@ config set`; deleting it is safe (its "
                              f"settings fall back to config/config.toml)")
         raise
 
@@ -569,15 +569,28 @@ def load(config=None, state=None, data=None, env=True):
 # it would have to write TOML by hand and would flatten the explanations that
 # make it worth reading. So machine writes go to local.toml beside it, and
 # `fb2 config show` says which layer each effective value came from.
-LOCAL_HEADER = """# written by fb2 verbs (`fb2 config set`, `fb2 onboard`, `fb2 consent`).
-# Safe to hand-edit; the tool rewrites the keys it manages, so keep long
-# explanations in config/config.toml or get them on the command line with
-# `fb2 config explain <key>`.
-# Layer order: local.toml > config.toml > built-in defaults.
-# Tables merge key by key; a table or [[array]] written here REPLACES that
-# table/array from config.toml instead of appending to it.
-# Deleting this whole file is safe: every setting falls back to config.toml.
-"""
+
+
+def local_header():
+    """The comment at the top of machine-written local.toml.
+
+    This text goes into a *file*, not through `dialect.expand`, so it has to
+    ask for the program name where it is written rather than at import time.
+    The late import keeps config -> packs free of a cycle.
+    """
+    from . import dialect
+    lines = (
+        "# written by @PROG@ verbs (`@PROG@ config set`, `@PROG@ onboard`,\n"
+        "# `@PROG@ consent`). Safe to hand-edit; the tool rewrites the keys\n"
+        "# it manages, so keep long explanations in config/config.toml or\n"
+        "# get them on the command line with `@PROG@ config explain <key>`.\n"
+        "# Layer order: local.toml > config.toml > built-in defaults.\n"
+        "# Tables merge key by key; a table or [[array]] written here\n"
+        "# REPLACES that table/array from config.toml instead of appending.\n"
+        "# Deleting this whole file is safe: every setting falls back to\n"
+        "# config.toml.\n"
+    )
+    return dialect.expand(lines)
 
 
 def _toml_value(v):
@@ -646,7 +659,7 @@ def update_local(cfg, section, key, value):
     node[leaf] = value
     path = cfg.paths.local_config
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(LOCAL_HEADER + dump_toml(local), encoding="utf-8",
+    path.write_text(local_header() + dump_toml(local), encoding="utf-8",
                     newline="\n")
     return {"path": str(path), "section": section, "key": key,
             "written": value, "layer": "local.toml"}
@@ -674,7 +687,7 @@ def unset_local(cfg, section, key):
             local.pop(name, None)
     path = cfg.paths.local_config
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(LOCAL_HEADER + dump_toml(local), encoding="utf-8",
+    path.write_text(local_header() + dump_toml(local), encoding="utf-8",
                     newline="\n")
     return {"path": str(path), "section": section, "key": key,
             "removed": before, "layer": "local.toml"}

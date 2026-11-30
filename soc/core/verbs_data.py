@@ -115,9 +115,9 @@ def cmd_find(app, a):
     if hits:
         payload["next"] = [h["follow"] for h in hits[:3]]
     elif not sum(app.st.stats()["events"].values()):
-        payload["next"] = ["fb2 step --json", "fb2 notable seed"]
+        payload["next"] = ["@PROG@ step --json", "@PROG@ notable seed"]
     else:
-        payload["next"] = ["fb2 find --source drafts", "fb2 log --stream audit"]
+        payload["next"] = ["@PROG@ find --source drafts", "@PROG@ log --stream audit"]
     lines = [f"{len(hits)} hit(s) for {a.needle!r} "
              f"(sources {', '.join(sources)}"
              + (f", kind={a.kind}" if a.kind else "")
@@ -186,11 +186,11 @@ def cmd_db(app, a):
               f"retention: raw payload {r.get('events_days')}d, settled "
               f"drafts {r.get('drafts_days')}d, logs {r.get('audit_days')}d, "
               f"cap {r.get('max_db_mb')} MiB "
-              f"(0 = keep forever; `fb2 config explain retention.events_days`)",
+              f"(0 = keep forever; `@PROG@ config explain retention.events_days`)",
               f"a prune now would clear {info['prunable']['events_raw_rows']} "
               f"payload(s) ({_bytes(info['prunable']['payload_bytes'])}) and "
               f"drop {info['prunable']['draft_rows']} settled draft(s) — "
-              f"`fb2 db prune --dry-run`",
+              f"`@PROG@ db prune --dry-run`",
               f"last pruned: {info['last_prune_day'] or 'never'}"
               + ("  OVER BUDGET" if forced else ""))
         return 0
@@ -207,7 +207,7 @@ def cmd_db(app, a):
             lines = [f"a prune with retention {got['retention']} would:",
                      f"  clear {got['cleared_payloads']} raw payload(s) = "
                      f"{_bytes(got['payload_bytes'])} (skeleton rows stay, so "
-                     f"fb2 trace still works)",
+                     f"@PROG@ trace still works)",
                      f"  drop {got['deleted_drafts']} settled draft(s) "
                      f"(pending/queued drafts are never touched)"]
             for name, res in (got["logs"] or {}).items():
@@ -239,7 +239,7 @@ def cmd_db(app, a):
               f"database {_bytes(got['size_before_bytes'])} -> "
               f"{_bytes(got['size_after_bytes'])}"
               + (f"  after VACUUM: {_bytes(got.get('after_vacuum_bytes', 0))}"
-                 if a.vacuum else "  (run `fb2 db vacuum` to hand the freed "
+                 if a.vacuum else "  (run `@PROG@ db vacuum` to hand the freed "
                                   "pages back)"),
               "the prune is recorded in work.jsonl, so a later question about "
               "what went away has a timestamp on it")
@@ -269,8 +269,8 @@ def cmd_db(app, a):
                 or low.startswith("pragma")):
             die("db sql is read-only by guard: the statement must start with "
                 "SELECT, WITH or PRAGMA. For writes, use the verbs — they "
-                "know the invariants (fb2 notable upsert, fb2 scope add, "
-                "fb2 config set)", 1, reason="usage_argument")
+                "know the invariants (@PROG@ notable upsert, @PROG@ scope add, "
+                "@PROG@ config set)", 1, reason="usage_argument")
         if low.startswith("pragma") and "=" in low:
             die("db sql is read-only: PRAGMA ... = ... would change the "
                 "database (journal_mode and friends are the app's to set, not "
@@ -293,7 +293,7 @@ def cmd_db(app, a):
                   "sql": sql},
               f"{len(rows)} row(s)",
               fmt_table(data) or "(no rows)",
-              "  (read-only guard: fb2 will not write through this door)")
+              "  (read-only guard: @PROG@ will not write through this door)")
         return 0
     # `unknown <what> action` is the one family where the reason is certain
     # without reading the message: the verb exists, the sub-command does not, and
@@ -361,9 +361,9 @@ def cmd_config(app, a):
               f"({'exists' if cfg.raw_local else 'not written yet'}); it "
               f"overrides the main file key by key",
               fmt_table(shown),
-              "* = changing it puts the queue on hold until `fb2 consent show` "
-              "is read and `fb2 consent grant` is run", "one key in detail:  "
-              "fb2 config explain <key>")
+              "* = changing it puts the queue on hold until `@PROG@ consent show` "
+              "is read and `@PROG@ consent grant` is run", "one key in detail:  "
+              "@PROG@ config explain <key>")
         return 0
     if action == "set":
         try:
@@ -377,14 +377,14 @@ def cmd_config(app, a):
         _show(a, {"set": knobs.key_path(section, key), "before": before,
                   "after": value, "written": written, "guarded": entry["guarded"],
                   "why": entry["why"],
-                  "next": ("fb2 consent grant" if entry["guarded"] else "")},
+                  "next": ("@PROG@ consent grant" if entry["guarded"] else "")},
               f"{knobs.key_path(section, key)}: {_brief(before)} -> "
               f"{_brief(value)}",
               f"  written to {written['path']}",
               f"  what it does: {entry['why'][:150]}",
               "  GUARDED: this changes what gets sent, or when, or who may be "
               "touched — sends stop until you are shown the difference and "
-              "agree again (`fb2 consent show`)"
+              "agree again (`@PROG@ consent show`)"
               if entry["guarded"] else
               "  not guarded: this does not decide what gets sent, so it does "
               "not need a fresh agreement")
@@ -448,11 +448,11 @@ def cmd_config(app, a):
         by_verb = [r for r in rows if r["set_by"] == "a verb"]
         _show(a, {"changed": rows, "count": len(rows), "set_by_verb": by_verb,
                   "consent_pending": consent.state_of(cfg, app.st)["pending"]},
-              f"{len(rows)} setting(s) in use differ from the defaults fb2 was "
+              f"{len(rows)} setting(s) in use differ from the defaults tool was "
               f"built with; {len(by_verb)} of them were set by a verb "
               f"(config/local.toml):",
               fmt_table(rows) or "(nothing differs from the built-in defaults)",
-              "compare against what a person agreed to: `fb2 consent show`")
+              "compare against what a person agreed to: `@PROG@ consent show`")
         return 0
     die(f"unknown config action {action}", 1, reason="usage_argument")
 
@@ -506,7 +506,7 @@ def _config_one(app, a, section, key):
                "guarded": entry.get("guarded"), "why": entry.get("why"),
                "readers": entry.get("readers"), "layer": knobs.layer(cfg, section, key),
                "written_in": knobs.source_path(cfg, section, key),
-               "set_command": f"fb2 config set {path} <value>",
+               "set_command": f"@PROG@ config set {path} <value>",
                "choices": entry.get("choices") or []}
     payload.update(extra)
     _show(a, payload,
@@ -520,7 +520,7 @@ def _config_one(app, a, section, key):
              else f"   type: {entry.get('type')}"),
           f"  where it came from: {payload['layer']} ({payload['written_in']})",
           f"  which code reads it: {entry.get('readers')}",
-          "  needs your agreement when it changes: YES — `fb2 consent show` "
+          "  needs your agreement when it changes: YES — `@PROG@ consent show` "
           "will list it as a guarded change" if entry.get("guarded")
           else "  needs your agreement when it changes: no",
           f"  to change it: {payload['set_command']}"
@@ -577,8 +577,8 @@ def cmd_consent(app, a):
                              f"{'enabled' if c['enabled'] else 'paused'}")
             lines += _guarded_lines(snap)
             lines.append("")
-            lines.append("agree to exactly this:  fb2 consent grant   "
-                         "(or `fb2 consent grant --note \"why you agreed\"`)")
+            lines.append("agree to exactly this:  @PROG@ consent grant   "
+                         "(or `@PROG@ consent grant --note \"why you agreed\"`)")
         elif not changed:
             lines += [f"in force: agreed {human_ts(state['granted_at'], cfg.tz)}"
                       f" on day {state['granted_day']} "
@@ -601,9 +601,9 @@ def cmd_consent(app, a):
                 "",
                 *consent.format_changes(changed),
                 "",
-                "agree to the new state:  fb2 consent grant --note \"what you "
+                "agree to the new state:  @PROG@ consent grant --note \"what you "
                 "changed and why\"" if state["dry_run"] else
-                "no further action needed (`fb2 consent grant` will also "
+                "no further action needed (`@PROG@ consent grant` will also "
                 "re-baseline the fingerprint)"]
         _show(a, {**state, "changed": changed, "snapshot": snap,
                   "track_record": tr}, *lines)
@@ -620,7 +620,7 @@ def cmd_consent(app, a):
             lines += ["", "what this changes relative to the previous "
                           "agreement:", *consent.format_changes(got["changed"])]
         lines += ["", "dry run is now off unless [write] no_send is set; "
-                      "`fb2 status` shows dry_run_reasons"]
+                      "`@PROG@ status` shows dry_run_reasons"]
         _show(a, got, *lines)
         return 0
     if action == "revoke":
@@ -659,7 +659,7 @@ def _guarded_lines(snap):
             continue
         rows.append(f"  {path:34} = {_brief(snap[path])}")
     return (["", "what it would do under these settings:"] + rows[:28]
-            + ([f"  ... {len(rows) - 28} more guarded settings (fb2 config "
+            + ([f"  ... {len(rows) - 28} more guarded settings (@PROG@ config "
                 f"show)"] if len(rows) > 28 else []))
 
 
@@ -754,7 +754,7 @@ def cmd_onboard(app, a):
     payload = {"applied": did, "skipped": skipped, "doctor_ok": rep["ok"],
                "problems": rep["problems"], "warnings": rep["warnings"],
                "asks": asks,
-               "next": asks[:1] or ["fb2 step --json"]}
+               "next": asks[:1] or ["@PROG@ step --json"]}
     _show(a, payload,
           *([f"{line}" for line in did] or ["(nothing to apply — all of it "
                                             "was already set)"]),
@@ -767,7 +767,7 @@ def cmd_onboard(app, a):
           "",
           *(["still needs you:"] + [f"  {i + 1}. {ask}" for i, ask in
                                     enumerate(asks)] if asks
-             else ["nothing else is waiting: `fb2 step --json` runs the first "
+             else ["nothing else is waiting: `@PROG@ step --json` runs the first "
                    "round"]))
     return 0 if rep["ok"] else 1
 
@@ -804,7 +804,7 @@ def register(sub, common):
       (("--kind", {"default": "", "help": "post | comment | reply_to_self | "
                                           "notification | person"}),),
       (("--container", {"default": "", "help": "container key, e.g. "
-                                               "groups/1234 (see fb2 scope "
+                                               "groups/1234 (see @PROG@ scope "
                                                "list)"}),),
       (("--author", {"default": ""}),),
       (("--since", {"default": "", "help": "7d / 36h / 45m / a date / 3 天前"}),),
@@ -814,7 +814,7 @@ def register(sub, common):
 
     v("log", cmd_log, "query the append-only streams (sends, work orders, "
       "agreements) instead of grepping them",
-      (("--event", {"default": "", "help": "exact event name; `fb2 log "
+      (("--event", {"default": "", "help": "exact event name; `@PROG@ log "
                                            "--events` lists the names"}),),
       (("--events", {"action": "store_true", "help": "print the event "
                                                      "vocabulary with counts "
@@ -878,7 +878,7 @@ def register(sub, common):
                                  "falls back to config.toml")
     p.add_argument("key")
     nsub(csub, "diff", help="what this deployment changed relative to what "
-                            "fb2 ships")
+                            "@PROG@ ships")
     cp.set_defaults(func=cmd_config)
 
     sp2 = sub.add_parser("consent", parents=[common], help="the agreement that "
@@ -909,7 +909,7 @@ def register(sub, common):
       (("--risk", {"default": "normal", "choices": ("normal", "high")}),),
       (("--note", {"default": "", "help": "what this container is, for your "
                                           "own future self"}),),
-      (("--persona", {"default": "", "help": "activate a preset now (fb2 "
+      (("--persona", {"default": "", "help": "activate a preset now (@PROG@ "
                                              "persona list)"}),),
       (("--goal", {"default": ""}),),
       (("--set", {"action": "append", "help": "key=value, any config knob "

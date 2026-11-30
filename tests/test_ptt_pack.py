@@ -742,3 +742,7 @@ def test_a_dry_run_on_ptt_says_pushed_not_clicked(ptt_pack, tmp_path, capsys):
     said = r.out + r.err
     assert "nothing was pushed" in said, said
     assert "clicked" not in said, said
+    # D9's second half: even the lines `step` prints itself, and argparse's
+    # own help, have to speak the voice the operator is listening to.
+    assert "%PROG%" not in said and "@PROG@" not in said, said
+    assert "ptt answer" in said and "fb2 answer" not in said, said

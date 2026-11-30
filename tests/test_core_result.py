@@ -1359,3 +1359,46 @@ def test_a_recommended_command_carries_the_voice_in_force(capsys):
         assert "%PROG%" not in said, said
     finally:
         dialect.bind(None, flag=None, json_out=False)
+
+
+def test_argparse_help_also_speaks_the_name_that_was_typed(capsys):
+    """D9's last half: help is printed by argparse, before `dialect.show`.
+
+    `%PROG%` cannot be used there — argparse reads `%` as its own formatting —
+    so the literals use `@PROG@` and `build_parser` fills it while it builds the
+    tree. A person who typed `ptt --help` must not be told to run `fb2 step`.
+    """
+    import contextlib
+    import io
+
+    for name in ("fb2", "ptt", "soc"):
+        parser = cli.build_parser(name)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                parser.parse_args(["--help"])
+            except SystemExit:
+                pass
+        text = buf.getvalue()
+        flat = " ".join(text.split())   # argparse wraps lines mid-command
+        assert "@PROG@" not in text, (name, text[:200])
+        assert "%PROG%" not in text, (name, text[:200])
+        assert f"usage: {name} " in text, (name, text[:200])
+        assert f"`{name} step`" in flat, (name, flat[:200])
+        for other in ("fb2", "ptt", "soc"):
+            if other != name:
+                # The `--dialect` help legitimately names the other voices;
+                # only a command recommendation is held to the typed name.
+                assert f"`{other} step`" not in flat, (name, other)
+
+    class _A:
+        json = False
+        cmd = "doctor"
+
+    try:
+        dialect.bind(None, flag=PTT, json_out=False)
+        dialect.show(_A(), None, "then run @PROG@ consent show")
+        assert capsys.readouterr().out.strip() == \
+            "then run ptt consent show"
+    finally:
+        dialect.bind(None, flag=None, json_out=False)

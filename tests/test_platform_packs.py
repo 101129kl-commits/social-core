@@ -922,42 +922,21 @@ _INSTRUCTION = re.compile(r"\bfb2 [a-z]")
 PROG_CLEAN = ("cli.py", "consent.py", "doctor.py", "observe.py", "persona.py",
               "step.py")
 
-# The remaining debt: measured, file by file, with the reason each is tolerated
-# and the count it is allowed at. Checked both ways — silence is not permission
-# (M2's first knife learned that a paid-off row becomes a licence for the next
-# violation), and a file may neither grow past its number nor quietly join the
-# list. `paths.py` is deliberately absent: it mentions fb2 in prose, which is a
-# sentence about the tool, not a thing it tells anybody to type.
-PROG_DEBT = {
-    "verbs_data.py": (29, "verb help text; argparse prints it, not"
-                          " `dialect.show`, so it needs the `prog` argument"),
-    "verbs_setup.py": (18, "verb help text, same reason"),
-    "flow.py": (22, "work-order prose naming fb2's verbs"),
-    "knobs.py": (7, "knob help; the sentences are built where the knob table"
-                    " is read"),
-    "state.py": (6, "audit and log hints naming fb2's verbs"),
-    "writers.py": (4, "binding diagnostics naming fb2's verbs"),
-    "notify.py": (2, "digest text naming fb2's verbs"),
-    "upkeep.py": (2, "retention hints naming fb2's verbs"),
-    "config.py": (2, "config diagnostics naming fb2's verbs"),
-    "dialect.py": (2, "prose about the voices themselves; naming fb2 there is"
-                      " the subject, not an instruction"),
-    "scout.py": (1, "one hint naming fb2's verbs"),
-}
+# No debt left (D9 second half). The scan is bidirectional: a new file that
+# starts naming one voice in what it tells somebody to type fails here, and a
+# paid-off row left behind also fails. `paths.py` is still absent because its
+# fb2 mentions are prose about the tool, not instructions.
+PROG_DEBT = {}
 
 
 def _parser_help_lines(path):
-    """Line numbers owned by `build_parser`, when a file defines one.
+    """Nothing is excluded now: help text is clean too.
 
-    argparse writes its own help, so the print-time placeholder never sees it:
-    those strings must be built from the `prog` argument instead, which is a
-    separate knife (M2 4-b). Excluding them here is a scope statement, and it
-    is checked, not assumed.
+    There was a time when argparse's own strings were outside this scan and
+    registered as debt. D9 paid it by filling `@PROG@` in `build_parser`, so
+    the scan can cover every executable string again — the longer line is the
+    point, not a convenience.
     """
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "build_parser":
-            return set(range(node.lineno, (node.end_lineno or 0) + 1))
     return set()
 
 

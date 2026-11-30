@@ -161,11 +161,14 @@ soc.core` 刻意不帶自己的語音，所以 pack 的宣告才有事做。
 仍是 rc 0。argparse 在語音階梯讀到設定之前就退出，所以 `main` 只用
 旗標、環境與指令名這幾層決定抱怨的數字與格式。
 
-核心推薦你打什麼指令時，句子裡寫 `%PROG%`，由 `dialect.expand()` 在
-**列印那一刻**填入目前語音的程式名；字串常數在模組載入時還不知道語音，
-提早填入就會把 `fb2` 凍進 PTT 的領導。argparse 自己印的 `--help` 吃不到
-這個機制，必須由 `build_parser(prog)` 合成；仍有這類債的檔案與數量
-登記在 `tests/test_platform_packs.py` 的 `PROG_CLEAN` / `PROG_DEBT`。
+核心推薦你打什麼指令時，句子裡寫 `%PROG%` 或 `@PROG@`，由
+`dialect.expand()` 在**列印那一刻**填入目前語音的程式名；字串常數在模組
+載入時還不知道語音，提早填入就會把 `fb2` 凍進 PTT 的答覆。
+argparse 自己印的 `--help` 吃不到 `%`（那是它自己的格式化字元），
+所以 help literal 用 `@PROG@`，由 `build_parser(prog)` 在建立 parser
+後遞迴填入。`step` 自己有 printer，也要先 expand 再印。
+`tests/test_platform_packs.py` 的 `PROG_CLEAN` / `PROG_DEBT` 是這件事的
+雙向帳簿；現在 `PROG_DEBT` 是空的，掃描線連 argparse help 都查。
 
 ## 4. 工作單
 

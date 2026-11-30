@@ -280,10 +280,20 @@ def round_result(out, verb="step"):
             "affected", verb=verb,
             backoff_hint_s=scout.get("backoff_hint_s"),
             next_action=result.next_action(
-                "fb2", "digest", why="stop patrolling today; the send queue "
-                                    "keeps draining on its own schedule"),
+                dialect.prog(), "digest",
+                why="stop patrolling today; the send queue keeps draining on "
+                    "its own schedule"),
             data={"stop_kind": "budget"})
     return result.ok(verb=verb)
+
+
+def _say(message):
+    """One rendered line: fill program-name tokens at print time.
+
+    `step` has its own printer (one round, one document, no second verb),
+    so it has to do what `dialect.show` does for every other verb.
+    """
+    print(dialect.expand(message))
 
 
 def _print_round(out, json_out=False, quiet=False):
@@ -291,14 +301,15 @@ def _print_round(out, json_out=False, quiet=False):
     if json_out:
         payload = dialect.payload_for(out, json_out=True, verb="step",
                                       res=round_result(out))
-        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        _say(json.dumps(dialect.expand(payload), ensure_ascii=False,
+                        indent=2, default=str))
         dialect.mark_printed()          # this round has now spoken: a fault
                                         # afterwards must not talk over it
         return
     s = out.get("scout") or {}
     dialect.mark_printed()              # the human rendering counts as speaking
     if not quiet:
-        print(f"scout: new events {s.get('events_new', 0)}, orders "
+        _say(f"scout: new events {s.get('events_new', 0)}, orders "
               f"{s.get('orders_opened', 0)}, ignored {s.get('ignored', 0)}, "
               f"errors {'; '.join(s.get('errors') or []) or 'none'}")
     d = out.get("drain") or {}
@@ -309,7 +320,7 @@ def _print_round(out, json_out=False, quiet=False):
         # exists to prevent. fb2 still hears "exit 5", which is what its docs and
         # its skill file promise.
         stop_rc = dialect.exit_code(round_result(out))
-        print(f"  reads stopped: {s['stopped']} "
+        _say(f"  reads stopped: {s['stopped']} "
               f"(kind={s.get('stop_kind') or '?'}; exit {stop_rc} means stop "
               f"reading today)")
     qd = ", ".join(f"{k}={v}" for k, v in (d.get("queue_delta") or {}).items()
@@ -319,25 +330,25 @@ def _print_round(out, json_out=False, quiet=False):
     more = f" (+{int(wait['wait_s'])}s)" if wait.get("wait_s") else ""
     if wait.get("reason"):
         more += f" [{wait['reason']}]"
-    print(f"drain: sent {d.get('sent', 0)}"
+    _say(f"drain: sent {d.get('sent', 0)}"
           + (f", queue moved: {qd}" if qd else "")
           + f"; waiting: {state}{more}")
     if out.get("dry_run"):
         # say it out loud even when there are no findings: "why did nothing
         # go out today" should never require reading a JSON payload
-        print(f"  DRY RUN, nothing was {packs.nouns()['send_past']}: "
+        _say(f"  DRY RUN, nothing was {packs.nouns()['send_past']}: "
               f"{'; '.join(out.get('dry_run_reasons') or [])[:160]}")
     for o in out.get("orders") or []:
-        print(flow.order_line(o))
+        _say(flow.order_line(o))
     for p in out.get("pending_drafts") or []:
-        print(f"[{p['draft_id']}] DRAFT #{p['draft_id']} waiting for approval"
+        _say(f"[{p['draft_id']}] DRAFT #{p['draft_id']} waiting for approval"
               f" ({p['waiting_s'] // 3600}h, {(p['reasons'] or ['?'])[0]}): "
               f"{p['text'][:70]}")
     for n in out.get("notifications") or []:
-        print(f"[{n['id']}] NOTIFY ({n['kind']}): {(n['text'] or '')[:90]}")
+        _say(f"[{n['id']}] NOTIFY ({n['kind']}): {(n['text'] or '')[:90]}")
     if not (out.get("orders") or out.get("pending_drafts")
             or out.get("notifications")):
-        print("(nothing to do)")
+        _say("(nothing to do)")
     fnd = out.get("findings") or []
     if fnd:
-        print(f"risk: {len(fnd)} finding(s): {' | '.join(fnd[:5])}")
+        _say(f"risk: {len(fnd)} finding(s): {' | '.join(fnd[:5])}")

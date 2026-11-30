@@ -129,7 +129,10 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   不再說「nothing is clicked」；`nouns()` 多了 `send_past` /
   `send_gerund` 兩個槽，Facebook 給 clicked/clicking、PTT 給
   pushed/pushing、不宣告的拿 sent/sending。掃描線也加長了。
-- **後半待做**：argparse 自己印的 help 與 `knobs.py` 的旋鈕說明吃不到
-  `%PROG%`，要從 `build_parser(prog)` 的 `prog` 參數合成。
-  現況登記在 `tests/test_platform_packs.py` 的 `PROG_DEBT`
-  （11 檔、95 句，逐檔附數量與理由）。
+- **後半（程式名）已完成**：argparse 自己印的 help 吃不到 `%PROG%`
+  （`%` 是 argparse 自己的格式化字元），所以那些 literal 改用
+  `@PROG@`，由 `build_parser(prog)` 在建立 parser 之後遞迴填入；
+  `dialect.expand()` 也認識同一個 token，因此 knob 說明、JSON payload、
+  `die()` 的 stderr 與 `step` 自己的 printer 都跟著語音走。
+  `PROG_DEBT` 清空，掃描線現在連 help 都查。
+- **這項到此收齊**；剩下的 M2 尾巴只有 persona / goal 對接共用 personas。

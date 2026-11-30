@@ -22,21 +22,21 @@ def cmd_init(app, a):
     if not pid and a.preset:
         pid = persona.use(cfg, st, a.preset)["id"]
     bound = cfg.read_provider("feed")
-    steps = ["  1. fb2 doctor                 # what is missing, in order",
-             "  2. fb2 login" + ("" if bound == "browser" else
+    steps = ["  1. @PROG@ doctor                 # what is missing, in order",
+             "  2. @PROG@ login" + ("" if bound == "browser" else
                                  f"   (not needed: [read] feed = {bound}; "
                                  f"tokens come from env vars)"),
-             "  3. fb2 scope add <url>   # one container you own or joined",
-             "  4. fb2 persona use <preset>   (fb2 persona list)",
-             "  5. fb2 goal set \"one sentence\"",
-             "  6. fb2 consent show          # read it, then `fb2 consent "
+             "  3. @PROG@ scope add <url>   # one container you own or joined",
+             "  4. @PROG@ persona use <preset>   (@PROG@ persona list)",
+             "  5. @PROG@ goal set \"one sentence\"",
+             "  6. @PROG@ consent show          # read it, then `@PROG@ consent "
              "grant`:",
              "                               # until somebody agrees, the "
              "deployment",
              "                               # rehearses and nothing gets "
              + packs.nouns()["send_past"],
-             "  7. fb2 step"]
-    one_call = ("     instead of 3-6 in one call: fb2 onboard --url <url> "
+             "  7. @PROG@ step"]
+    one_call = ("     instead of 3-6 in one call: @PROG@ onboard --url <url> "
                 "--persona <preset> \\\n       --goal \"...\" --consent "
                 "\"what you read\" --live")
     _show(a, {"db": str(cfg.paths.db), "seeded_notables": seeded,
@@ -44,7 +44,7 @@ def cmd_init(app, a):
               "state": str(cfg.paths.state), "read": dict(cfg.read),
               "write": dict(cfg.write),
               "local_layer": str(cfg.paths.local_config),
-              "consent": ("required — nothing will be sent until `fb2 consent "
+              "consent": ("required — nothing will be sent until `@PROG@ consent "
                           "grant`" if cfg.consent.get("require", True)
                           else "optional ([consent] require = false)")},
           f"config: {cfg.paths.config}",
@@ -57,7 +57,7 @@ def cmd_init(app, a):
           f"state is disposable: delete {cfg.paths.state} to start over "
           f"(logins,\npersonas and the consent ledger live there too). "
           f"{cfg.paths.local_config}\nis the machine-written settings layer: "
-          f"`fb2 config set` writes it, init does not.")
+          f"`@PROG@ config set` writes it, init does not.")
     return 0
 
 
@@ -100,8 +100,9 @@ def cmd_doctor(app, a):
         verdict = result.ok(
             verb="doctor",
             next_action=result.next_action(
-                "fb2", "status", why="nothing is waiting on you; this is a "
-                                    "health report, not an ask"))
+                dialect.prog(), "status",
+                why="nothing is waiting on you; this is a health report, not "
+                    "an ask"))
     else:
         verdict = result.soft("deployment_broken",
                               f"{len(res['problems'])} problem(s), "
@@ -131,8 +132,8 @@ def _na_first(res):
         words = words[1:]
     if words[:1] == ["-m"]:
         words = words[2:]
-    return result.next_action(words[0] if words else "fb2", *words[1:],
-                              why=str(item.get("why") or ""))
+    return result.next_action(words[0] if words else dialect.prog(),
+                              *words[1:], why=str(item.get("why") or ""))
 
 
 # -------------------------------------------------------------------- login
@@ -244,7 +245,7 @@ def cmd_persona(app, a):
         row = persona.use(cfg, st, a.id)
         _show(a, {"persona": row["id"], "goal": ""},
               f"persona is now {row['id']} ({row['name']}); the old goal was "
-              f"cleared — set the new one with `fb2 goal set \"...\"`")
+              f"cleared — set the new one with `@PROG@ goal set \"...\"`")
         return 0
     if a.action == "show":
         pid, data, problems = persona.active_persona(cfg, st)
@@ -282,7 +283,7 @@ def cmd_persona(app, a):
             persona.use(cfg, st, a.id)
         _show(a, {"id": a.id, "path": str(path), "problems": bad},
               f"wrote {path}" + (f"; persona is now {a.id}" if a.use
-                                 else f"\n  activate it with `fb2 persona "
+                                 else f"\n  activate it with `@PROG@ persona "
                                       f"use {a.id}`"))
         return 0
     if a.action == "style":
@@ -369,7 +370,7 @@ def cmd_notable(app, a):
         kept = st.merge_notables(a.from_id, a.into_id, a.evidence)
         if not kept:
             die(f"merge needs two existing, different record ids "
-                f"(#{a.from_id} -> #{a.into_id}); `fb2 notable list` shows "
+                f"(#{a.from_id} -> #{a.into_id}); `@PROG@ notable list` shows "
                 f"them", 1, reason="usage_argument")
         _show(a, {"merged": [a.from_id, a.into_id], "kept": kept},
               f"merged #{a.from_id} into #{kept} (one name, one record: "
@@ -380,7 +381,7 @@ def cmd_notable(app, a):
         _show(a, got,
               f"wrote {got['rows']} {got['format']} row(s) to {got['path']}",
               "  the header matches data/notables_seed.csv, so you can edit it "
-              "in a spreadsheet and `fb2 notable import` it back without "
+              "in a spreadsheet and `@PROG@ notable import` it back without "
               "losing the evidence column — which is how the seed lost it in "
               "the first place")
         return 0
@@ -389,7 +390,7 @@ def cmd_notable(app, a):
         lines = [f"{got['path']}: {got['total']} row(s) — {got['added']} new, "
                  f"{got['updated']} updated, {got['unchanged']} already like "
                  f"this",
-                 "  an import never deletes anything: `fb2 notable delete` and "
+                 "  an import never deletes anything: `@PROG@ notable delete` and "
                  "`merge` are decisions, not a side effect of a file"]
         for why in (got["bad"] or [])[:10]:
             lines.append(f"  refused: {why}")
@@ -414,12 +415,13 @@ def cmd_notable(app, a):
                           "they_said": trunc(r["sample"], 40)}
                          for r in rows])
               or "(nobody shows up that often — your scope may be new, or the "
-                 "window is too short: `fb2 notable suggest --days 90`)",
-              *(f"  if they are somebody: fb2 notable upsert \"{trunc(r['author'] or r['author_norm'], 30)}\" "
+                 "window is too short: `@PROG@ notable suggest --days 90`)",
+              *(f"  if they are somebody: @PROG@ notable upsert "
+                 f"\"{trunc(r['author'] or r['author_norm'], 30)}\" "
                 f"--status watch --evidence \"seen {r['events']}x in "
                 f"{r['containers']} container(s) over the last {a.days}d\""
                 for r in rows[:6]),
-              "  fb2 only counted and quoted: whether that person is a public "
+              "  the tool only counted and quoted: whether that person is a public "
               "figure is your call, and only `--status notable/public_person"
               "` with evidence forces a manual verdict")
         return 0

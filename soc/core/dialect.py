@@ -107,9 +107,9 @@ TABLE = {
         "meaning": "the caller asked wrong: unknown verb or action, a value "
                    "outside its choices, a missing argument",
         FB2: 1, PTT: 4, CORE: 4,
-        "fb2_note": ("one line on stderr naming the right spelling — fb2 has "
-                     "always exited 1 for a bad verb or flag, and its exit-code "
-                     "table never had a code for this at all"),
+        "fb2_note": ("one line on stderr naming the right spelling — the "
+                     "shipped voice has always exited 1 for a bad verb or flag, "
+                     "and its exit-code table never had a code for this at all"),
         "ptt_note": "usage, bad arguments",
     },
     result.BUDGET: {
@@ -126,7 +126,7 @@ TABLE = {
 # without sprinkling `if voice == ...` through 30 verbs.
 VOICES = {
     FB2: {
-        "label": "fb2 (the shipped accent: 30 verbs, rc 0/1/2/5, domain-shaped "
+        "label": "the shipped accent: 30 verbs, rc 0/1/2/5, domain-shaped "
                  "payloads, additive keys only)",
         "wraps": False,          # payloads stay exactly as the verbs wrote them
         "rc_in_payload": True,   # the three verbs that already embed rc do keep
@@ -581,8 +581,8 @@ def bind(cfg, *, flag=None, json_out=False, env=None, script_default=None):
         # stderr all say what was refused and how to fix it.
         err = DialectError(
             f"output dialect {want!r} (from {source}) is not one of "
-            f"{', '.join(known())}. `fb2 status` prints which voices exist and "
-            f"`fb2 config explain output.dialect` says what choosing one "
+            f"{', '.join(known())}. `status --json` prints which voices exist "
+            f"and `config explain output.dialect` says what choosing one "
             f"changes.")
         err.viable = _fallback(cfg, skip=(source,), env=env, json_out=json_out,
                                script_default=script_default)
@@ -656,10 +656,15 @@ def cmd(rest):
 
 
 PROG_TOKEN = "%PROG%"
+# argparse writes its own help, before `expand` can see any string. Those
+# literals use a token without `%` (argparse treats `%` as its own formatting),
+# and `build_parser` fills it with the name somebody typed. The same token is
+# accepted here so a sentence built for help can also travel as a payload.
+PROG_TOKEN_HELP = "@PROG@"
 
 
 def expand(obj):
-    """Fill every `%PROG%` placeholder in something about to be shown.
+    """Fill every program-name placeholder in something about to be shown.
 
     A core sentence that names a command cannot ask `prog()` where it is
     written: most of those sentences are module-level constants, built while
@@ -673,7 +678,7 @@ def expand(obj):
     fb2 deployment reads exactly what it always read.
     """
     if isinstance(obj, str):
-        return obj.replace(PROG_TOKEN, prog())
+        return obj.replace(PROG_TOKEN, prog()).replace(PROG_TOKEN_HELP, prog())
     if isinstance(obj, dict):
         return {k: expand(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):

@@ -82,7 +82,7 @@ REGISTRY_ONLY_SECTIONS = ("platform", "output")
 # Derived from the registry for the same reason TOP_LEVEL now is: a section that
 # is missing from a hand-written list is not reported as unknown, it is reported
 # as a *top-level typo*, and the operator's `[ptt] min_push_gap_s = 45` line
-# becomes "fb2 has no such setting" — a complaint about a setting that does
+# becomes "the core has no such setting" — a complaint about a setting that does
 # exist, which is worse than silence.
 
 
@@ -338,7 +338,7 @@ TABLE = {
         "out_of_window_action": k(
             STR, "what happens to work that falls outside active_hours: "
                  "'wait' postpones it to the next opening without burning a "
-                 "send attempt (what fb2 does; a blocked round would never "
+                 "send attempt (the shipped behaviour; a blocked round would never "
                  "return), 'require_human' hands it to a person (what PTT "
                  "quiet hours do, because a push cannot be taken back)", True,
             "soc/core/pacer.py, soc/core/shared/queue/runner.py",
@@ -417,10 +417,10 @@ TABLE = {
                                         "Big5 byte limit, a reply missing a "
                                         "board's required [類別] prefix — may a "
                                         "human still force that one send with "
-                                        "`fb2 ok --force`? true = yes, and the "
+                                        "`@PROG@ ok --force`? true = yes, and the "
                                         "override is written on the draft, quoted "
                                         "in the notification and mirrored into "
-                                        "the log, so `fb2 trace d<id>` can show a "
+                                        "the log, so `@PROG@ trace d<id>` can show a "
                                         "fortnight later who overruled which "
                                         "rule; false = the site's rule is absolute "
                                         "here and even a human has to change the "
@@ -489,7 +489,7 @@ TABLE = {
                               "keep. 0 = keep forever", False, STATE_MOD,
                         "days"),
         "max_db_mb": k(MB, "if the database grows past this, the next round "
-                           "prunes harder and says so in `fb2 status`. 0 = "
+                           "prunes harder and says so in `@PROG@ status`. 0 = "
                            "never prune by size (the file only grows); set it "
                            "high to keep the history and accept the disk",
                       False, STATE_MOD, "MiB"),
@@ -506,7 +506,7 @@ TABLE = {
         **{"no_send": k(BOOL, "the tool-wide dry run: patrol, gate, queue and "
                               "pace exactly as configured, but nothing is "
                               "sent. This is the first-week switch, and it "
-                              "is also what you get for free until `fb2 "
+                              "is also what you get for free until `@PROG@ "
                               "consent grant`", True, "soc/core/writers.py")}),
 }
 
@@ -1087,7 +1087,7 @@ def value_problem(want, value, entry=None, section=""):
         # which reads as "the tool went quiet", not as "one dial is off"
         return (f"names no platform this build can load: {value!r}. known: "
                 f"{', '.join(sorted(packs.known())) or '(none)'} — fix it with "
-                f"`fb2 config set platform id <one of those>`")
+                f"`@PROG@ config set platform id <one of those>`")
     is_bool = isinstance(value, bool)
     if want == BOOL:
         return None if is_bool else f"is a switch: write true or false, not {value!r}"
@@ -1153,7 +1153,7 @@ def value_problem(want, value, entry=None, section=""):
             from zoneinfo import ZoneInfo
             ZoneInfo(value)
         except Exception:
-            return (f"{value!r} is not a timezone fb2 can load. A bad [tz] "
+            return (f"{value!r} is not a timezone the tool can load. A bad [tz] "
                     f"used to pass silently: the daily cap and the send "
                     f"window then obey the host clock, not the one you "
                     f"configured")
@@ -1189,7 +1189,7 @@ def problems(cfg):
                                              cutoff=0.6)
             hints.append(f"{key}" + (f" (did you mean {near[0]}?)" if near
                                      else ""))
-        bad.append(f"top-level key(s) {', '.join(hints)} — fb2 has no such "
+        bad.append(f"top-level key(s) {', '.join(hints)} — the core has no such "
                    f"setting, so this is a line that silently does nothing "
                    f"(legal top level: {', '.join(sorted(legal))})")
     # values a person actually wrote down: the defaults are sane by

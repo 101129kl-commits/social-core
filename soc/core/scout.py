@@ -98,7 +98,7 @@ class Scout:
         containers = [c for c in self.st.containers(enabled_only=True)
                       if not only_containers or c["id"] in only_containers]
         if not containers:
-            out["skipped"].append({"why": "scope is empty — fb2 scope add "
+            out["skipped"].append({"why": "scope is empty — @PROG@ scope add "
                                           "<url> (a container you own or "
                                           "have joined)"})
         # Which container gets visited first is itself a signature: the same

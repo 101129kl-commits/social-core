@@ -39,10 +39,10 @@ def _capability_note(kind, provider_name):
                   "[write] post to api, or keep that page out of scope")
     elif kind == "react":
         advice = ("a reaction needs api (Graph token): bind [write] react to "
-                  "api, or leave it unbound and fb2 refuses politely")
+                  "api, or leave it unbound and @PROG@ refuses politely")
     else:
         advice = ("bind the purpose to a provider that can do it, or leave it "
-                  "unbound so fb2 refuses loudly instead of guessing")
+                  "unbound so @PROG@ refuses loudly instead of guessing")
     return (f"cannot do {kind}: {provider_name} is bound by [write] {key} "
             f"but has no {kind} action; {advice}")
 
@@ -158,9 +158,9 @@ class Writers:
         if table.get(key):
             return True, key, "in scope"
         if key in table:
-            return False, key, f"container {key} is paused (fb2 scope on {key})"
+            return False, key, f"container {key} is paused (@PROG@ scope on {key})"
         return False, key, (f"container {key} is not in scope — add it with "
-                            f"`fb2 scope add <url>` (acting outside your "
+                            f"`@PROG@ scope add <url>` (acting outside your "
                             f"joined/owned containers is the one thing this "
                             f"stack refuses to do)")
 

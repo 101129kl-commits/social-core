@@ -200,7 +200,7 @@ def _status_result(d, verb="status"):
         return result.soft("deployment_broken", "; ".join(problems), data=d,
                            verb=verb,
                            next_action=result.next_action(
-                               "fb2", "doctor",
+                               dialect.prog(), "doctor",
                                why="the punch list, in the order that fixes "
                                    "things"))
     return result.ok(data=d, verb=verb)
@@ -523,6 +523,34 @@ def cmd_resume(app, a):
 
 
 # ------------------------------------------------------------------ plumbing
+def _expand_help(parser, prog):
+    """Fill `@PROG@` in argparse's own text, recursively.
+
+    `dialect.expand` runs when a verb prints, but `--help` is written by
+    argparse before any verb runs. A help literal therefore cannot use
+    `%PROG%`: argparse would try to format it as `%(...)s` and fail. It uses
+    the `@`-token instead, and this walks the tree once, after construction,
+    so every usage line and help paragraph names the command the person typed.
+    """
+    token = dialect.PROG_TOKEN_HELP
+
+    def fill(value):
+        return value.replace(token, prog) if isinstance(value, str) else value
+
+    parser.description = fill(parser.description)
+    parser.epilog = fill(parser.epilog)
+    for action in parser._actions:
+        action.help = fill(action.help)
+        choices = getattr(action, "choices", None)
+        if isinstance(choices, dict):
+            for child in choices.values():
+                if hasattr(child, "_actions"):
+                    _expand_help(child, prog)
+    for group in parser._action_groups:
+        group.title = fill(group.title)
+        group.description = fill(group.description)
+
+
 def build_parser(prog="fb2"):
     """The argument tree, named after the command somebody typed.
 
@@ -564,10 +592,10 @@ def build_parser(prog="fb2"):
     # `status` reports which of those won — because "the JSON changed shape" is
     # only puzzling when nobody can say who chose the shape.
     g.add_argument("--dialect", default=argparse.SUPPRESS, metavar="VOICE",
-                   help="output voice: fb2 (default, the shipped accent), ptt "
+                   help="output voice: `fb2` (default, the shipped accent), ptt "
                         "(the PTT envelope), or core (neutral: the core's own "
                         "rc, unmapped, with reason_code). The rc mapping lives "
-                        "in one table; `fb2 config explain output.dialect "
+                        "in one table; `@PROG@ config explain output.dialect "
                         "--json` prints it")
     ap = argparse.ArgumentParser(
         prog=prog, parents=[common],
@@ -677,6 +705,7 @@ def build_parser(prog="fb2"):
 
     verbs_setup.register(sub, common)
     verbs_data.register(sub, common)
+    _expand_help(ap, prog)
     return ap
 
 
@@ -927,14 +956,14 @@ def main(argv=None, *, script_voice=None):
             res = result.build("pack_cannot_load", str(e),
                                verb=getattr(args, "cmd", "") or "",
                                next_action=result.next_action(
-                                   "fb2", "status", why="which platform is in "
+                                   prog, "status", why="which platform is in "
                                                        "force, and what it could "
                                                        "switch to"))
         except LockHeld as e:
             res = result.build("lock_held", str(e),
                                verb=getattr(args, "cmd", "") or "",
                                next_action=result.next_action(
-                                   "fb2", "status",
+                                   prog, "status",
                                    why="another round holds the lock; nothing "
                                        "here double-taps the same patrol"))
         except KeyboardInterrupt:

@@ -21,12 +21,12 @@ status / trace。
 |---|---|
 | M0 / M0.2 | 完成 |
 | M1 | 抓取、工作單、推播寫入與回讀離線完成；實機寫入待 D7 |
-| M2 | pack 檢查行、prompt 名詞、工具動詞、`%PROG%` 與動作動詞已做；argparse / knob help 與共用 persona 待做 |
+| M2 | pack 檢查行、prompt 名詞、工具動詞、程式名與動作動詞已做；共用 persona 待做 |
 | M3 | 完成，含 `doctor` 的機器級檢查與共享軟上限執行 |
 | M4 | 待做（mastodon 骨架；此資料夾尚不存在） |
 | M5 | 文件已重寫 |
 
-今日實測（可直接重跑）：**248 passed / 0 failed / 0 skipped**；
+今日實測（可直接重跑）：**249 passed / 0 failed / 0 skipped**；
 `doctor` 在 Facebook 部署 25 項、PTT 部署 24 項；
 剛 checkout 的樹上有 5 項紅（persona、browser ×2、scope、consent），
 那是「尚未部署」，不是壞了。
@@ -115,7 +115,7 @@ Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
 |---|---|---|
 | 核心不准 import 平台模組 | `tests/test_platform_packs.py` 的 `CORE_IMPORT_ALLOW` | 0 條；雙向檢查 |
 | 核心不准寫死一家的詞 | 同檔 `CORE_STRING_ALLOW` | 3 條（humanizer 的 FB 連結特徵、兩條 help） |
-| 核心不准寫死指令名 | 同檔 `PROG_CLEAN` / `PROG_DEBT` | 6 檔乾淨、11 檔有債（argparse / knob help 等） |
+| 核心不准寫死指令名 | 同檔 `PROG_CLEAN` / `PROG_DEBT` | 全部乾淨；`PROG_DEBT = {}`，掃描線含 argparse help |
 
 加債要寫理由；還債要刪行並跑全量。三張都是**雙向**的：已還的債留著，
 等於給下一次犯規發通行證——本 repo 實測過它會咬人。
@@ -138,13 +138,10 @@ Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
 
 ## 8. 下一刀切哪裡
 
-1. **D9 後半：argparse 與 knob 的 help 用 `prog` 合成**。
-   `cli.py` 已從語音算出 `prog`，但 parser 建立時語氣還沒綁，
-   所以 help 吃不到 `%PROG%`。清掉 `PROG_DEBT` 的 11 檔。
-2. **persona / goal 對接共用 personas**，並還 D8 的兩筆小債：
+1. **persona / goal 對接共用 personas**，並還 D8 的兩筆小債：
    三個測試檔各有一份 `_second_deployment()` / `_spend()`；
    `step --json` 與 `doctor --json` 的 envelope 形狀不對稱。
-3. **M4 mastodon 骨架 pack**：只證明新增平台不改核心。
+2. **M4 mastodon 骨架 pack**：只證明新增平台不改核心。
    小心「假缺口」——先前曾因 glob 誤讀，把已實作的 provider
    當成缺好幾行。
 

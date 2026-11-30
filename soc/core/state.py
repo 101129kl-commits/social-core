@@ -250,8 +250,9 @@ class State:
             raise ValueError(
                 f"not a place this platform can scope: {url!r} -> "
                 f"{key or '(no container)'} on platform {pk.id}. A scope entry "
-                f"has to name somewhere posts live — on fb2 a group, Page or "
-                f"profile URL; a site section like /feed, or the bare root, is "
+                f"has to name somewhere posts live — on Facebook a group, "
+                f"Page or profile URL; a site section like /feed, or the bare "
+                f"root, is "
                 f"not one, and storing it anyway would look like permission "
                 f"while behaving like nothing")
         kind = kind or cls["kind"]
@@ -843,7 +844,7 @@ class State:
                             "ts": r["ts"] or 0, "status": r["status"] or "",
                             "decision": r["decision"] or "",
                             "has_raw": bool(r["raw_json"]),
-                            "follow": f"fb2 trace e{r['id']}"})
+                            "follow": f"@PROG@ trace e{r['id']}"})
 
         if "draft" in sources:
             if container_key:
@@ -880,14 +881,14 @@ class State:
                                 "gate": r["gate"] or "",
                                 "reasons": r["reasons"] or "",
                                 "action_status": r["action_status"] or "",
-                                "follow": f"fb2 ok {r['id']}, or fb2 no "
+                                "follow": f"@PROG@ ok {r['id']}, or @PROG@ no "
                                           f"{r['id']} --reason \"why not\""}),
 
         if "send" in sources:
             if author:
                 skipped.append("an action payload stores the target it replied "
                                "to, not the author's name, so --author cannot "
-                               "filter sends; use fb2 trace <id> to follow a "
+                               "filter sends; use @PROG@ trace <id> to follow a "
                                "send back to its author")
             else:
                 sql = ("SELECT id, kind, payload, status, created_at, result, "
@@ -915,7 +916,7 @@ class State:
                                 "status": r["status"] or "",
                                 "result": r["result"] or "",
                                 "error": r["error"] or "",
-                                "follow": f"fb2 trace a{r['id']}"})
+                                "follow": f"@PROG@ trace a{r['id']}"})
 
         out.sort(key=lambda x: -(x.get("ts") or 0))
         return {"hits": out[:limit], "skipped": skipped,

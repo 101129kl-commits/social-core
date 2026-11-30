@@ -137,12 +137,12 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 | M0.1 | fb2 搬進 `soc/core`，providers 進 packs，路徑與 entry points 改掉 | 完成 |
 | M0.2 | per-kind 額度、跨午夜視窗、容器文法外化、gate 三档、CoreResult + 三口音、pack 旋鈕、可重現節奏驗收 | 完成 |
 | M1 | PTT pack：文法、口音、旋鈕、byte 上限、reader、writer + 回讀、範例部署 | 離線完成；實機寫入待 D7 |
-| M2 | Facebook pack 的事實交回 pack；consent、persona、scope 等既有能力 | 大部分完成；argparse/knob help 與共用 persona 待做 |
+| M2 | Facebook pack 的事實交回 pack；consent、persona、scope 等既有能力 | 大部分完成；argparse/knob help 已做，共用 persona 待做 |
 | M3 | 共用帳本、身份登記、同意索引、跨平台軟上限、`status-all`、`ledger`、`doctor` 的機器級檢查 | 完成 |
 | M4 | mastodon 骨架 pack，用 conformance 證明新增平台不改核心 | 待做 |
 | M5 | skill 與文件 | 已重寫為可讀文件 |
 
-今日實測：248 項離線檢查全綠；Facebook 部署 25 項 doctor 檢查、
+今日實測：249 項離線檢查全綠；Facebook 部署 25 項 doctor 檢查、
 PTT 24 項；`soc/core/` 不 import 任何平台模組。
 
 ## 驗證策略

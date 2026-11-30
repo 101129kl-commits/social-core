@@ -176,7 +176,7 @@ def _deliver(cfg, st, notifier, text, ids, kind, out, now, force=False):
                 "channel": getattr(notifier, "channel", "?"),
                 "delivered": delivered, "note": str(ref or "state-only; "
                                                     "agent must deliver "
-                                                    "and `fb2 ack`")})
+                                                    "and `@PROG@ ack`")})
 
 
 def problems(cfg, st, notifier=None):
@@ -186,7 +186,7 @@ def problems(cfg, st, notifier=None):
     oldest = st.oldest_pending_notif_age_s()
     if oldest > 86400:
         out.append(f"oldest unacknowledged notification is {oldest // 3600}h "
-                   f"old — the agent is not delivering/acking (`fb2 ack "
+                   f"old — the agent is not delivering/acking (`@PROG@ ack "
                    f"--all`)")
     return out
 

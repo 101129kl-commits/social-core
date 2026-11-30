@@ -151,7 +151,7 @@ def prune_maybe(cfg, st, force=False):
     forced, _size = over_budget(cfg)
     if not force and st.kv_get(PRUNE_KEY) == today and not forced:
         return {"ran": False, "day": today,
-                "note": "already pruned today; `fb2 db prune` runs it now"}
+                "note": "already pruned today; `@PROG@ db prune` runs it now"}
     return prune(cfg, st, why="forced" if force else (
         "over budget" if forced and st.kv_get(PRUNE_KEY) == today else
         "scheduled"))
@@ -182,7 +182,7 @@ def preview(cfg, st, retention=None):
                      "touched" if 0 in [int(r.get(k, 0) or 0) for k in
                                         ("events_days", "drafts_days",
                                          "audit_days")] else
-                     "run `fb2 db prune` without --dry-run to do it")}
+                     "run `@PROG@ db prune` without --dry-run to do it")}
 
 
 def _count_old(path, days):
