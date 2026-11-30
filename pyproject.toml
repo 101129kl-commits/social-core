@@ -42,6 +42,7 @@ soc = "soc.core.cli:main_soc"
 facebook = "soc.platforms.facebook:Pack"
 fake = "soc.platforms.fake:Pack"
 ptt = "soc.platforms.ptt:Pack"
+mastodon = "soc.platforms.mastodon:Pack"
 
 [project.entry-points."soc.readers"]
 fake = "soc.platforms.fake.providers:FakeReader"

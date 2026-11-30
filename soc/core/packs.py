@@ -56,6 +56,9 @@ GROUP = "soc.platforms"
 BUILTIN = {
     "facebook": "soc.platforms.facebook:Pack",
     "fake": "soc.platforms.fake:Pack",
+    # M4: a conformance skeleton. Built-in so a checkout with no install step
+    # still proves that a third platform is a manifest, not a core edit.
+    "mastodon": "soc.platforms.mastodon:Pack",
 }
 
 # What a deployment talks to when its config says nothing. The legacy default,

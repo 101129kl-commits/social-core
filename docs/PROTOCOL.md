@@ -393,6 +393,12 @@ shared）。**共用的是定義，不是選擇**：`persona use` 的激活與
 改到 B 部署的 brief。這是同一條老規矩——共用身份與定義，
 花費與覆寫留在各自部署。
 
+第三個平台（`mastodon`）是 M4 的骨架：它只宣告容器文法、prompt 名詞、
+可綁定的 purpose 與 voice，沒有 reader / writer / 帳號。`tests/
+test_mastodon_pack.py` 檢查它走既有 registry、核心沒有它的 import、
+且一台骨架部署能用 fixture providers 離線巡邏。新增平台的驗收是
+「只新增檔案」，不是「從此開始宣稱它能上線」。
+
 `$SOC_SOFT_CAP` 是另一個**機器級**數字，所以是環境變數而不是
 `[limits]` key：寫進 N 份部署設定就是 N 個來源。缺少代表沒有限制；
 `0` 是真正的上限（沒有任何人核准的送出可以走）；不是整數或負值是

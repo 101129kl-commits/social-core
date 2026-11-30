@@ -77,10 +77,10 @@ tools/               搬遷與節奏定價用的腳本
 | M1 | PTT pack：抓取 → 工作單 → PyPtt 推播與回讀 | 離線完成；實機寫入仍待 D7 |
 | M2 | Facebook pack 的各項 fact 交回 pack | 完成 |
 | M3 | 共用層：登記、同意索引、跨平台軟上限 | 完成 |
-| M4 | mastodon 骨架 pack，證明新增平台不必改核心 | 待做 |
+| M4 | mastodon 骨架 pack，證明新增平台不必改核心 | 完成（骨架，非實機整合） |
 | M5 | skill 與文件 | 已重寫為可讀的繁體中文文件 |
 
-今日實測：`pytest -q -rA` 為 **255 通過 / 0 失敗 / 0 跳過**；
+今日實測：`pytest -q -rA` 為 **260 通過 / 0 失敗 / 0 跳過**；
 `python -m soc.core doctor` 在 Facebook 部署有 25 項檢查，PTT 部署 24 項。
 剛 checkout 的樹上有 5 項紅是「尚未部署」，不是程式壞了。
 
