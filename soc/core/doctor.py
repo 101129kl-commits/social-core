@@ -472,7 +472,7 @@ ASK_RULES = (
      "%PROG% scope add <url>", ("no enabled container", "scope empty",
                              "scope:")),
     ("consent", "read what it would do and agree to it; until then the "
-                "deployment rehearses and nothing is clicked",
+                "deployment rehearses and nothing is %SEND_PAST%",
      "%PROG% consent show   # then %PROG% consent grant",
      ("consent:", "consent ")),
     ("binding", "a purpose is bound to a provider that cannot serve it; either "
@@ -503,6 +503,11 @@ def _setup_report(problems):
                 if any(n in p.lower() for n in needles)]
         if not hits:
             continue
-        out.append({"id": name, "why": why, "command": command,
-                    "evidence": hits[:3]})
+        # The action is the platform's word: a PTT deployment pushes, it does
+        # not click. Filled here, where the pack is bound, rather than in the
+        # module-level table (which loads before any config does).
+        out.append({"id": name,
+                    "why": why.replace("%SEND_PAST%",
+                                       packs.nouns()["send_past"]),
+                    "command": command, "evidence": hits[:3]})
     return out

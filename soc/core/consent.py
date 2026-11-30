@@ -6,7 +6,7 @@ answers "did a person agree to the settings that are about to do it?".
 The rule is narrow on purpose and total in effect:
 
   * No consent row yet  -> the deployment rehearses. It patrols, drafts,
-    gates, queues and paces exactly as configured; nothing is clicked. The
+    gates, queues and paces exactly as configured; nothing is sent. The
     first accidental reply to a stranger costs more good will than a week of
     dry runs costs anybody.
   * You change something that decides what gets sent, when it may be sent, or
@@ -23,7 +23,7 @@ settings themselves, so "what did I agree to on the 3rd?" is a question that
 can still be answered after the config has moved on. It lives in the
 disposable state directory: copying the folder to a new machine therefore
 also asks for consent again there, which is the point — a deployment that
-nobody said yes to should not be clicking buttons.
+nobody said yes to should not be sending anything.
 """
 
 import hashlib
@@ -31,7 +31,7 @@ import json
 import time
 from pathlib import Path
 
-from . import knobs, ledger
+from . import knobs, ledger, packs
 
 RECORD_KEY = "consent"
 LEDGER_LIMIT = 40
@@ -350,7 +350,8 @@ def track_sentence(cfg, st, tr=None):
             if tr["first_send_day"] and tr["first_send_day"] !=
             tr["last_send_day"] else tr["last_send_day"])
     return (f"{tr['sends_done']} send(s) gone out, {span}; "
-            f"{tr['rehearsed']} rehearsed without clicking; "
+            f"{tr['rehearsed']} rehearsed without "
+            f"{packs.nouns()['send_gerund']}; "
             f"{tr['drafts_held']} draft(s) held")
 
 
@@ -391,8 +392,9 @@ def state_of(cfg, st, snap=None):
     if not rec:
         out["dry_run"] = True
         out["why"] = ("no consent on record: %PROG% is patrolling, drafting, "
-                     "gating, queueing and pacing, but nothing is clicked. "
-                     "Read what it would do, then agree to it")
+                      "gating, queueing and pacing, but nothing is "
+                      f"{packs.nouns()['send_past']}. "
+                      "Read what it would do, then agree to it")
         out["command"] = "%PROG% consent grant"
         return out
     out["hash"] = out["agreed_hash"] = rec.get("hash", "")

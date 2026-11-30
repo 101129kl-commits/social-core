@@ -123,10 +123,10 @@ TABLE = {
 }
 
 # What each voice promises about its payload, so `_show` and `die` can render
-# without sprinkling `if voice == ...` through 28 verbs.
+# without sprinkling `if voice == ...` through 30 verbs.
 VOICES = {
     FB2: {
-        "label": "fb2 (the shipped accent: 28 verbs, rc 0/1/2/5, domain-shaped "
+        "label": "fb2 (the shipped accent: 30 verbs, rc 0/1/2/5, domain-shaped "
                  "payloads, additive keys only)",
         "wraps": False,          # payloads stay exactly as the verbs wrote them
         "rc_in_payload": True,   # the three verbs that already embed rc do keep

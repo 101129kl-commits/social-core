@@ -287,7 +287,7 @@ TABLE = {
         # decision somebody made — the same mistake ③ found in `platform_source`,
         # where a built-in default looked like an operator's choice.
         "dialect": k(STR, "which output voice to speak: `fb2` (the shipped "
-                          "accent — 28 verbs, rc 0/1/2/5, payloads shaped the "
+                          "accent — 30 verbs, rc 0/1/2/5, payloads shaped the "
                           "way each verb always shaped them, new keys added but "
                           "none renamed), `ptt` (the PTT skill's envelope: "
                           "{ok, command, meta, data, warning, next_action}, "
@@ -504,8 +504,8 @@ TABLE = {
               "soc/core/writers.py, soc/core/pacer.py")
          for p in ("comment", "reply", "post", "react", "default")},
         **{"no_send": k(BOOL, "the tool-wide dry run: patrol, gate, queue and "
-                              "pace exactly as configured, but nothing gets "
-                              "clicked. This is the first-week switch, and it "
+                              "pace exactly as configured, but nothing is "
+                              "sent. This is the first-week switch, and it "
                               "is also what you get for free until `fb2 "
                               "consent grant`", True, "soc/core/writers.py")}),
 }
@@ -994,7 +994,7 @@ def guarded_keys():
     """[(section, key)] for every knob whose change must be re-agreed.
 
     Includes the knobs a pack declares, which is ⑥'s point: only the platform
-    knows which of its own dials change what gets clicked. Marking one guarded
+    knows which of its own dials change what gets sent. Marking one guarded
     moves it into `consent.snapshot()` through this function, so the re-ask, the
     diff screen and the revoke path are the same machinery the core's guarded
     knobs use, not a second consent system with its own rules.
@@ -1023,7 +1023,7 @@ def snapshot(cfg):
     for section, key in guarded_keys():
         out[key_path(section, key)] = current(cfg, section, key)
     # per-action-kind write bindings are derived, but they are what actually
-    # gets clicked, so cover them through the purpose row they inherit from
+    # gets sent, so cover them through the purpose row they inherit from
     from .providers.base import KINDS_WRITE, WRITE_PURPOSE
     for kind in KINDS_WRITE:
         out[f"kind.{kind}"] = cfg.write_provider(kind)

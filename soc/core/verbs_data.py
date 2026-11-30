@@ -19,7 +19,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import consent, doctor, knobs, observe, upkeep
+from . import consent, doctor, knobs, observe, packs, upkeep
 from .config import load as load_config
 from .state import State
 from .util import die, fmt_table, human_ts, parse_ts, trunc
@@ -564,7 +564,8 @@ def cmd_consent(app, a):
         if not state["granted"]:
             lines += [
                 "NO CONSENT ON RECORD — this deployment rehearses: it patrols, "
-                "drafts, gates, queues and paces, but nothing is clicked.",
+                "drafts, gates, queues and paces, but nothing is "
+                f"{packs.nouns()['send_past']}.",
                 "",
                 f"It would act on {len(snap.get('state.scope') or [])} "
                 f"container(s), as persona "
@@ -725,7 +726,8 @@ def cmd_onboard(app, a):
             did.append(f"retention: {name} = {_brief(typed)}")
     if a.dry_run:
         cfg.update_local("write", "no_send", True)
-        did.append("dry run: ON (nothing will be clicked)")
+        did.append("dry run: ON (nothing will be "
+                   f"{packs.nouns()['send_past']})")
     if a.live:
         cfg.unset_local("write", "no_send")
         did.append("dry run: turned off at the config layer")
@@ -880,7 +882,7 @@ def register(sub, common):
     cp.set_defaults(func=cmd_config)
 
     sp2 = sub.add_parser("consent", parents=[common], help="the agreement that "
-                         "lets anything be clicked: what is in force, what "
+                         "lets anything be sent: what is in force, what "
                          "changed, and the paper trail")
     ssub2 = sp2.add_subparsers(dest="action", required=True)
     nsub(ssub2, "show", help="print what is in force, and the guarded "

@@ -927,11 +927,13 @@ def doctor_checks(cfg):
 # These are deliberately not Facebook's words: falling back to the default
 # platform's vocabulary is exactly the bug this hook removes, and a third-party
 # pack should not inherit it as a reward for not declaring.
-GENERIC_NOUNS = {"comment": "發言", "post": "發文"}
+GENERIC_NOUNS = {"comment": "發言", "post": "發文",
+                 "send_past": "sent", "send_gerund": "sending"}
 
 
 def nouns():
-    """What this platform calls a post, a comment, and the place a post lives.
+    """What this platform calls a post, a comment, the place it lives, and the
+    act of sending it.
 
     The core writes the persona prompt - the sentences an outside agent is told
     to write from - and those sentences name things: "you see a {post} (from
@@ -940,15 +942,27 @@ def nouns():
     deployment with no container on the event was told its post came from a
     粉絲團/社團, which is Facebook's word for a Facebook thing.
 
-    A pack answers with a dict - the slots are `place`, `comment` and `post` -
-    and only has to answer the ones it has opinions about. The fallbacks are
-    generic Chinese (`發言`/`發文`) or, for `place`, the pack's own
+    The same rule applies to the verb: Facebook *clicks* a button, PTT *pushes*
+    an article, and a core sentence that says "nothing is clicked" is simply
+    false on a platform with no browser. `send_past` and `send_gerund` are the
+    two forms those sentences need.
+
+    A pack answers with a dict - the slots are `place`, `comment`, `post`,
+    `send_past` and `send_gerund` - and only has to answer the ones it has
+    opinions about. The fallbacks are generic (`發言`/`發文` for the objects,
+    `sent`/`sending` for the action) or, for `place`, the pack's own
     `display_name`, which is a fact the pack had to provide anyway. A hook that
     crashes or returns junk falls back the same way rather than taking the
     prompt down: a wrong noun is embarrassing, an unbuildable prompt is a failed
     round.
     """
-    m = active()
+    try:
+        m = active()
+    except Exception:  # noqa: BLE001  (a broken deployment still gets words)
+        # `status` and `doctor` have to be able to report a deployment whose
+        # `[platform] id` no longer resolves; a sentence in that report must not
+        # be the thing that takes the report down.
+        m = None
     table = {}
     fn = getattr(m, "nouns", None)
     if callable(fn):

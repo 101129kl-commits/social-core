@@ -45,7 +45,7 @@ import pytest
 from conftest import cfg_text
 
 from soc.core import config as cfg_mod
-from soc.core import doctor, knobs, packs, persona, refusals
+from soc.core import consent, doctor, knobs, packs, persona, refusals
 from soc.core.providers.rowmap import to_canonical
 from soc.core.state import State
 from soc.core.writers import Writers
@@ -832,6 +832,8 @@ def test_a_pack_that_declares_no_nouns_borrows_nobody_elses(tmp_path):
             got = packs.nouns()
             assert got["comment"] == "發言" and got["post"] == "發文", got
             assert got["place"] == cls.display_name, got
+            assert got["send_past"] == "sent", got
+            assert got["send_gerund"] == "sending", got
             text = persona.render_gen_prompt(
                 _PROMPT_PERSONA, {"kind": "post", "text": "週六要揪團嗎"},
                 container=None)
@@ -839,6 +841,16 @@ def test_a_pack_that_declares_no_nouns_borrows_nobody_elses(tmp_path):
             assert cls.display_name in text, (cls.id, text[:200])
         finally:
             packs.unregister(cls.id)
+
+
+def test_facebook_rehearsal_still_says_clicked(live, tmp_path):
+    """The shipped voice loses nothing when the verb moves into the pack."""
+    cfg = _deploy(tmp_path, "fbverb")
+    st = State(cfg.paths.db, tz=cfg.tz, platform=cfg.platform)
+    why = consent.state_of(cfg, st)["why"]
+    assert "clicked" in why and "pushed" not in why, why
+    said = doctor._setup_report(["consent: no consent on record"])[0]["why"]
+    assert "clicked" in said and "pushed" not in said, said
 
 
 # ------------------------------------------------------- verbs a pack runs (M2)

@@ -25,7 +25,7 @@ it holds the lock the whole time, so `fb2 step` refuses to run alongside it
 
 import time
 
-from . import consent, dialect, flow, ledger, notify, observe
+from . import consent, dialect, flow, ledger, notify, observe, packs
 from . import result, upkeep, writers as writers_mod
 from .config import load as load_config
 from .lock import LockHeld, acquire, release
@@ -325,7 +325,7 @@ def _print_round(out, json_out=False, quiet=False):
     if out.get("dry_run"):
         # say it out loud even when there are no findings: "why did nothing
         # go out today" should never require reading a JSON payload
-        print(f"  DRY RUN, nothing was clicked: "
+        print(f"  DRY RUN, nothing was {packs.nouns()['send_past']}: "
               f"{'; '.join(out.get('dry_run_reasons') or [])[:160]}")
     for o in out.get("orders") or []:
         print(flow.order_line(o))

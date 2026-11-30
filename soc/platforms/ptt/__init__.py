@@ -788,4 +788,5 @@ class Pack:
         article and a push are already named by the pack's own classify output
         (`board`, `article`, `push`) for everything machine-readable.
         """
-        return {"place": "看板", "comment": "推文", "post": "文章"}
+        return {"place": "看板", "comment": "推文", "post": "文章",
+                "send_past": "pushed", "send_gerund": "pushing"}

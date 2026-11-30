@@ -506,7 +506,8 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
                    "show` still prints what is in force)")
     if getattr(cfg, "no_send", False):
         out.append("dry run: [write] no_send = true — the whole pipeline "
-                   "rehearses and nothing is clicked (`%PROG% config unset "
+                   "rehearses and nothing is "
+                   f"{packs.nouns()['send_past']} (`%PROG% config unset "
                    "write.no_send` when you mean it)")
     # ---- retention: the part of a deployment that quietly grows ----------
     forced, size = upkeep.over_budget(cfg)

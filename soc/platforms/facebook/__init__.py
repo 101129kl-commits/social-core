@@ -256,4 +256,5 @@ class Pack:
         prompts have always used, kept here so the engine can stop saying them
         on our behalf.
         """
-        return {"place": "粉絲團/社團", "comment": "留言", "post": "貼文"}
+        return {"place": "粉絲團/社團", "comment": "留言", "post": "貼文",
+                "send_past": "clicked", "send_gerund": "clicking"}

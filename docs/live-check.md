@@ -1,269 +1,203 @@
-# Live checklist: the machine, the browser, the account
+# 實機驗收清單：機器、瀏覽器、帳號
 
-The offline suite proves the tool's logic. It cannot prove that *this* Chromium
-profile can read *this* group, or that Facebook's checkpoint string still
-matches what the shipped selectors expect. Those need the deployment machine,
-and this is the order to do them in.
+離線測試證明的是工具邏輯。它不能證明**這個** Chromium profile 讀得到
+**這個**社團，也不能證明 Facebook 的 checkpoint 用語還和程式的判斷
+相符。那些要在部署機器上照順序做。
 
-Two people are involved. The agent runs the numbered checks and reports what
-came back. A human does three things only: type the password in the browser
-window, decide the scope, and give consent. Everything below is safe to run in
-order — nothing in steps 1-9 sends anything, because sending requires a consent
-record and there isn't one yet.
+兩個人參與：agent 跑下面編號的檢查並回報結果；人只做三件事——在瀏覽器
+視窗輸入密碼、決定 scope、給同意。步驟 1–9 都不會送出，因為那時
+還沒有同意紀錄。
 
-## 0. Before anything else
-
-The first command is free and offline; run it before installing anything,
-because it tells you what is missing on a blank folder:
+## 0. 先做免費的檢查
 
 ```bash
-python -m fb2 doctor --json      # works with no install, no venv, no network
+python -m soc.core doctor --json
 ```
 
-Python 3.11+ is the only requirement to run that. `fb2` (the console script)
-exists after `pip install -e .`; until then use `python -m fb2`.
+離線、不用安裝、不用 venv、不用網路。Python 3.11+ 就夠。
+新資料夾上 doctor 是紅的，這是**故意的**：它列出還缺什麼，
+NEXT 清單的順序是「做完前一步才能解開下一步」。
 
-- [ ] `python -m fb2 --version` prints `fb2 2.0.0` and rc is 0.
-- [ ] doctor is red here **on purpose** — it lists what setup is left. Read the
-      numbered `NEXT` list; it is ordered so each step unblocks the next.
+- [ ] `python -m soc.core --version` 印出版本，rc 0。
+- [ ] 讀過 NEXT 清單，知道第一步是什麼。
 
-## 1. Install
+## 1. 安裝
 
 ```bash
-python -m venv .venv && .venv/Scripts/activate      # Windows
-pip install -e .
-playwright install chromium                          # ~100 MB, one time
+python -m venv .venv && .venv/Scripts/activate   # Windows
+pip install -e ".[facebook]"                    # PTT 部署用 ".[ptt]"
+playwright install chromium                     # 只有 browser provider 需要
 ```
 
-- [ ] `python -m fb2 doctor` no longer complains about a missing browser module.
+- [ ] `doctor` 不再抱怨缺少 playwright。
 
-A fresh profile with no browser is the single most common reason a "working"
-deployment reports `read:browser` red — check this before blaming the login.
+新 profile 沒裝 Chromium 是 `read:browser` 紅燈最常見的原因，
+先查這個再怪 login。
 
-## 2. Init and settings
+## 2. init 與設定
 
 ```bash
 fb2 init
-fb2 config show            # what is set, and which file set it
-fb2 doctor                 # the punch list again, shorter now
+fb2 config show
+fb2 doctor
 ```
 
-- [ ] init prints the ordered setup and mentions that consent is step six.
-- [ ] `config show` counts settings by who wrote them (`a verb`, `config.toml`,
-      built-in default) — a value nobody chose should read as `built-in default`.
+- [ ] init 印出有順序的設定步驟，並說同意是其中一步。
+- [ ] `config show` 會標明每個值由誰寫的（動詞 / config.toml /
+      built-in default）。
+- [ ] `[tz]` 與 `identity` 已確定。送出視窗、每日上限、摘要小時
+      都跟 `[tz]`，不跟 host clock。
 
-Machine-local things to decide here, not later: `[tz]` (the send window, the
-daily caps and the digest hour all follow it, not the host clock) and
-`identity` (which account this deployment writes as).
-
-## 3. Login (a human)
+## 3. 登入（由人做）
 
 ```bash
-fb2 login                  # opens one headed window; you log in, press Enter
+fb2 login            # 開一個有畫面的視窗；人登入後按 Enter
 ```
 
-- [ ] the profile lands **under this deployment's `state/`**:
-      `state/profiles/<identity>/` — a profile written somewhere else means a
-      second copy of the login, and the tool will keep reporting "no
-      logged-in profile".
-- [ ] `fb2 doctor` no longer reports `read:browser` / `write:browser` as
-      missing a profile.
+- [ ] profile 落在**這個部署的 `state/`**：`state/profiles/<identity>/`。
+      寫到別處代表有第二份登入，工具會一直說沒有登入 profile。
+- [ ] `doctor` 不再報告 `read:browser` / `write:browser` 缺 profile。
 
-While the window is open, look at the page: if Facebook shows a checkpoint,
-a "unusual activity" banner or a phone/confirmation prompt, deal with it
-**in that window**, and note the exact wording — step 7 compares it against
-`docs/checkpoint_decoder.md`.
+視窗開著時順便看頁面：如果 Facebook 顯示 checkpoint、異常活動
+或手機確認，就**在那個視窗裡**處理，並記下確切文字；
+第 7 步會拿它比對 `docs/checkpoint_decoder.md`。
 
-## 4. Scope and persona (a human decides scope)
+## 4. Scope 與 persona（由人決定 scope）
 
 ```bash
-fb2 scope add https://www.facebook.com/groups/<gid>/     # a container you joined
+fb2 scope add https://www.facebook.com/groups/<gid>/
 fb2 persona use gentle_auntie
-fb2 goal set "one sentence about what the persona is doing here"
-fb2 scope list                # risk flags and enabled state, in one screen
+fb2 goal set "一句話說明這個 persona 在做什麼"
+fb2 scope list
 ```
 
-The one-call version, for whoever collected the answers — `fb2 onboard --url
-... --persona ... --goal "..." --set limits.daily_comment_cap=20 --consent
-"what you read"`: idempotent, prints what it skipped and what it changed, and
-still will not go live by itself (`--live` does that, and without a consent
-record the deployment rehearses regardless).
+- [ ] `scope list` 只有你想要的 container。scope 是空的時候，
+      **送出 guard 是關閉的**：工具可能在任何地方行動。這是要問人的
+      問題，不是要猜的。
+- [ ] `status --json` 有 persona，goal 不是空字串。
 
-- [ ] `fb2 scope list` shows exactly the containers you mean, nothing else.
-      Until a container is added the send guard is **off**: an empty scope means
-      the tool may act wherever it lands. This is the question to ask the user,
-      not to guess.
-- [ ] `fb2 status --json` shows a persona, and `goal` is non-empty.
+一次做完的版本見 `docs/deploy.md` 的 `onboard` 段落。
 
-## 5. One read round, nothing clicked
+## 5. 一輪讀取，什麼都不送出
 
 ```bash
-fb2 step --json          # no consent yet: this is a rehearsal by construction
-fb2 trace e<newest-id>
-fb2 find "a phrase you saw" --json
+fb2 step --json
+fb2 trace e<最新的 id>
+fb2 find "你看到的一句話" --json
 ```
 
-- [ ] step rc is 0 (or 2, which means a human is needed — the reason is in the
-      payload, not in a stack trace), and the output contains a `DRY RUN` line.
-- [ ] if a read fails, the message names the provider and what to run next
-      (`run fb2 login`), and risk lists it. A failed read must not look like an
-      empty group.
-- [ ] `fb2 find` returns the event you just saw. If it announces a filter it
-      could not apply, read the note: it means a source has no such column, and
-      the tool is telling you instead of quietly ignoring the condition.
+- [ ] step rc 是 0（或 2，代表需要人；理由在 payload，不是 stack trace），
+      輸出有 `DRY RUN` 那一行。
+- [ ] 讀取失敗時，訊息會點名 provider 與下一步（`run fb2 login`），
+      risk 也會列；失敗不能長得像「這個社團是空的」。
+- [ ] `find` 找得到剛看到的事件。若它宣告有 filter 沒套用，
+      讀那段說明：某個來源沒有那個欄位，工具選擇說出來而不是忽略。
 
-Exit codes, because an agent branches on them: `0` fine, `1` config/precondition
-or another round holds the lock, `2` a human must look, `5` today's read budget
-is spent (reads stop, sends are unaffected).
+rc 對照：`0` 正常、`1` 設定／前提或鎖被持有、`2` 要人看、
+`5` 今天讀取額度用完（讀停止，sending 不受影響）。
 
-## 6. Selector drift, measured not guessed
+## 6. 選擇器漂移：量，不要猜
 
 ```bash
-fb2 x-probe <a-group-url-or-permalink>     # what the shipped selectors actually find
+fb2 x-probe <社團網址或permalink>
 ```
 
-- [ ] it prints where the browser ended up (`page after: ...`) and a hit count
-      for every shipped selector, naming the ones that matched zero.
-- [ ] if it finds nothing but you can see articles on screen, the DOM moved.
-      Then create `config/selectors.toml` — it is not shipped, because the
-      defaults live in code (`fb2/providers/browser/selectors_default.py`) and
-      the file exists only to override. It may override keys that exist, and
-      `fb2 doctor` reports any key the provider does not recognise, which is how
-      a typo in an override becomes a red light instead of a silent nothing.
+- [ ] 印出瀏覽器最後落在哪（`page after: ...`）與每個 selector 的命中數，
+      並點出命中 0 的項目。
+- [ ] 若它什麼都沒找到，但畫面上明明有文章，就是 DOM 改了。這時才
+      建立 `config/selectors.toml`；預設值隨程式碼出貨，這個檔只拿來
+      覆寫。`doctor` 會把不認識的 key 報成錯字。
 
-Do not "fix" this by loosening a selector until the count is non-zero: a root
-that matches ads, comment-input boxes or the sidebar sends the model text that
-was never in the thread. Compare counts against what you can count by eye.
+不要把 selector 放寬到命中就好：一個連廣告、留言輸入框、側欄都
+吃進去的 root，會把根本不在討論串裡的文字送去給模型。用眼睛數一數
+再比對。
 
-## 7. What Facebook actually says today
+## 7. Facebook 今天到底顯示什麼
 
-Open, in the same logged-in profile, a URL you know is in scope, and read the
-page the way the tool reads it:
+用同一個登入 profile，打開一個你知道在 scope 內的網址，照工具的讀法
+看頁面：
 
-- [ ] the checkpoint / block / login strings the tool expects are listed in
-      `docs/checkpoint_decoder.md`. If the live wording differs, fix the
-      detection **in code** (the browser provider's `guard_page` strings) and
-      note it here — a wall the tool mistakes for a page is a wall that gets
-      clicked through.
-- [ ] a checkpoint parks the identity as `blocked` (roughly a day) rather than
-      failing one action; `fb2 status --json` shows `cooldown_until` **and the
-      reason text**. If cooldown ever arrives without a reason, that is a bug:
-      the operator should be told what happened, not just "lower the caps".
+- [ ] checkpoint / block / login 的字串列在
+      `docs/checkpoint_decoder.md`。如果 live 文字不同，要改**程式碼**
+      （browser provider 的 `guard_page` 字串）並記在這裡——被工具
+      誤認成一般頁面的牆，就會被點進去。
+- [ ] checkpoint 會把身份停成 `blocked`（大約一天），而不是只讓
+      一個動作失敗。`status --json` 會同時有 `cooldown_until` 與
+      **原因文字**。只有 cooldown 沒有原因就是 bug：操作者該被
+      告訴發生什麼，而不是只被叫「降低上限」。
 
-A manual fingerprint look (offline tests cannot prove this): with the same
-profile, load a fingerprint test page and check that the user agent,
-`navigator.webdriver`, plugin list, viewport, timezone and locale hang
-together. The launch config already drops the automation flag and pins one
-locale/timezone; what this look is for is the combination, not any one field.
+另外做一次人工指紋檢查（離線測不到）：同一個 profile 開指紋測試頁，
+確認 user agent、`navigator.webdriver`、plugin list、viewport、
+timezone、locale 彼此一致。launch 設定已經關掉自動化旗標並固定
+一種 locale/timezone；要看的是**組合**，不是任何單一欄位。
 
-## 8. Rehearse for real, then decide
+## 8. 真正排練幾天，然後再決定
 
 ```bash
-fb2 consent show           # what it would do, what has already happened, in numbers
-fb2 status --json          # dry_run: true, and dry_run_reasons says why
-```
-
-The rehearsal is the default until someone grants: patrol, gate, drafts, queue
-and pacing all run, the queue drains, and every action records
-`no-send(dry run):<provider>:<kind>` — the same marker `--no-send` has always
-written. Nothing on Facebook changes.
-
-Over a few days, watch:
-
-```bash
-fb2 status --json          # gaps, budget left, cooldown, provider health, consent
-fb2 risk --json            # data only; acting stays your call
+fb2 consent show
+fb2 status --json
+fb2 risk --json
 fb2 log --stream audit --since 24h
-fb2 db tables              # what the history costs; prune decision lives here
+fb2 db tables
 ```
 
-- [ ] the rounds are still happening: in `fb2 status`, no container's
-      `next_patrol_at` sits far in the past, and the queue counts move between
-      two checks. Nothing alerts anyone when the rounds stop, so this line is
-      the alarm — with `fb2 step` on a schedule the usual cause is the schedule
-      itself, and with `fb2 watch` it is that process having exited.
-- [ ] `pacer.gap_audit_cv` is **above 0.5** once a handful of sends exist. In
-      rehearsal there is nothing to measure (the queue drains at the pace, but no
-      send interval exists until consent is given), so expect `null` early and a
-      genuinely uneven spread later; `fb2 status` also prints `in_active_hours`
-      and the reason for any cooldown.
-- [ ] the read budget is respected: `read_budget_left` falls and rc 5 appears
-      when it runs out, without the sends being affected.
-- [ ] `db.exact` is false in `status` on purpose: the retention census runs in
-      `fb2 db tables`, where the prune decision is made, not in every status
-      call an agent makes between actions.
+排練是直到有人同意前的預設：巡邏、閘門、草稿、佇列、節奏都跑，
+每個動作記 `no-send(dry run):<provider>:<kind>`。Facebook 說
+clicked，PTT 說 pushed，都不真的送出。
 
-## 9. Agree, and go live (a human)
+- [ ] 輪次還在跑：`status` 裡沒有 container 的 `next_patrol_at`
+      遠遠落後，兩次檢查之間 queue 數字會動。輪次停了沒人告警，
+      這行就是警報。
+- [ ] 有幾個送出之後 `pacer.gap_audit_cv` 大於 0.5。排練期間沒有
+      送出間隔，早先是 `null` 是正常的。
+- [ ] `read_budget_left` 會下降，用完時 rc 5，且 sending 不受影響。
+- [ ] `db.exact` 在 `status` 中是 false，這是故意的：保留期的精確
+      統計在 `db tables` 做，不在 agent 每輪都叫的 status 裡。
+
+## 9. 同意並上線（由人做）
 
 ```bash
-fb2 consent show                       # read the printed settings, then
-fb2 consent grant --note "caps read; groups A and B only"
-fb2 step --json                        # now sends happen
+fb2 consent show
+fb2 consent grant --note "上限讀過；只限 A 與 B 兩個 container"
+fb2 step --json
 ```
 
-`fb2 consent grant` is one person agreeing to a printed list. There is no model
-and no session behind it. A later change to a guarded setting — the caps, the
-gaps, the active window, weekend rest, the bindings, the scope, the persona, the
-goal, `no_send`, the consent policy — puts the sends back on hold and shows the
-difference as `limits.daily_comment_cap: 40 -> 400`, or for a scope change
-`what changed: added groups/777888999`. The digest hour and the notification
-batch never hold a send; if they did, the ledger would get waved through and
-stop meaning anything.
+`consent grant` 是一個人對著印出來的設定同意；背後沒有模型也沒有
+session。之後改到受 protection 的設定（上限、間隔、時段、週末休息、
+綁定、scope、persona、goal、`no_send`、consent policy）會再上鎖，
+並顯示 `limits.daily_comment_cap: 40 -> 400` 這類差異。
+摘要小時與通知合併不會擋住送出。
 
-- [ ] after granting, `fb2 consent show` prints a track record line ("so far:
-      4 send(s) gone out, 2026-11-14 to 2026-11-15; 4 rehearsed without
-      clicking; 1 draft(s) held") and the send count matches what
-      `fb2 db sql "select count(*) c from actions where status='done' and result
-      not like 'no-send%'"` returns. A rehearsal also ends as a finished action
-      — that is how a dry run drains its queue — so the marker in the result is
-      the only thing separating "clicked" from "would have clicked", in the
-      screen, in this query, and in the docs.
-- [ ] `fb2 trace e<id>` for a real send shows event -> order -> draft -> action
-      -> send time, and the outgoing text is not a near-copy of another one.
+- [ ] grant 後 `consent show` 的 track record 與
+      `select count(*) c from actions where status='done' and result not like 'no-send%'`
+      的數量一致。排練也會以 finished action 收尾，所以**只有 result
+      上的標記**能分辨「真的送出」與「本來會送出」。
+- [ ] 真送出後 `trace e<id>` 串得起事件 → 工作單 → 草稿 → 動作 →
+      送出時間，且文字不是另一則的近乎拷貝。
 
-## 10. First 48 hours of real sends
+## 10. 上線後頭 48 小時
 
 ```bash
-fb2 status --json                # after each batch, not every five minutes
+fb2 status --json
 fb2 risk --json
 fb2 log --stream audit --since 6h --grep done
-fb2 pending && fb2 ack --all     # holds and notifications are rows, not channels
+fb2 pending && fb2 ack --all
 ```
 
-Watch for exactly three things, because those are the failure modes that cost
-real days: a **cooldown** (why is in the finding), an **unverified send**
-(the tool stops and asks instead of retrying blind — `needs_human`, and
-`retry` audit events stay at zero), and **out-of-scope refusal** (a send the
-guard stopped with rc 2 before clicking).
+盯三件事就好：**cooldown**（why 在 finding 裡）、**unverified send**
+（工具停下來問，不盲重試；`retry` audit 保持 0）、**scope 拒發**
+（guard 在送出前以 rc 2 擋下）。節奏不對就改造成它的設定，
+讓 consent 再問一次；先 `config explain limits.median_gap_s`。
 
-If the pace is wrong, change the settings that cause it and let consent ask you
-again — `fb2 config explain limits.median_gap_s` first, so you know which module
-reads the knob and which layer currently sets its value.
+## 11. PTT 的實機寫入
 
-## 11. Record what you found
+這一節**還不能打勾**：需要 PTT 帳號與同出口 IP 的人手 2FA。
+順序與驗收（尤其是回讀 `verified: true`、失敗不重發）寫在
+`docs/DEFERRED-NEXT-ROUND.md` 的 D7。在此之前，任何 PTT 的
+「醫生說 OK」都不能讀成「PTT 可以送」。
 
-Fill this in and commit the file with it, so the next deployment does not
-re-derive everything:
+## 這份清單不能證明什麼
 
-```text
-date:                    machine:                 fb2:
-python / playwright:     chromium build:
-login profile path:      account identity:
-scope (containers):      consent note:            granted day:
-doctor:            PASS / FAIL   problems:        first failing check:
-x-probe roots seen:      live checkpoint wording: differs? yes / no
-gap_audit_cv after 48h:  read budget hit?         rc 2 events:
-cooldowns seen (reason): unverified sends:       out-of-scope refusals:
-db size after 48h:       what I would change:
-```
-
-## What this checklist cannot prove
-
-- A live Facebook interaction needs a real machine: `login` and `x-probe` are
-  the only verbs with no offline scenario, because both need a Chromium profile
-  and a session. Everything else in the suite runs against the `fake` provider.
-- Whether the *model's* replies are good ones is not a property of this tool:
-  fb2 never calls a model. It hands the outside agent a rendered prompt and
-  records what came back; `fb2 trace` is the audit of that.
-- Fingerprint quality and checkpoint wording drift are live-only observations.
-  They belong in the box above, dated, rather than in a claim.
+它不能證明 Facebook / PTT 明天還是一樣、不能證明某個帳號不會被
+站台風控、也不能證明外面的模型每次都判斷正確。它只證明這台機器、
+這個瀏覽器、這個帳號在**今天**照預期運作。

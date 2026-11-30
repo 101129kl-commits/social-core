@@ -1,0 +1,16 @@
+# 文件索引
+
+| 檔案 | 讀它做什麼 |
+|---|---|
+| `README.md`（repo 根） | 概覽、快速開始、目前進度 |
+| `PROTOCOL.md` | 行為契約：一輪、動詞、rc、工作單、gate、pacer、consent |
+| `PLAN-v3.md` | 設計契約：架構、pack 介面、隔離、里程碑 |
+| `HANDOVER.md` | 接手：現況、驗證指令、不能碰的規則、下一刀 |
+| `DEFERRED-NEXT-ROUND.md` | 刻意留到下一輪的事與啟動條件 |
+| `deploy.md` | 新機器的安裝與設定 |
+| `live-check.md` | 真機、瀏覽器、帳號的驗收清單 |
+| `KNOWN-FLAKINESS.md` | 節奏驗收的歷史與紅燈讀法 |
+| `PTT-API.md` | PyPtt 2.3.19 能力盤點、離線／實機界線 |
+| `checkpoint_decoder.md` | Facebook checkpoint / block 的判讀表 |
+| `legacy-fb2-README*.md` | 拆分前的歷史 README，只供考據 |
+| `../skill/SKILL.md` | 給外面 agent 的每日操作守則 |

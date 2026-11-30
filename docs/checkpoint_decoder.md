@@ -1,32 +1,37 @@
-# Checkpoint / block decoder (research §7)
+# Checkpoint / block 解讀表
 
-Read the *type* of block as a diagnostic. Enforcement is a score crossing a
-moving threshold, and it is retroactive — a wave of the same symptom across
-accounts means the network layer, not you.
+這份是 Facebook 的研究筆記（的研究 §5、§7），用來**判讀擋你的那一層
+是誰**。強制執行是「分數越過一個會移動的門檻」，而且常常是回溯的：
+如果同類症状在一群帳號同時出現，問題在網路層，不在你。
 
-| Symptom | Layer that fired | Response |
+工具這邊的偵測集中在 Facebook pack 的 browser provider
+（`soc/platforms/facebook/providers/browser/driver/session.py` 的
+`guard_page()`）。如果 live 文字跟下表不同，改的是那裡的判斷，
+不是降低上限。`doctor --online` 與 `x-probe` 用量測找漂移。
+
+| 症狀 | 觸發的層 | 該怎麼做 |
 |---|---|---|
-| Photo-ID verification request | Identity clustering (duplicate/fake) | Usually terminal for that account; submitting the same ID across accounts permanently links them |
-| SMS/email confirmation prompt | Login anomaly (new device/location/IP) | Recoverable; if it fires on an unchanged environment, suspect proxy instability |
-| "Confirm your identity" + friend-photo quiz | Soft authenticity check | New accounts often can't pass — argues for slow warm-up |
-| Temporary block on commenting/messaging/posting (UI: "You're moving too fast") | Behavioral velocity | Slow down, wait it out, resume at a lower rate |
-| Ad account disabled, profile alive | Payment / Business Manager association | Look at shared cards, pixels, Pages |
-| Immediate ban of a brand-new account | Registration screening | Pre-flagged: IP range, phone history, email domain, known fingerprint |
-| Comments "seen less" / hidden / ranked low | Coordinated-fake-engagement or spam classifier | Reduce volume, add specificity, stop boilerplate |
-| Reach/monetization silently gone | 2025 spam crackdown | Cut hashtag walls, unrelated captions, duplicate media |
-| API `368` "deemed abusive" | Anti-abuse rate | Drop rate immediately (daemon: 1 h cooldown) |
-| API `459` session invalid / checkpointed | Checkpoint | needs_human: resolve checkpoint before continuing |
-| API `506` duplicate post | Duplicate content | needs_human: rewrite text, never re-send as-is |
-| API `613` sub `1996` | Inconsistent request volume | Stabilize request pattern (daemon: 30 min cooldown) |
-| API `80001`/`80006`/`613`/`4`/`17`/`32` | Throttled | Stop calling; read usage headers; batch |
-| API `283` missing permission | App permission | needs_human: grant permission / PPCA |
-| API `190` invalid token | Token expiry | needs_human: refresh token |
+| 要求證件照片 | 身份分群（重複／假帳號） | 通常對該帳號是終局；同一份證件跨帳號提交會永久把它們連在一起 |
+| SMS / email 確認 | 登入異常（新裝置／地點／IP） | 可回復；若環境沒變卻一直出現，懷疑代理不穩 |
+|「確認你的身份」＋朋友照片題 | 軟驗證檢查 | 新帳號常過不了；代表要慢慢養 |
+| 暫時不能留言／發訊息／發文（「你動作太快」） | 行為速度 | 減速、等它過去，然後用更低速率恢復 |
+| 廣告帳號停用但個人 profile 還在 | 付款／Business Manager 關聯 | 檢查共用卡片、pixel、粉絲頁 |
+| 全新帳號立刻被 ban | 註冊篩選 | 已被標記：IP 段、電話歷史、email 網域、已知指紋 |
+| 留言「看到的比較少」／被藏／排名低 | 協同假互動或 spam 分類器 | 減量、增加具體性、停止模板句 |
+| 觸及／變現默默消失 | spam 打擊 | 砍 hashtag 牆、不相關說明、重複媒體 |
+| API `368` deemed abusive | 反濫用頻率 | 立刻降速（ daemon：1 小時 cooldown） |
+| API `459` session invalid / checkpointed | checkpoint | needs_human：先解 checkpoint 再繼續 |
+| API `506` duplicate post | 重複內容 | needs_human：改寫，绝不原樣重送 |
+| API `613` sub `1996` | 請求量不一致 | 穩定請求型態（daemon：30 分鐘 cooldown） |
+| API `80001`/`80006`/`613`/`4`/`17`/`32` | 被限速 | 停止呼叫、讀 usage headers、批次化 |
+| API `283` missing permission | App 權限 | needs_human：補權限 / PPCA |
+| API `190` invalid token | token 過期 | needs_human：更新 token |
 
-## Warm-up schedule (research §5, Meta concentrates detection near registration)
+## 養號時程（研究 §5：Meta 把偵測集中在註冊附近）
 
-| Period | Do | Don't |
+| 期間 | 做 | 不要做 |
 |---|---|---|
-| Days 1–3 | log in, browse, scroll; two short sessions/day | profile edits, friend requests, groups, posts |
-| Days 4–7 | complete profile gradually; a handful of friends; a few reactions | commercial activity |
-| Week 2 | join 2–3 groups; comment occasionally; maybe one post | bulk anything |
-| Week 3+ | begin the real purpose, ramping slowly | — |
+| 第 1–3 天 | 登入、瀏覽、滑動；每天兩次短 session | 改 profile、加好友、加社團、發文 |
+| 第 4–7 天 | 慢慢補完 profile；幾個好友；幾個反應 | 商業行為 |
+| 第 2 週 | 加入 2–3 個社團；偶爾留言；也許發一篇 | 任何批量操作 |
+| 第 3 週起 | 開始真正用途，慢慢提高 | — |

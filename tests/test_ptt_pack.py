@@ -717,9 +717,28 @@ def test_the_words_the_pack_hands_the_prompt_are_the_ones_the_guide_uses(
     `tests/test_platform_packs.py`.
     """
     got = ptt_pack.nouns()
-    assert got == {"place": "看板", "comment": "推文", "post": "文章"}, got
+    assert got == {"place": "看板", "comment": "推文", "post": "文章",
+                   "send_past": "pushed", "send_gerund": "pushing"}, got
     example = (REPO / "config" / "ptt.example.toml").read_text(encoding="utf-8")
     for slot in ("place", "post"):
         assert got[slot] in example, (
             f"the shipped PTT guide uses a different word for {slot}: pack says "
             f"{got[slot]!r}, the example config does not contain it")
+
+
+def test_a_dry_run_on_ptt_says_pushed_not_clicked(ptt_pack, tmp_path, capsys):
+    """The act itself is a platform fact, like the nouns (D9).
+
+    A PTT deployment sends through an API push; there is no button and no
+    browser. Saying "nothing was clicked" in its rehearsal report is the same
+    kind of mistake as telling its writer the post came from a 粉絲團: the
+    sentence describes a different site, and the operator has to translate it
+    back before they can trust the report.
+    """
+    f = _deploy(tmp_path, capsys)
+    assert f("init").rc == 0
+    r = f("step")
+    assert r.rc == 0, r
+    said = r.out + r.err
+    assert "nothing was pushed" in said, said
+    assert "clicked" not in said, said

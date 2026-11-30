@@ -34,7 +34,7 @@ def cmd_init(app, a):
              "                               # until somebody agrees, the "
              "deployment",
              "                               # rehearses and nothing gets "
-             "clicked",
+             + packs.nouns()["send_past"],
              "  7. fb2 step"]
     one_call = ("     instead of 3-6 in one call: fb2 onboard --url <url> "
                 "--persona <preset> \\\n       --goal \"...\" --consent "
