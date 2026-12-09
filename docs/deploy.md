@@ -5,14 +5,13 @@ repo 自己找自己：程式碼與設定裡不准有絕對路徑，什麼都寫
 
 ## 1. 安裝與第一次檢查
 
-Python 3.11+ 就夠跑離線檢查，不必先安裝：
+在 repo 根目錄，Python 3.11+ 就夠跑離線檢查，不必先安裝：
 
 ```bash
-cd D:/spike-soc-readside/merged
 python -m soc.core doctor --json
 ```
 
-它會列出缺什麼，並給出有順序的 punch list。接著依平台安裝：
+它會列出缺什麼，並給出有順序的待辦清單。接著依平台安裝：
 
 ```bash
 python -m venv .venv
@@ -46,7 +45,7 @@ facebook step --json
 PTT 部署先從 `config/ptt.example.toml` 複製一份成
 `config/config.toml`。範例刻意用離線 reader（`ptt_file`）搭配
 `push = "ptt"` 的寫入綁定，所以新副本不必先有帳號就能跑骨架。
-凭證只寫環境變數**名字**：
+憑證只寫環境變數**名字**：
 
 ```bash
 $env:SOC_PTT_ID = "你的帳號"
@@ -138,7 +137,7 @@ provider 根本沒有 Page-post 動作，所以會以 rc 2 拒絕）。
 ## 4. 外面的大腦在哪裡跑
 
 核心不呼叫模型，所以這棵樹裡沒有 API key。大腦是你本來就在跑的 agent
-（Hermes、Claude Code、脚本）；把 `skill/SKILL.md` 給它，它會跑：
+（Hermes、Claude Code、腳本）；把 `skill/SKILL.md` 給它，它會跑：
 
 ```text
 step --json → answer <id> … → ok|no → ack --all
@@ -161,7 +160,7 @@ step --json → answer <id> … → ok|no → ack --all
 部署之間保持分離：不同資料夾、不同 `state/`、不同 queue、不同節奏。
 但一台機器在部署之上保留一個小紀錄：`~/.soc/ledger.db`，可用
 `$SOC_LEDGER` 指在別處。它記：這台機器實際跑過哪些 config 資料夾
-（用資料夾當 key，不用身份名，因為名字會撞）、各自最後同意的 hash、
+（用資料夾當 key，不用身分名，因為名字會撞）、各自最後同意的 hash、
 最後使用的時間。**沒有人刪除列**；資料夾搬走會以過期形式留下。
 
 它刻意**不存花費**。當日花費永遠從各部署自己的 `spends` 表讀，
@@ -229,5 +228,5 @@ consent hash 把路徑**相對**於所屬資料夾記錄，所以搬 `state/` �
 python -m pytest -q
 ```
 
-今日是 338 項，不需要瀏覽器、網路或 PTT 帳號。
+今日是 432 項，不需要瀏覽器、網路或 PTT 帳號。
 測試就是契約：一條開始紅，是行為改變值得爭論，不是該放寬的 flaky test。

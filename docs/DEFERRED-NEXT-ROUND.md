@@ -24,13 +24,13 @@
   renderer，**不准有自己的迴圈**。
 - **啟動**：`soc status-all` + `soc digest` 的終端輸出已不夠看
   （例如平台數 ≥3，或多個人要批待辦）。
-- **做法**：`soc serve` 讀各平台 `status --json` 彙整成唯讀頁面；
+- **做法**：`soc serve` 讀各平台的 `status --json` 彙整成唯讀頁面；
   不准新增排程器或第二套狀態。
 - **驗收**：關掉頁面後 `step/status/queue` 完全不變；頁面掛掉不影響 sending。
 
 ## D3 跨平台集中待辦鏡像
 
-- **這是當初問卷的「選項 4」，明確沒選。** 本輪共用層只有身份登記、
+- **這是當初問卷的「選項 4」，明確沒選。** 本輪共用層只有身分登記、
   同意索引、當日跨平台總量（軟上限）。
 - **現在其實已有輪讀版本**：`soc status-all` 唯讀輪讀各部署，
   再彙整成一份畫面；它不把任何東西往上搬，所以沒有第二份待辦資料，
@@ -40,7 +40,7 @@
   被批過、在 B 平台又出現」的重複疲勞時。
 - **做法**：鏡像寫進共用 DB 的 `inbox` 表，真相仍在各平台 DB；
   必須可丟可重建（`soc inbox rebuild`），每輪對帳，批完就消列。
-- **驗收**：刪掉 `inbox` 後 rebuild 的內容等於當場重讀各平台 `pending`。
+- **驗收**：刪掉 `inbox` 後 rebuild 的內容，等於當場重讀各平台的 `pending`。
 
 ## D4 facebook 的三項既有債
 
@@ -51,10 +51,10 @@
 
 - **C1 `ai_tell` gate atom**：語域沒有閘門。提議用現成的
   `text_contains` atom 加一條 `[[rule]]`（`gate="hold"`），詞表放
-  `data/ai_tell_words.txt`。gate 三档之後 atom 已是 registry，
+  `data/ai_tell_words.txt`。gate 三檔之後 atom 已是 registry，
   不必再動 `gate.py`。
 - **C2 verdict-inflation finding**：開始拒答的大腦在工具端**沒有形狀**
-  ——全部改答 `manual` / `skip` 看起來跟「今天剛好都要人工」一樣。
+  ——全部改答 `manual` / `skip`，看起來跟「今天剛好都要人工」一樣。
   提議按 verdict 混合比例出 finding，並引用最常見的 `--reason` 當證據。
 - **C3 prompt 措辭**：gen / triage prompt 加「你只是提案，決定的人
   是使用者，猜錯不會發送任何東西」；persona taboo 加「不加錯字」。
@@ -103,7 +103,7 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
 
 順序必須照這個，**第一個失敗就停**：
 
-1. `ptt doctor`（write 應變 `ok`）
+1. `ptt doctor`（write 應變成 `ok`）
 2. `ptt whoami Test`（看 login count 與認證狀態）
 3. `ptt rules Test`
 4. `ptt comment Test --aid … --kind push --body-file msg.txt --confidence 0.95`
@@ -121,7 +121,7 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
    口音下也攤平印出，與 `ledger` / `status-all` 不同。`step --json` 現在
    也走同一個 `dialect.payload_for`；PTT 與 core 對這三個動詞都帶
    `ok` 與各自的 `command` / `verb`、`rc` / `error`，facebook 仍照出貨契約
-   攤平 domain dict。`test_core_result.py` 的 envelope 對稱檢查釘住三者，
+   攤平 domain dict。`test_core_result.py` 的信封對稱檢查釘住三者，
    `test_soft_cap.py` 的註解也改成講「信封之下沒有 tier 欄位」。
 2. **共用 helper 已上提**：`tests/conftest.py` 現在提供 `deployment()`
    與 `spend()`；原先散在 `test_status_all.py`、`test_ledger_verb.py`、
@@ -150,7 +150,7 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
 - `persona new --shared` 寫進共用池；`persona list/show`、`status`、
   `doctor` 都報告 `source`（repo / custom / shared）。
   `goal set` 仍是**該部署的覆寫**：共用定義走到每台機器，但目的不會
-  被某台機器的 `goal set` 改寫。這是共用帳本的老規矩——共用身份與
+  被某台機器的 `goal set` 改寫。這是共用帳本的老規矩——共用身分與
   同意定義，花費與覆寫留在各自部署。
 - `tests/conftest.py` 也把 `SOC_PERSONAS` 指向暫時資料夾，測試不會
   讀到操作者真正的共用 persona。

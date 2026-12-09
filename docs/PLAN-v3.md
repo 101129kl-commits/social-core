@@ -43,7 +43,7 @@
 
 ```text
 state/<platform>/  自己的 db / queue / audit / work / lock / profiles
-state/shared/      ledger.db（身份登記、同意索引、當日跨平台總量）、personas/
+state/shared/      ledger.db（身分登記、同意索引、當日跨平台總量）、personas/
 config/<platform>/ config.toml（人擁有）+ local.toml（工具寫）
 data/              presets、敏感詞表、notables 種子、fixtures
 ```
@@ -72,13 +72,15 @@ data/              presets、敏感詞表、notables 種子、fixtures
 | 健檢 | `doctor_checks(cfg)` |
 | 用語 | `nouns()`（`place` / `comment` / `post` / `send_past` / `send_gerund`） |
 | 工具動詞 | `tool_verbs()`（`login`、`x-probe` 等） |
-|  presentation | `voice`（facebook / ptt / core） |
+| 帳號模式 | `account_modes()`（Facebook 的 A/C 分岔由 pack 宣告） |
+| 採集 | `collect_phase(spec)`（mode C 在核心的瀏覽器上跑 pack 自己的讀取迴圈） |
+| presentation | `voice`（facebook / ptt / core） |
 
 核心提供、pack 不准自己實作：patrol 計時器、洗亂順序、讀取額度、
-視窗、dedup、style profile、prompt render、queue、pacer、gate 三档、
+視窗、dedup、style profile、prompt render、queue、pacer、gate 三檔、
 consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、lock。
 
-載入時就跑的法则：
+載入時就跑的法則：
 
 - `container_key("") == ""`；`classify_container("")["addressable"] is False`；
   有 `container_samples()` 的話要過不動點檢查。
@@ -88,16 +90,19 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 - pack 的 knob section 必須等於 pack id，type / default / source 都要
   過驗證；type 與 guard 只有一份來源。
 
-## 三個已註冊的 pack
+## 已註冊的 pack
 
 - **facebook**：核心從小就在講的平台。container grammar、provider
-  （browser + Graph API）、工具動詞、doctor 的 selector 檢查、prompt
-  名詞都在 pack 裡。它刻意不宣告 `pace_class` 與 `knobs`：facebook 的節奏
-  已經被驗收釘住，硬塞宣告會改掉實機行為。
+  （browser + Graph API + scraper 的 `db_facebook`）、工具動詞、doctor 的
+  selector 檢查、prompt 名詞都在 pack 裡。它刻意不宣告 `pace_class` 與
+  `knobs`：facebook 的節奏已經被驗收釘住，硬塞宣告會改掉實機行為。
 - **ptt**：第二個真正被註冊的平台。它帶進 board/user/other 文法、
   PTT envelope、七顆 `[ptt]` 旋鈕、Big5 byte 上限、`gate_atoms()`、
   `pace_class()`、reader（`ptt_file`、`ptt`）與 writer（`ptt`）。
   實機寫入仍待 D7。
+- **threads**：第三個真平台。browser provider 同時負責讀與寫
+  （profile / tags / posts、發文 / 留言 / 回覆），有自己的 session registry
+  與三層結構；selector 是 shipped defaults，尚未在真帳號上量過。
 - **fake**：測試骨架，用來在沒有真平台的情況下走完整條管線。
 
 ## 額度、視窗與節奏
@@ -114,7 +119,7 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
    可以越過軟上限，但仍受平台自己的硬上限管。
    `$SOC_SOFT_CAP` 是環境變數而不是 `[limits]` key，因為它描述的是
    **這台機器**，寫進 N 份部署設定就會變成 N 個來源。
-4. pace class 的數字只會**抬高**等待，不會縮短facebook 的 lognormal 尺；
+4. pace class 的數字只會**抬高**等待，不會縮短 facebook 的 lognormal 尺；
    `immediate` 丟掉隨機取樣但保留 site floor。
    兩張上限表取較緊者，並留下 `cap_origin` 說明哪個數字生效。
 5. 節奏測試用可注入的 `now_fn` / `sampler` / `rng`；統計宣稱搬到
@@ -124,7 +129,7 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 ## 閘門、結果與口音
 
 - gate 從 `tier|hold` 升成 `tier|hold|block`。`hold` 是操作者的煞車，
-  規則可以 lift；`block` 是站方的物理，規則不能取消。只能由 pack
+  規則可以 lift；`block` 是站方的物理，規則不能取消，只能由 pack
   提供。`block` 不進 queue、不花 attempt、不把草稿當成已回覆。
 - `result.CoreResult` 是統一的內部答案：core rc、`result.REASONS`
   裡的 reason code、訊息、`next_action`、`warnings`、
@@ -133,7 +138,7 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 - 語音順序：`--dialect` → `$SOC_DIALECT` → `[output] dialect` →
   指令名 → pack 的 `voice` → facebook。`facebook` 不重新包 payload；
   `ptt` 與 `core` 包 envelope。envelope 與 exit code 是同一個決定。
-- 核心推薦的指令用 `%PROG%` 佔位，由 print 那一刻展開；
+- 核心推薦的指令用 `%PROG%` 佔位，由列印那一刻展開；
   argparse 自己印的 help 要從 `build_parser(prog)` 合成。
 
 ## 里程碑
@@ -141,16 +146,16 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 | 里程碑 | 內容 | 狀態 |
 |---|---|---|
 | M0.1 | facebook 搬進 `soc/core`，providers 進 packs，路徑與 entry points 改掉 | 完成 |
-| M0.2 | per-kind 額度、跨午夜視窗、容器文法外化、gate 三档、CoreResult + 三口音、pack 旋鈕、可重現節奏驗收 | 完成 |
+| M0.2 | per-kind 額度、跨午夜視窗、容器文法外化、gate 三檔、CoreResult + 三口音、pack 旋鈕、可重現節奏驗收 | 完成 |
 | M1 | PTT pack：文法、口音、旋鈕、byte 上限、reader、writer + 回讀、範例部署 | 離線完成；實機寫入待 D7 |
 | M2 | Facebook pack 的事實交回 pack；consent、persona、scope 等既有能力 | 完成 |
-| M3 | 共用帳本、身份登記、同意索引、跨平台軟上限、`status-all`、`ledger`、`doctor` 的機器級檢查 | 完成 |
+| M3 | 共用帳本、身分登記、同意索引、跨平台軟上限、`status-all`、`ledger`、`doctor` 的機器級檢查 | 完成 |
 | M4 | mastodon 骨架 pack，用 conformance 證明新增平台不改核心 | 2026-12-09 依指示移除 |
 | M5 | skill 與文件 | 已重寫為可讀文件 |
 | M6 | Facebook scraper 合併、帳號模式 A/C、Threads pack、三平台 read/write/process 分層 | 完成（瀏覽器行為待實機） |
 | M6.1 | 排程背景簡報：RSS / JSON / 本機筆記、每來源節奏、prompt 區塊、`briefing show|refresh`、`doctor` 四態 | 完成 |
 
-今日實測：338 項離線檢查全綠；本樹範例設定上 Facebook 27 項 doctor 檢查、
+今日實測：432 項離線檢查全綠；本樹範例設定上 Facebook 27 項 doctor 檢查、
 PTT 27 項、Threads 26 項（含 `briefing`）；`soc/core/` 不 import 任何平台模組。
 
 ## 驗證策略

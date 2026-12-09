@@ -1,11 +1,11 @@
 # PTT-API：這台機器上的 PyPtt 能做什麼
 
 這是對**已安裝**的 PyPtt 2.3.19 的盤點，不是上游 README 的改寫。
-每條結論都有 `檔案:行號`。它的用途是讓 PTT pack 的決定有證據，
+每條結論都有 `檔案:行號` 可查。它的用途是讓 PTT pack 的決定有證據，
 而不是讓人猜「也許可以」。
 
-- Distribution：`PyPtt` 2.3.19（`PyPtt/__init__.py:1`）；import 名稱是
-  大寫 `P`，`import pyptt` 會失敗。
+- Distribution：`PyPtt` 2.3.19（`PyPtt/__init__.py:1`）；import 名稱是大寫
+  `P`，`import pyptt` 會失敗。
 - 根目錄：`C:/Users/1696/AppData/Roaming/Python/Python314/site-packages/PyPtt/`
   （36 個模組；`PTT.py` 1229 行、`_api_util.py` 795、
   `connect_core.py` 612、`screens.py` 652、`exceptions.py` 303）。
@@ -60,7 +60,7 @@ LOCALHOST → `ws://localhost:<port or 48763>/bbs`；wire encoding
 | `get_newest_index(...)` | `PTT.py:377` | int；前面有 2 秒 `TimedDict` cache |
 | `get_post(board, aid=None, index=None, ...)` | `PTT.py:308` | dict，key 是 `PostField`；`aid` xor `index`，兩個都給或都不給都是 `ParameterError` |
 | `get_post_list(board, limit=20, offset=0)` | `PTT.py:1195` | `PostField` rows |
-| `get_bottom_post_list(board)` | `PTT.py:1115` | 業問／bottom list |
+| `get_bottom_post_list(board)` | `PTT.py:1115` | 底部文章列表（bottom list） |
 | `get_board_info(board, get_post_types=False)` | `PTT.py:912` | 板規；**`post_kind_list` 只有在 `get_post_types=True` 時保證填入** |
 | `get_all_boards()` / `get_favourite_boards()` | `PTT.py:647` / `:819` | 板名／我的最愛 |
 | `get_user(user_id)` | `PTT.py:536` | `UserField`，含 `money`、`login_count`、`account_verified` |
@@ -71,7 +71,7 @@ LOCALHOST → `ws://localhost:<port or 48763>/bbs`；wire encoding
 `{type, author, content, ip, time}`（`_api_get_post.py:396-442`）。
 所以「回讀驗證」只要一次 `get_post`，不需要第二次 API 呼叫。
 `publish.py::_find_text` 刻意掃 comment row 裡**任何**字串值，
-不猜某個 key 名字——那些 key 還沒在真机器上讀過（D7）；
+不猜某個 key 名字——那些 key 還沒在真機器上讀過（D7）；
 猜錯會讓每一則都回報「不在」，把所有送出變成人的工作。
 
 `PostField.is_lock` 是站台回報的結案狀態；write path 把同一種情況
@@ -80,7 +80,7 @@ LOCALHOST → `ws://localhost:<port or 48763>/bbs`；wire encoding
 ## 3. 寫入動詞
 
 全部先拋 `RequireLogin`，再拋 `UnregisteredUser`。**沒有一個會回收據**：
-要嘛成功要嘛拋錯，所以「commit 後回讀」是必要規則。
+要嘛成功、要嘛拋錯，所以「commit 後回讀」是必要規則。
 
 | 動詞 | 位置 | 是什麼 |
 |---|---|---|
@@ -120,10 +120,10 @@ PyPtt **不會拒絕**：它會把文字切到最長可容納的前綴，剩下�
 
 全部在 `PyPtt/exceptions.py`，根類別是 `Error(Exception)`（`exceptions.py:5`），
 都能從 package root import。**本 repo 依 class 名字分類，不依 i18n 訊息**
-（`soc/platforms/ptt/providers/__init__.py` 的 reader 與 writer 共用
+（`soc/platforms/ptt/session.py` 的 reader 與 writer 共用
 同一張表）；訊息會隨 `language` 參數變，class 不會。
 
-需要登入／憑證狀態（重試沒有用，站台沒問題，是我們沒準備好）：
+需要登入／憑證狀態（重試沒有用：站台沒問題，是我們沒準備好）：
 
 | class | 行 | 意義 |
 |---|---|---|
@@ -141,7 +141,7 @@ PyPtt **不會拒絕**：它會把文字切到最長可容納的前綴，剩下�
 | `UseTooManyResources` | `:169` | 站台負載調節 |
 | `NoFastComment` | `:51` | 板的推文間隔；PyPtt 只重試一次 |
 | `ConnectionClosed` / `ConnectError` | `:121` / `:209` | transport 問題 |
-| `MultiThreadOperated` | `:137` | 同帳號已有第二個 session；PTT 是單作業 |
+| `MultiThreadOperated` | `:137` | 同帳號已有第二個 session；PTT 是單工作業 |
 
 內容或權限被站台拒絕（重送同一段文字只是浪費 attempt）：
 
@@ -160,7 +160,7 @@ argument check 拋出，包括標題／推文的本地 validator；
 
 ## 5. 這裡能測什麼，不能測什麼
 
-這台機器**沒有 PTT 帳號**，所以下列「需要登入」的事全部是記錄，
+這台機器**沒有 PTT 帳號**，所以下列「需要登入」的事全部只是記錄，
 不是執行過。
 
 | 離線可驗 | 方法 |

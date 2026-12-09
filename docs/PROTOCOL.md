@@ -2,8 +2,8 @@
 
 版本 2.0，加上後續長出的跨平台層。最重要的規則只有一條：
 **核心裡沒有模型。** 所有判斷都從外面以「工作單的答案」進來；
-所有動作都從排程佇列出去。看起來很聰明的部分不是閘門就是 pacer，
-兩者都是可讀的确定性程式。
+所有動作都從排程佇列出去。看起來很聰明的部分，不是閘門就是 pacer，
+兩者都是可讀的確定性程式。
 
 這份文件講的是**行為**：呼叫端可以指望什麼、遇到各種結果該怎麼做。
 設計理由與里程碑在 `docs/PLAN-v3.md`。
@@ -136,7 +136,7 @@ persona、goal、`no_send`、consent policy。摘要小時、通知合併、保�
 | 2 | 需要人決定：閘門 hold、scope 拒絕、平台 block、provider 停住 | 2 | 2 | 2 | 找人，別再重試同一個對象 |
 | 3 | 短暫問題：網路、5xx、被限速 | 1（帶 backoff_hint_s） | 3 | 3 | 同一件事在兩邊一個是「放棄找人」、一個是「退化後退避重試」 |
 | 4 | 問錯了：不知道的動詞／旗標／key、值不在允許清單 | 1 | 4 | 4 | 修正問法；原樣重試只會再失敗一次 |
-| 5 | 今天的讀取額度用完了 | 5 | 1（帶 next_action） | 5 | 今天別再讀； sending 不受影響 |
+| 5 | 今天的讀取額度用完了 | 5 | 1（帶 next_action） | 5 | 今天別再讀；sending 不受影響 |
 
 `--dialect core` 表示**不做映射**（no mapping）：核心的 rc 就是行程的
 退出碼，payload 的 `mapping` 會寫明這一點。`--dialect` 打錯字直接拒絕；
@@ -146,7 +146,7 @@ facebook 的 0/1/2/5 是舊契約，identity 列與 rc 3、4 的映射讓既有 
 
 ### The rc language layer（三種口音，同一個答案）
 
-`result.CoreResult` 帶著 core rc、_from a closed vocabulary_ 的 reason code
+`result.CoreResult` 帶著 core rc、來自封閉字彙的 reason code
 （`result.REASONS`）、訊息、結構化 `next_action`、`warnings`、
 `backoff_hint_s`，以及 `retryable` / `human_job`。reason code 決定 core rc；
 呼叫點不能自己改數字，不一致會 `ValueError` 把兩邊唸出來。
@@ -160,8 +160,8 @@ facebook 的 0/1/2/5 是舊契約，identity 列與 rc 3、4 的映射讓既有 
 更少的事實。
 
 誰決定語音，順序是：`--dialect` → `$SOC_DIALECT` → `[output] dialect`
-→ 指令名（`facebook` / `ptt` / `soc`）→ pack 的 `voice` → facebook。`python -m
-soc.core` 刻意不帶自己的語音，所以 pack 的宣告才有事做。
+→ 指令名（`facebook` / `ptt` / `soc`）→ pack 的 `voice` → facebook。
+`python -m soc.core` 刻意不帶自己的語音，所以 pack 的宣告才有事做。
 `status.output.chosen_by` 會明說是誰贏的。
 
 **envelope 與 exit code 是同一個決定。** 從前 `status` 可以印一個看起來
@@ -231,7 +231,7 @@ pack 也擁有自己的**設定**，section 就是 pack id。`knobs.pack_knob(..
 其餘（explain / set / show / 型別驗證 / doctor / status / consent）
 全部由核心免費提供。
 
-**能力沒在 manifest 上就等于不存在。** `packs.resolve` 會檢查模組層
+**能力沒在 manifest 上就等於不存在。** `packs.resolve` 會檢查模組層
 寫了 optional hook 但 manifest 沒掛的情況；當初 `text_limits()` 被寫在
 兩個 pack 的模組層，核心從沒看過，測試還全綠。現在這種情況在載入時
 就會被拒。
@@ -250,7 +250,8 @@ PTT pack 是目前第二個正式平台：`board/<name>`、`user/<u>`、
 ```
 
 provider 是 entry-point。內建 reader 有 `browser`、`api`、`file_import`、
-`fake`、`ptt_file`、`ptt`；writer 有 `browser`、`api`、`fake`、`ptt`。
+`fake`、`ptt_file`、`ptt`、`threads`、`db_facebook`；writer 有 `browser`、
+`api`、`fake`、`ptt`、`threads`。
 PTT 的兩個 reader 只認 `feed`、`comments`，把 `replies` 或 `profile`
 綁給它們是 doctor 的紅線，不是「安靜地什麼都沒讀到」。
 
@@ -274,7 +275,7 @@ PTT 的兩個 reader 只認 `feed`、`comments`，把 `replies` 或 `profile`
 首次出現的作者、被 `watch` 的作者。notable 永不自動回覆。
 
 **規則可以取消操作者的煞車，不能取消站方。** `then.gate = "tier"`
-能把 `hold`  lifting 成 tier，但規則命中時閘門仍會再問一次平台，
+能把 `hold` 提升成 tier，但規則命中時閘門仍會再問一次平台，
 理由多一行「規則要求 tier；平台拒絕這段文字，規則不能取消量測」。
 規則永遠不能貢獻 `block`。`block` 只從 pack 的 `text_limits()` 與
 `gate_atoms()` 來；atom 一律加 `<platform>.` 前綴，pack 不能改核心的
@@ -304,7 +305,7 @@ bytes 量，push/comment 是 42 bytes。
 
 `gap_audit_cv` 是 `audit.jsonl` 裡 `done` 之間隔的變異係數，是
 **生產 instrument**：低於 0.5 時 risk 會用文字說明。它不適合拿 n≈19
-去統計斷言；分布宣稱住在 `tests/test_pacing_distribution.py`
+去統計斷言；分佈宣稱住在 `tests/test_pacing_distribution.py`
 （20,000 次取樣），端到端驗收只問 pacer 自己那把鐘能否回答的事
 （全都送出、文字不重複、把可送工作按住、間隔不均勻、不快過 floor、
 每輪成本有界）。門檻一個都沒放寬。
@@ -322,7 +323,7 @@ bytes 量，push/comment 是 42 bytes。
 是會執行的：`config set` 拒絕未列的值，doctor 標出已經寫在檔案裡的
 壞值。
 
-每天的邊界與小時都按 `[tz]` 算，不按機器的时区。視窗打開時的第一個
+每天的邊界與小時都按 `[tz]` 算，不按機器的時區。視窗打開時的第一個
 wake-up 散在前半小時；巡邏用打亂的順序；**等待不是失敗**，被視窗、
 預算或 cooldown 推遲不會消耗 retry attempt。`--no-send` 是真的乾跑：
 巡邏、判斷、閘門、佇列、節奏照跑，executor 只記 `no-send(...)`。
@@ -330,7 +331,7 @@ wake-up 散在前半小時；巡邏用打亂的順序；**等待不是失敗**�
 ## 8. Scope
 
 guard 實行兩次：入佇列時擋一次，送出前再擋一次。被拒是 rc 2，
-對象既不入佇列也不 dropped，而是等人处理。巡邏 replies/mentions
+對象既不入佇列也不 dropped，而是等人處理。巡邏 replies/mentions
 **不受 container 過濾**（別人可以在任何地方提到你）；只有送出被管。
 key 的文法與 container 的 `kind` 都是 pack 的；核心只把 `container_kind`
 這個詞帶進工作單，不解釋它。
@@ -385,7 +386,7 @@ doctor 與 `soc ledger` 對同一列的 rc 說法一致。
 （`x-probe <url>`、`doctor --online`），不是凌晨兩點手改 CSS。
 
 Facebook 自己的牆在 `actions/base.navigate()` 統一偵測，所有讀寫都
-經過去。security checkpoint 變成 identity 層的 24 小時 cooldown，
+經過它。security checkpoint 變成 identity 層的 24 小時 cooldown，
 暫時性 block banner 是同一形狀但較短；login wall 是 `NeedsHuman`，
 因為等待不會讓已登出的 session 回來。cooldown 會連**原因**一起存，
 `status` / `risk` / `digest` 都讀得到；沒有原因的 cooldown 只是
@@ -407,7 +408,7 @@ Persona 定義也有一層部署**之上**的共用池：`~/.soc/personas`，由
 `persona list/show`、`status`、`doctor` 都會報 `source`（repo / custom /
 shared）。**共用的是定義，不是選擇**：`persona use` 的激活與
 `goal set` 的覆寫留在各部署自己的 state，所以 A 部署改目的不會
-改到 B 部署的 brief。這是同一條老規矩——共用身份與定義，
+改到 B 部署的 brief。這是同一條老規矩——共用身分與定義，
 花費與覆寫留在各自部署。
 
 M4 曾加入一個 `mastodon` 骨架 pack（只宣告容器文法、prompt 名詞、可綁定的
@@ -442,7 +443,7 @@ identity；兩個帳號是兩個 `FACEBOOK_HOME`，不是同一個 queue 的兩�
 6. 同一行程 ≥20 次送出、文字不重複、輪次**回傳**而非睡覺；
    pacer 把可送工作按住 ≥15 輪；它自己那把鐘上的間隔不均勻
    （`CV > 0.2`、`max/min ≥ 2`），不快過 floor，每輪成本有界。
-   分布宣稱搬到 n=20,000 的測試；視窗邊界在 :00/:30/:59 測。
+   分佈宣稱搬到 n=20,000 的測試；視窗邊界在 :00/:30/:59 測。
 7. 讀取額度用盡停讀並回 rc 5，不影響 sending。
 8. `watch` 持鎖，並行 `step` 以 rc 1 拒絕。
 9. scope 在入佇列與送出前都擋（rc 2）；中途 `scope off` 讓動作變
@@ -473,4 +474,4 @@ identity；兩個帳號是兩個 `FACEBOOK_HOME`，不是同一個 queue 的兩�
 19. PTT 的 reader 把 PTT 形狀的列轉成事件，失敗翻譯成核心已有的
     reason words，輪內不睡覺、不 prompt；寫入端回讀後給
     `landed / cannot tell / not there` 三口答案，不知道就交給人，
-    绝不盲重試。
+    絕不盲重試。

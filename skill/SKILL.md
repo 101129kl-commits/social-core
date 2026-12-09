@@ -1,6 +1,6 @@
 ---
 name: facebook
-description: 社群發言核心；大腦放在工具外面。facebook / ptt / threads 的巡邏、判閘、
+description: 社群發言核心；大腦放在工具外面。facebook / ptt / threads 的巡邏、判斷、
   排程、記錄，把需要判斷的事開成工作單。回答 `tasks` 之前先讀這份。
 ---
 
@@ -24,8 +24,8 @@ Threads 的 pack 宣告 `voice = "core"`，所以它的答案走 `soc` 的形狀
 | `write/` | 送出動作 | `facebook/write/browser.py`、`ptt/write/publish.py`、`threads/write/browser.py` |
 | `process/` | 把原始列轉成 canonical row（`ts`、`container`、`marker`） | `*/process/rows.py` |
 
-**新增平台時三層要一起來。** 只有 vocabulary 的 pack 可以存在（用
-`skeleton = True` 宣告，fake 是 `fixture = True`），但一個會讀寫真網站的平台不能
+**新增平台時，三層要一起來。** 只有 vocabulary 的 pack 可以存在（用
+`skeleton = True` 宣告；fake 是 `fixture = True`），但一個會讀寫真網站的平台不能
 缺層；`tests/test_platform_layers.py` 會把缺層或把 provider 放錯層的 pack
 擋下來。每一層的 `PROVIDERS` 只能指向自己那層的模組，`process/` 不提供可綁定
 的 provider。
@@ -34,18 +34,18 @@ Threads 的 pack 宣告 `voice = "core"`，所以它的答案走 `soc` 的形狀
 
 | 平台 | read provider | write provider |
 |---|---|---|
-| facebook | `browser`、`api` | `browser`、`api` |
+| facebook | `browser`、`api`、`db_facebook` | `browser`、`api` |
 | ptt | `ptt`、`ptt_file` | `ptt` |
 | threads | `threads` | `threads` |
 
 一個 deployment 只綁一個平台（`[platform] id`）。切換平台不會翻譯舊的
-scope key，兩個平台要兩個 state 目錄。`doctor` 會為目前 pack 印一列
+scope key，兩個平台要兩個 state 目錄。`doctor` 會為目前的 pack 印一列
 `platform pack`，以及該 pack 自己的 `doctor_checks`；Threads 的選擇器
 **還沒在真帳號上量過**，那一列會誠實地說 "not yet measured"，不是綠燈。
 
 ## Facebook 帳號模式 A / C
 
-合併後的 Facebook 讀寫有兩種帳號安排，預設 A：
+合併後的 Facebook 讀寫有兩種帳號安排，預設是 A：
 
 - **A**：一個帳號、兩個 persistent profile。writer 用 `<identity>`，
   reader 用 `<identity>-read`，由 scraper 擁有讀取瀏覽器；兩個 process
@@ -59,16 +59,16 @@ scope key，兩個平台要兩個 state 目錄。`doctor` 會為目前 pack 印�
 寫入 `local.toml` 的 `[platform] account_mode`（**不要手改 `config.toml`**）。
 寫入前會先解析新計畫，解析失敗就什麼都不寫；`mode B` 或亂填會被拒。
 只有 Facebook pack 宣告 `account_modes`；在 PTT / Threads deployment 上
-執行 `mode` 會被明確拒絕，因為那裏沒有這個分岔。
+執行 `mode` 會被明確拒絕，因為那裡沒有這個分岔。
 
 ## 每天的迴圈
 
 ```bash
-facebook step --json              # 一輪：巡邏、送到期項目、開工作單
+facebook step --json              # 一輪：巡邏、送出到期項目、開工作單
 facebook tasks --json             # 看還沒回答的單子
 facebook answer <id> --json ...   # 回答一題；旗標看 order_kind
 facebook ok <draft> | facebook no <draft> --reason "..."   # 放行／拒絕被壓住的草稿
-facebook ack --all                # 通知已轉達，關掉它們
+facebook ack --all                # 通知已轉達，把它們關掉
 ```
 
 `watch` 只是把同一輪一直跑並持有鎖；另一個 `step` 會以 rc 1 拒絕，
