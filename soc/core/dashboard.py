@@ -228,9 +228,10 @@ PAGE = r"""<!doctype html>
   <h1>social-core dashboard</h1>
   <span class="path" id="ledger"></span>
   <div class="right">
-    <label class="auto"><input type="checkbox" id="hidebad" checked> 只顯示可讀的</label>
+    <label class="auto"><input type="checkbox" id="hidebad" checked> <span id="lbl-hide"></span></label>
     <label class="auto"><input type="checkbox" id="auto" checked> auto</label>
-    <button class="act" id="refresh">重新整理</button>
+    <button class="act" id="refresh"></button>
+    <button class="act" id="lang" title="language"></button>
   </div>
 </header>
 <nav id="tabs"></nav>
@@ -246,6 +247,39 @@ PAGE = r"""<!doctype html>
 const token = document.querySelector('meta[name=dashboard-token]').content;
 const $ = (id) => document.getElementById(id);
 let table = null, platform = null, selected = null, timer = null;
+
+const I18N = {
+  zh: {
+    hide: '只顯示可讀的', refresh: '重新整理',
+    identity: 'identity', folder: '資料夾', consent: '同意',
+    today: '今日送出', drafts: '等待草稿', lastSeen: '最後使用',
+    agreed: '已同意 ', notAgreed: '未同意', unreadable: '?（讀不到）',
+    title: (p, n) => p + '：' + n + ' 個部署',
+    hidden: (n) => '（另有 ' + n + ' 個不可讀，已隱藏）',
+    deadNote: '這個部署的資料庫讀不到，控制項已停用：先讓它回到可讀狀態。',
+    draft: 'draft id', reason: 'reason（no 必填）',
+    pauseReason: 'paused from the dashboard', step: '跑一輪 step',
+    pause: '暫停送出', resume: '恢復',
+  },
+  en: {
+    hide: 'readable only', refresh: 'Refresh',
+    identity: 'identity', folder: 'folder', consent: 'consent',
+    today: 'sent today', drafts: 'drafts waiting', lastSeen: 'last seen',
+    agreed: 'agreed ', notAgreed: 'not agreed', unreadable: '? (unreadable)',
+    title: (p, n) => p + ': ' + n + ' deployment(s)',
+    hidden: (n) => ' (' + n + ' unreadable hidden)',
+    deadNote: 'This deployment cannot be read, so its controls are disabled:'
+      + ' make it readable first.',
+    draft: 'draft id', reason: 'reason (required for no)',
+    pauseReason: 'paused from the dashboard', step: 'run one step',
+    pause: 'Pause sending', resume: 'Resume',
+  },
+};
+let lang = localStorage.getItem('dash-lang') || 'zh';
+const t = (key, ...args) => {
+  const v = I18N[lang][key];
+  return typeof v === 'function' ? v(...args) : v;
+};
 
 const hideBad = () => $('hidebad').checked;
 
@@ -310,9 +344,9 @@ function shortPath(p) {
 }
 
 function agree(d) {
-  if (!d.readable) return '?（讀不到）';
+  if (!d.readable) return t('unreadable');
   const h = (d.consent_own || {}).hash || '';
-  return h ? 'agreed ' + h.slice(0, 12) : 'not agreed';
+  return h ? t('agreed') + h.slice(0, 12) : t('notAgreed');
 }
 
 function renderList() {
@@ -320,12 +354,12 @@ function renderList() {
   head.textContent = ''; list.textContent = '';
   const all = byPlatform()[platform] || [];
   const rows = shown(all);
-  $('listtitle').textContent = platform + '：' + rows.length + ' 個部署' +
+  $('listtitle').textContent = t('title', platform, rows.length) +
     (hideBad() && rows.length !== all.length
-      ? '（另有 ' + (all.length - rows.length) + ' 個不可讀，已隱藏）' : '');
+      ? t('hidden', all.length - rows.length) : '');
   const hr = document.createElement('tr');
-  for (const h of ['', 'identity', 'folder', 'consent', 'today', 'drafts',
-                   'last seen']) {
+  for (const h of ['', t('identity'), t('folder'), t('consent'), t('today'),
+                   t('drafts'), t('lastSeen')]) {
     const th = document.createElement('th');
     th.textContent = h;
     hr.appendChild(th);
@@ -358,7 +392,8 @@ function renderList() {
     add(d.readable ? String(d.spend) : '?', d.readable ? '' : 'bad');
     add(d.readable ? String(d.pending_drafts) : '?', d.readable ? '' : 'bad');
     add(d.last_seen_at
-        ? new Date(d.last_seen_at * 1000).toLocaleString() : '?');
+        ? new Date(d.last_seen_at * 1000)
+            .toLocaleString(lang === 'zh' ? 'zh-TW' : 'en-US') : '?');
     tr.onclick = () => { selected = d.deployment; renderList(); renderControls(); };
     list.appendChild(tr);
   }
@@ -394,7 +429,7 @@ function renderControls() {
   if (!d.readable) {
     const note = document.createElement('div');
     note.className = 'bad';
-    note.textContent = '這個部署的資料庫讀不到，控制項已停用：先讓它回到可讀狀態。';
+    note.textContent = t('deadNote');
     box.appendChild(note);
     return;
   }
@@ -406,16 +441,16 @@ function renderControls() {
   const writes = document.createElement('div');
   writes.className = 'row';
   writes.append(
-    button('pause', 'pause', {reason: 'paused from the dashboard'}),
-    button('resume', 'resume'), button('ack --all', 'ack', {all: true}),
-    button('跑一輪 step', 'step', {}, 'danger'));
+    button(t('pause'), 'pause', {reason: t('pauseReason')}),
+    button(t('resume'), 'resume'), button('ack --all', 'ack', {all: true}),
+    button(t('step'), 'step', {}, 'danger'));
   box.appendChild(writes);
   const decide = document.createElement('div');
   decide.className = 'row';
   const id = document.createElement('input');
-  id.type = 'number'; id.min = '1'; id.placeholder = 'draft id';
+  id.type = 'number'; id.min = '1'; id.placeholder = t('draft');
   const reason = document.createElement('input');
-  reason.type = 'text'; reason.placeholder = 'reason（no 必填）';
+  reason.type = 'text'; reason.placeholder = t('reason');
   const okb = button('ok', 'ok', null);
   const nob = button('no', 'no', null, 'danger');
   okb.disabled = nob.disabled = true;
@@ -450,6 +485,19 @@ async function act(verb, fields) {
   load();
 }
 
+function applyLang() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
+  $('lbl-hide').textContent = t('hide');
+  $('refresh').textContent = t('refresh');
+  $('lang').textContent = lang === 'zh' ? 'EN' : '中文';
+  if (table) { renderTabs(); renderList(); renderControls(); }
+}
+
+$('lang').onclick = () => {
+  lang = lang === 'zh' ? 'en' : 'zh';
+  localStorage.setItem('dash-lang', lang);
+  applyLang();
+};
 $('refresh').onclick = load;
 $('hidebad').onchange = () => { ensure(); renderTabs(); renderList(); renderControls(); };
 $('auto').onchange = (e) => {
@@ -457,6 +505,7 @@ $('auto').onchange = (e) => {
   if (e.target.checked) timer = setInterval(load, 15000);
 };
 timer = setInterval(load, 15000);
+applyLang();
 load();
 </script>
 </body>

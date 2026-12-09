@@ -74,6 +74,9 @@ def test_the_page_carries_the_token_and_no_external_asset():
     assert "tok-123" in html
     assert "http://" not in html and "https://" not in html, \
         "the page must work offline: no CDN, no external fonts"
+    assert "dash-lang" in html, "the language choice has to be remembered"
+    assert "只顯示可讀的" in html and "readable only" in html, \
+        "both languages ship inside the page"
 
 
 # --------------------------------------------------------------- the server
