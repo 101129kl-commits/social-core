@@ -27,6 +27,5 @@ MILESTONES = {
     "M1": "ptt pack: ingest -> work orders -> PyPtt writer with read-back",
     "M2": "facebook pack: providers, scope, notables, consent, persona",
     "M3": "shared layer: identities, consent index, cross-platform soft cap",
-    "M4": "mastodon skeleton pack proves extensibility (conformance suite)",
     "M5": "skills + docs",
 }

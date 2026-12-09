@@ -15,7 +15,7 @@ this file fails when a real pack grows a layer and forgets another one.
 
 Exemptions are declarations, not silence:
 
-    Pack.skeleton = True    no reader/writer at all (mastodon, by design)
+    Pack.skeleton = True    no reader/writer at all (vocabulary-only pack)
     Pack.fixture  = True    a scripted test platform (fake)
 
 Everything else must have all three, each with a module that is not just
@@ -147,10 +147,9 @@ def test_every_layered_pack_is_registered_in_pyproject():
 def test_a_new_platform_cannot_join_as_a_bare_manifest():
     """The failure this file exists for, rehearsed as a rule, not a habit.
 
-    A pack can be a vocabulary alone (the registry allows it, and mastodon is
-    exactly that). What it cannot do is *claim to be a live platform*: the
-    three real ids must never carry an exemption flag, or the layer check above
-    would silently skip them.
+    A pack can be a vocabulary alone (the registry allows it). What it cannot
+    do is *claim to be a live platform*: the three real ids must never carry an
+    exemption flag, or the layer check above would silently skip them.
     """
     for pid in ("facebook", "ptt", "threads"):
         path = PLATFORMS / pid

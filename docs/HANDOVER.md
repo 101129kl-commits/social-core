@@ -23,7 +23,7 @@ status / trace。
 | M1 | 抓取、工作單、推播寫入與回讀離線完成；實機寫入待 D7 |
 | M2 | 完成：檢查行、prompt 名詞、工具動詞、程式名與動作動詞、共用 personas |
 | M3 | 完成，含 `doctor` 的機器級檢查與共享軟上限執行 |
-| M4 | 完成：`soc/platforms/mastodon/` 骨架，新增平台不改核心 |
+| M4 | 2026-12-09 依指示移除：原為 mastodon 骨架 pack |
 | M5 | 文件已重寫 |
 | M6 | 完成：Facebook scraper 合併、A/C 模式、Threads pack、三平台 read/write/process 分層 |
 | M6.1 | 完成：排程背景簡報（`briefing`）：RSS / JSON / 本機筆記、每來源節奏、prompt 區塊、`briefing show|refresh`、`doctor` 四態 |

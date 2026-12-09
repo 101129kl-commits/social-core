@@ -24,8 +24,8 @@ Threads 的 pack 宣告 `voice = "core"`，所以它的答案走 `soc` 的形狀
 | `write/` | 送出動作 | `facebook/write/browser.py`、`ptt/write/publish.py`、`threads/write/browser.py` |
 | `process/` | 把原始列轉成 canonical row（`ts`、`container`、`marker`） | `*/process/rows.py` |
 
-**新增平台時三層要一起來。** 只有 vocabulary 的 pack 可以存在（mastodon 是
-`skeleton = True`，fake 是 `fixture = True`），但一個會讀寫真網站的平台不能
+**新增平台時三層要一起來。** 只有 vocabulary 的 pack 可以存在（用
+`skeleton = True` 宣告，fake 是 `fixture = True`），但一個會讀寫真網站的平台不能
 缺層；`tests/test_platform_layers.py` 會把缺層或把 provider 放錯層的 pack
 擋下來。每一層的 `PROVIDERS` 只能指向自己那層的模組，`process/` 不提供可綁定
 的 provider。

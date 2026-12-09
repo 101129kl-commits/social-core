@@ -56,9 +56,6 @@ GROUP = "soc.platforms"
 BUILTIN = {
     "facebook": "soc.platforms.facebook:Pack",
     "fake": "soc.platforms.fake:Pack",
-    # M4: a conformance skeleton. Built-in so a checkout with no install step
-    # still proves that a third platform is a manifest, not a core edit.
-    "mastodon": "soc.platforms.mastodon:Pack",
 }
 
 # What a deployment talks to when its config says nothing. The legacy default,
@@ -182,8 +179,8 @@ class PackError(Exception):
 
 # ------------------------------------------------------------------ registry
 _DYNAMIC = {}        # id -> object or "module:attr" spec, for tests and any
-                     # pack loaded without an install step (M4's skeleton uses
-                     # the same door the tests do)
+                     # pack loaded without an install step (the tests use the
+                     # same door)
 _KNOWN = None        # id -> spec, entry-point scan once per process (see the
                      # module docstring: the scan is what used to eat the gaps)
 _ORIGIN = {}         # id -> "built-in" | "entry-point" | "in-process", so

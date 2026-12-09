@@ -57,7 +57,7 @@ class NovelPack:
 
     It exists so that "the core does not know this platform" is a fact under test
     rather than a claim: `[novel]` is a section this repository has no opinion
-    about, which is what M1's `[ptt]` and M4's `[mastodon]` will be.
+    about, which is what M1's `[ptt]` will be.
     """
 
     id = "novel"
@@ -476,7 +476,7 @@ def test_an_ability_written_beside_the_manifest_is_not_an_ability():
 
 def test_the_fake_packs_dials_are_the_offline_proof_of_every_door(tmp_path,
                                                                    capsys):
-    """M1's `[ptt]` and M4's `[mastodon]` will look exactly like this.
+    """M1's `[ptt]` will look exactly like this.
 
     Asserting against the *shipped* pack rather than only against fixtures means
     the day somebody moves or renames a real dial, a test says so — and the
@@ -579,7 +579,7 @@ def test_the_registry_never_hard_codes_a_platform_section():
     home for a platform it has not met — the same mistake as a default the core
     invented for a dial it cannot know.
     """
-    for sect in ("fake", "novel", "ptt", "mastodon"):
+    for sect in ("fake", "novel", "ptt"):
         assert sect not in knobs.TABLE, f"the core pre-declares [{sect}]"
         assert sect not in knobs.CORE_TOP_LEVEL, f"[{sect}] is the core's list"
         assert sect not in knobs.REGISTRY_ONLY_SECTIONS

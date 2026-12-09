@@ -290,7 +290,7 @@ def from_flow(obj, *, verb="", reason=""):
     Deliberately duck-typed instead of importing `flow`: `flow` imports this
     module, so an import back would turn a tidy layering into a cycle, and
     because the bridge wants to keep working for any other object with the same
-    four fields (M1's pack verbs, M4's skeleton). rc 0/1/2 on the old scale map
+    four fields (M1's pack verbs). rc 0/1/2 on the old scale map
     to 0/1/2 here only because facebook's numbers for those three were already the
     core's: rc 1 covered both "wrong argument" and "deployment not ready", and
     this is where the two get separated — a caller may pass the reason, and

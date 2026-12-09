@@ -22,8 +22,7 @@ These checks are the walls around that:
 5. the same target under two grammars, side by side, including the collapse the
    old arrangement produced;
 6. a pack the core has never heard of drives `scope add`, the scope guard and
-   row ingest end to end — the actual proof the seam is real (and M4's mastodon
-   skeleton in miniature);
+   row ingest end to end — the actual proof the seam is real;
 7. switching platform underneath an existing scope table warns, and re-asks
    consent, instead of going quiet;
 8. the dial is explained, guarded, and its default agrees with the registry's;
@@ -171,8 +170,7 @@ def _platform_imports(path):
             mods = [node.module] + [f"{node.module}.{a.name}"
                                     for a in node.names]
         for mod in mods:
-            if mod.startswith("soc.platforms.facebook") or \
-                    mod.startswith("soc.platforms.mastodon"):
+            if mod.startswith("soc.platforms.facebook"):
                 out.append((getattr(node, "lineno", 0), mod))
     return out
 
@@ -388,7 +386,7 @@ def test_the_same_target_under_two_grammars_and_the_collapse_it_prevented():
 class PttPack:
     """A pack the core has never heard of: PTT's article URL says which board an
     article lives on, so the container is the board and the id is the article
-    filename. M4's mastodon skeleton will be this shape, one level removed."""
+    filename."""
 
     id = "ptt"
     display_name = "PTT-like pack (M1 rehearsal, in-process)"

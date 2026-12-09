@@ -463,7 +463,7 @@ def test_handover_names_paths_that_exist():
     path it prints has to exist. The check is dumb on purpose: it scans for
     `soc/...`, `config/...`, `docs/...` and `tools/...` tokens and asks the
     filesystem. It is this test that would have caught the handover claiming a
-    `soc/platforms/mastodon/` pack that M4 has not written yet.
+    pack that was never written.
     """
     import re
 

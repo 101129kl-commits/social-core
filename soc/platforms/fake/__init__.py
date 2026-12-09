@@ -3,7 +3,7 @@
 They are a pack (not core) on purpose: the whole suite runs offline through
 them, and a platform pack that cannot be simulated cannot be trusted. They
 ship the same interfaces a real platform must ship, which is what makes the
-conformance suite (M4) meaningful.
+conformance suite meaningful.
 
 M0.2 ③ gave the pack its own container vocabulary, which is the smallest
 possible honest one: **a container is whatever the fixture row names it as**.
@@ -159,7 +159,7 @@ class Pack:
         type validation, the consent snapshot for the guarded one, `doctor`, and
         the fact that writing `[fake] ...` in a config file is not reported as a
         top-level typo. `tests/test_pack_knobs.py` drives all of it. M1's real
-        `[ptt]` section and M4's mastodon skeleton will look exactly like this,
+        `[ptt]` section will look exactly like this,
         which is the point: the seam is exercised by a pack the core has no
         opinion about.
 

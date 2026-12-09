@@ -85,7 +85,7 @@ tools/               搬遷與節奏定價用的腳本
 | M1 | PTT pack：抓取 → 工作單 → PyPtt 推播與回讀 | 離線完成；實機寫入仍待 D7 |
 | M2 | Facebook pack 的各項 fact 交回 pack | 完成 |
 | M3 | 共用層：登記、同意索引、跨平台軟上限 | 完成 |
-| M4 | mastodon 骨架 pack，證明新增平台不必改核心 | 完成（骨架，非實機整合） |
+| M4 | mastodon 骨架 pack，證明新增平台不必改核心 | 2026-12-09 依指示移除 |
 | M5 | skill 與文件 | 已重寫為可讀的繁體中文文件 |
 | M6 | 合併 pySocialMediaScrapper 的 Facebook 讀取引擎；Facebook 帳號模式 A/C；Threads pack；三平台 read/write/process 分層 | 完成（瀏覽器行為仍待實機） |
 

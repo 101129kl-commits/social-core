@@ -70,7 +70,7 @@ soc/platforms/<id>/
 - 不要讓 `read/` 匯入 `write/`，或反過來。共用機制放 `browser.py` /
   `session.py`，不要互相 import。
 - 不要用 `skeleton = True` 或 `fixture = True` 來讓一個真平台跳過三層規則。
-  那兩個旗標是給 mastodon（只有 vocabulary）與 fake（腳本 fixture）用的。
+  那兩個旗標是給只有 vocabulary 的 pack 與 fake（腳本 fixture）用的。
 - 不要 silent fallback。provider 名稱解析不到、capability 不支援、selector
   不見了，都要是看得見的錯誤或 `doctor` 紅線。
 - 不要繞過登入、checkpoint、captcha、429。牆是硬停；`login` 動詞只開一個

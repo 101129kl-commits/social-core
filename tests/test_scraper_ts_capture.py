@@ -357,13 +357,20 @@ def test_the_capture_adds_one_dom_read_and_no_other_browser_action():
     assert _caps(live) == _caps(PRISTINE), "a cap or loop bound changed"
 
 
-def test_the_engine_file_is_still_crlf():
-    """Brief F.1: the engine files arrived CRLF and the tree is not a git repo, so
-    nothing enforces it. A tool that rewrites every line ending turns a ten-line
-    change into a whole-file diff, so check the bytes."""
+def test_the_engine_file_keeps_its_line_ending():
+    """Brief F.1: the engine files arrived CRLF and the merge tree is not a git
+    repo, so nothing enforced it there. Where the engine now lives inside a git
+    repo (social-core), `.gitattributes` normalises to LF instead, and a CRLF
+    working file is the churn this test exists to prevent. Either way the rule
+    is the same: one convention, applied to every line, never half-rewritten."""
     raw = (ROOT / REL_PATH).read_bytes()
-    assert raw.count(b"\r\n") > 0
-    assert raw.count(b"\r\n") == raw.count(b"\n"), "a line ending was rewritten"
+    crlf = raw.count(b"\r\n")
+    lf = raw.count(b"\n") - crlf
+    if (ROOT / ".git").exists():          # a git repo with eol=lf owns this file
+        assert crlf == 0, f"CRLF lines in an eol=lf repo: {crlf}"
+    else:                                # the bare merge tree keeps CRLF
+        assert crlf > 0 and lf == 0, \
+            f"the merge tree's engine file is CRLF: {crlf} CRLF, {lf} bare LF"
 
 
 def test_comment_labels_with_the_past_marker_are_recognised():

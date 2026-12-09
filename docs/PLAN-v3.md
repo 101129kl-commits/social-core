@@ -145,7 +145,7 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 | M1 | PTT pack：文法、口音、旋鈕、byte 上限、reader、writer + 回讀、範例部署 | 離線完成；實機寫入待 D7 |
 | M2 | Facebook pack 的事實交回 pack；consent、persona、scope 等既有能力 | 完成 |
 | M3 | 共用帳本、身份登記、同意索引、跨平台軟上限、`status-all`、`ledger`、`doctor` 的機器級檢查 | 完成 |
-| M4 | mastodon 骨架 pack，用 conformance 證明新增平台不改核心 | 完成（骨架） |
+| M4 | mastodon 骨架 pack，用 conformance 證明新增平台不改核心 | 2026-12-09 依指示移除 |
 | M5 | skill 與文件 | 已重寫為可讀文件 |
 | M6 | Facebook scraper 合併、帳號模式 A/C、Threads pack、三平台 read/write/process 分層 | 完成（瀏覽器行為待實機） |
 | M6.1 | 排程背景簡報：RSS / JSON / 本機筆記、每來源節奏、prompt 區塊、`briefing show|refresh`、`doctor` 四態 | 完成 |

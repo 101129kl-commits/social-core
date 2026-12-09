@@ -5,15 +5,14 @@
 
 ## D1 新平台的「完整功能」
 
-- **已完成（M4）**：`soc/platforms/mastodon/` 是骨架，不是實機整合。
-  它宣告自己的容器文法、prompt 名詞、可綁定的 purpose（含核心沒有的
-  `toot`）、醫生檢查行與中性 voice；`tests/test_mastodon_pack.py`
-  證明它走的是既有 registry 大門，核心不包含它的 import，而且一台
-  Mastodon 部署能用 fixture providers 離線巡邏。
+- **2026-12-09 更新：M4 的 `mastodon` 骨架 pack 已依指示移除。** 它曾宣告
+  自己的容器文法、prompt 名詞、可綁定的 purpose（含核心沒有的 `toot`）、
+  醫生檢查行與中性 voice，並證明骨架走的是既有 registry 大門、核心不包含
+  它的 import。
 - **仍不做**：reader / writer / provider、rows 雙參考、`send()` 不睡、
   per-kind caps、視窗行為、媒體、hashtag 巡迴、限流退避、名人查證。
   這些是「升級成完整平台」時的工作，不是骨架的驗收條件。
-- **啟動**：真的要上第二個社群平台時，才把骨架升級成完整功能。
+- **啟動**：真的要上第二個社群平台時，再從 skeleton pack 開始。
   骨架本身已經買到最重要的價值：介面不被發明的機會。
 - **驗收（已過）**：第三個 pack 通過同一組 registry / 文法 / 部署
   conformance，核心只多一條 generic registry 項目，沒有平台邏輯。

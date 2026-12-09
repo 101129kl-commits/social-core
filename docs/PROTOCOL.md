@@ -410,10 +410,9 @@ shared）。**共用的是定義，不是選擇**：`persona use` 的激活與
 改到 B 部署的 brief。這是同一條老規矩——共用身份與定義，
 花費與覆寫留在各自部署。
 
-`mastodon` 是 M4 的骨架：它只宣告容器文法、prompt 名詞、可綁定的
-purpose 與 voice，沒有 reader / writer / 帳號。`tests/test_mastodon_pack.py`
-檢查它走既有 registry、核心沒有它的 import，且一台骨架部署能用 fixture
-providers 離線巡邏。
+M4 曾加入一個 `mastodon` 骨架 pack（只宣告容器文法、prompt 名詞、可綁定的
+purpose 與 voice，沒有 reader / writer / 帳號），已於 2026-12-09 依指示移除；
+`skeleton` 這個 registry 能力本身仍保留給只有 vocabulary 的 pack。
 
 第三個**真**平台是 `threads`：它有自己的 persistent profile、session
 registry，以及 `read/`、`write/`、`process/` 三層。它的 selector 是 shipped
