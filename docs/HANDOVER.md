@@ -1,13 +1,13 @@
 # 接手指南
 
-這份只給第一天接手的人看。它不重複契約：行為在 `docs/PROTOCOL.md`，
+這份是給第一天接手的人看的。它不重複契約：行為在 `docs/PROTOCOL.md`，
 設計在 `docs/PLAN-v3.md`，明確不做的在 `docs/DEFERRED-NEXT-ROUND.md`。
-這裡回答四件事：現在在哪、怎麼確認、哪些東西不能碰、下一刀切哪裡。
+這裡只回答四件事：現在在哪、怎麼確認、哪些東西不能碰、下一刀切哪裡。
 
 ## 0. 三十秒版
 
-這是一套幫一個人經營自己在社群平台上發言的工具。核心是**確定性的、
-模型不在裡面**：它巡、判、排、記；需要腦子的地方開工作單交給外面的
+這是一套幫一個人經營自己在社群平台上的發言的工具。核心是**確定性的、
+模型不在裡面**：它巡邏、判斷、排程、記錄；需要腦力的地方開工作單交給外面的
 agent，答案回來再走管線。送出前要過四道：gate → pacer → consent →
 status / trace。
 
@@ -28,26 +28,28 @@ status / trace。
 | M6 | 完成：Facebook scraper 合併、A/C 模式、Threads pack、三平台 read/write/process 分層 |
 | M6.1 | 完成：排程背景簡報（`briefing`）：RSS / JSON / 本機筆記、每來源節奏、prompt 區塊、`briefing show|refresh`、`doctor` 四態 |
 
-今日實測（可直接重跑）：**338 passed / 0 failed / 0 skipped**；
+今日實測（可直接重跑）：**432 passed / 0 failed**，另有 2 項 skipped
+（它們需要只在合併工作區才有的備份／樣本檔）；
 `doctor` 在本樹的範例設定上是 Facebook 27 項、PTT 27 項、Threads 26 項
 （含 `briefing` 一列；數字隨 scope、persona、provider 增減）。
 剛 checkout 的樹上有 5 項紅（persona、browser ×2、scope、consent），
 那是「尚未部署」，不是壞了。Threads 的 selector 尚未在真帳號上量過，
 `doctor` 會誠實地寫 "not yet measured"。
 
-這個合併樹（`D:/spike-soc-readside/merged`）目前**不是 git repo**；
-原始碼的遠端是 `https://github.com/101129kl-commits/social-core`（private）。
+這個 repo 是 `social-core`，遠端是
+`https://github.com/101129kl-commits/social-core`（private）。
 
 ## 2. 開工先跑這三條
 
+在 repo 根目錄：
+
 ```bash
-cd D:/spike-soc-readside/merged
 PYTHONUTF8=1 python -m pytest -q -p no:cacheprovider tests/
 python -m compileall -q soc tests tools
 python -m soc.core doctor --json
 ```
 
-Windows 上中文探測一律帶 `PYTHONUTF8=1`；讀檔用 `encoding="utf-8"`。
+在 Windows 上，處理中文一律帶 `PYTHONUTF8=1`；讀檔用 `encoding="utf-8"`。
 `pytest -q` 不印總數；要精確計數用：
 
 ```bash
@@ -65,7 +67,7 @@ PYTHONUTF8=1 python -m pytest -q -rA -p no:cacheprovider tests/ > log 2>&1
    紅燈先問儀器，不要改門檻。見 `docs/KNOWN-FLAKINESS.md`。
 3. **新增程式／設定行不超過 88 字元**（Markdown 不受此限）。
 4. **不做 DB schema migration**：舊 DB 都是空的；要欄位就改 schema
-   並假設新庫。「已批准」放在 action 的 JSON payload，不是新欄位。
+   並假設是新庫。「已批准」放在 action 的 JSON payload，不是新欄位。
 5. **一個事實一個來源**：有權威生產者的數字不准複製；共用帳本不複製
    花費、doctor 的軟上限不自定門檻、旋鈕說明只從旋鈕表取。
 6. **shipped 文件必須是同一個故事**：改了對外行為就同步
@@ -74,8 +76,10 @@ PYTHONUTF8=1 python -m pytest -q -rA -p no:cacheprovider tests/ > log 2>&1
    不是放寬測試。
 
 流程律：**針對性測試 → 全量 → 文件 → commit**，commit 後工作樹要乾淨。
-commit 訊息寫在 `state/commitmsg.txt`，用
-`git -c user.name=dev -c user.email=dev@local commit -q -F state/commitmsg.txt`。
+commit 訊息先寫在 `state/commitmsg.txt`，再：
+`git -c user.name=dev -c user.email=dev@local commit -q -F state/commitmsg.txt`
+（這個 repo 的歷史作者是 `dev <dev@local>`；用 `-c` 只在這次提交生效，
+不會改你的 git 設定）。
 
 ## 4. 地圖與測試怎麼建部署
 
@@ -97,17 +101,18 @@ tools/                m0_port.py、pacing_bounds_sim.py
 
 ## 5. pack 契約現況
 
-`soc/core/packs.py` 的 `OPTIONAL_CALLABLES` 有十項：
+`soc/core/packs.py` 的 `OPTIONAL_CALLABLES` 有十二項：
 `permalink_ids`、`container_samples`、`text_limits`、`gate_atoms`、
 `knobs`、`pace_class`、`bind_names`、`doctor_checks`、`nouns`、
-`tool_verbs`；另有字串欄 `OPTIONAL_STRS = ("voice",)`。
+`tool_verbs`、`account_modes`、`collect_phase`；另有字串欄
+`OPTIONAL_STRS = ("voice",)`。
 `nouns()` 的槽現在是 `place`、`comment`、`post`、`send_past`、
 `send_gerund`（D9 前半）。
 
 每一個 hook 的規矩都一樣：**沉默不等於別人的事實**。不宣告的 pack
 拿到中性降階（通用詞、通用限制、不增加檢查），不會被獎賞成預設平台的
 詞、限制或檢查行。宣告得難用只紅一條（`doctor` 的
-`pack doctor checks`、gate 的 hold / block、名詞降階），不炸掉整輪。
+`pack doctor checks`、gate 的 hold / block、名詞降階），不會炸掉整輪。
 讀不到的東西不准答 0 或答 OK。
 
 Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
@@ -129,7 +134,7 @@ Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
 | 變數 | 用途 |
 |---|---|
 | `SOC_HOME` | 一台機器放各部署的地方 |
-| `SOC_DIALECT` | `facebook` / `ptt` / `core`；寫錯降階並說明 |
+| `SOC_DIALECT` | `facebook` / `ptt` / `core`；寫錯會降階並說明 |
 | `SOC_SOFT_CAP` | 機器級共用當日總量；只寫在環境，不進 `[limits]` |
 | `SOC_PLATFORM` | 選 pack |
 | `SOC_LEDGER` | 共用帳本路徑；測試用它隔開真帳本 |
