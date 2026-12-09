@@ -410,6 +410,7 @@ def cross_status(cfg, day=None):
                  "identity": row["identity"], "name": row["name"],
                  "me": dep == out["me"], "last_seen_at": row["last_seen_at"],
                  "config_path": row["config_path"],
+                 "db_path": row["db_path"],
                  "readable": False, "spend_kinds": {}, "spend": 0,
                  "pending_drafts": 0, "consent_own": None,
                  "consent_index": index.get(dep), "index_diverged": False}

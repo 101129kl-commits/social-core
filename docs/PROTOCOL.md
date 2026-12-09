@@ -40,8 +40,9 @@
 
 ## 2. 動詞
 
-目前有 **32 個頂層動詞**（`--help` 可查）。原本 facebook 的 28 個保留原義，
-後來增加 `status-all`、`ledger`、`briefing` 與 `mode`，所以契約文件不能
+目前有 **33 個頂層動詞**（`--help` 可查）。原本 facebook 的 28 個保留原義，
+後來增加 `status-all`、`ledger`、`briefing`、`mode` 與 `serve`，所以契約文件
+不能
 再寫「28 個」。`scope`、`persona`、`goal`、`notable`、`db`、`config`、
 `consent`、`briefing` 下面還有子命令。
 
@@ -59,7 +60,8 @@
 設定用 `init`、`doctor`、`login`、`x-probe`、`scope`、`persona`、`goal`、
 `notable`、`config`、`consent`、`onboard`。
 冷動詞（輪與輪之間才用）有 `find`、`log`、`db`、`config`、`consent`、
-`briefing refresh`、`status-all`、`ledger`。如果 agent 每輪都在摸冷動詞，
+`briefing refresh`、`status-all`、`ledger`、`serve`。如果 agent 每輪都在摸
+冷動詞，
 抽象就設計錯了。
 
 所有動詞都接受 `--json`，以及部署旗標 `--config` / `--state` / `--data` /

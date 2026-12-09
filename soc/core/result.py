@@ -332,7 +332,7 @@ def from_flow(obj, *, verb="", reason=""):
 def normalize(out, *, verb="", reason=""):
     """Whatever a verb returned (`int` | `flow.R`-like | `CoreResult` | None).
 
-    A bare int is still how 30 verbs report today, so this is the seam that
+    A bare int is still how most verbs report today, so this is the seam that
     lets ⑤ land verb by verb instead of all at once. An int is read as facebook's
     language — the only exit language the core has ever had — and translated to
     the matching core rc with the broadest honest reason, which the neutral

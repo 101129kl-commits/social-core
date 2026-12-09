@@ -27,6 +27,7 @@ status / trace。
 | M5 | 文件已重寫 |
 | M6 | 完成：Facebook scraper 合併、A/C 模式、Threads pack、三平台 read/write/process 分層 |
 | M6.1 | 完成：排程背景簡報（`briefing`）：RSS / JSON / 本機筆記、每來源節奏、prompt 區塊、`briefing show|refresh`、`doctor` 四態 |
+| M6.2 | 完成：視覺儀表板（`soc serve`）：共用帳本裡的每個部署一個分頁，控制項走同一個 CLI 動詞 |
 
 今日實測（可直接重跑）：**432 passed / 0 failed**，另有 2 項 skipped
 （它們需要只在合併工作區才有的備份／樣本檔）；

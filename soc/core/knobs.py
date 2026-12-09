@@ -305,7 +305,7 @@ TABLE = {
         # decision somebody made — the same mistake ③ found in `platform_source`,
         # where a built-in default looked like an operator's choice.
         "dialect": k(STR, "which output voice to speak: `facebook` (the shipped "
-                          "accent — 30 verbs, rc 0/1/2/5, payloads shaped the "
+                          "accent — 33 verbs, rc 0/1/2/5, payloads shaped the "
                           "way each verb always shaped them, new keys added but "
                           "none renamed), `ptt` (the PTT skill's envelope: "
                           "{ok, command, meta, data, warning, next_action}, "

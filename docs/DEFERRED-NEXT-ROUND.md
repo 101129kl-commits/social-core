@@ -17,16 +17,23 @@
 - **驗收（已過）**：第三個 pack 通過同一組 registry / 文法 / 部署
   conformance，核心只多一條 generic registry 項目，沒有平台邏輯。
 
-## D2 dashboard
+## D2 dashboard（2026-12-10 完成）
 
-- **為什麼留**：舊 facebook 的教訓是「看板是主介面」，人要盯畫面才知道
+- **為什麼留（歷史）**：舊 facebook 的教訓是「看板是主介面」，人要盯畫面才知道
   系統在幹嘛。新設計的原則是：`status` 是表面，dashboard 只是它的一個
   renderer，**不准有自己的迴圈**。
-- **啟動**：`soc status-all` + `soc digest` 的終端輸出已不夠看
-  （例如平台數 ≥3，或多個人要批待辦）。
-- **做法**：`soc serve` 讀各平台的 `status --json` 彙整成唯讀頁面；
-  不准新增排程器或第二套狀態。
-- **驗收**：關掉頁面後 `step/status/queue` 完全不變；頁面掛掉不影響 sending。
+- **已做（2026-12-10）**：`soc serve`（`soc/core/dashboard.py`）。一頁列出共用
+  帳本裡的每個部署，每個平台一個分頁；資料就是 `status-all` 讀的那些列
+  （各部署自己的 DB，唯讀）。控制項（`status`、`pending`、`tasks`、`digest`、
+  `pause`、`resume`、`ack --all`、`ok`、`no`、`step`）一律以子程序執行同一個
+  CLI 對該部署的 `--config`／`--state`，所以鎖、閘門、同意與節奏都還是同一套，
+  沒有第二套狀態。預設只聽 `127.0.0.1`；非本地位址要明說 `--allow-remote`，
+  寫入請求帶 per-process token 並檢查 Host／Origin。
+- **仍不做**：把待辦鏡像或花費搬進另一個儲存（D3 的選項 4 仍然沒選）、
+  在頁面裡新增排程器、或讓頁面自己決定要做什麼。
+- **驗收（已過）**：`tests/test_dashboard.py` 釘住動作白名單、只認帳本列出的
+  部署、Host／token 守門，以及一個按鈕真的跑出與終端機相同的 CLI 答案。
+  關掉頁面後 `step/status/queue` 完全不變；頁面掛掉不影響 sending。
 
 ## D3 跨平台集中待辦鏡像
 

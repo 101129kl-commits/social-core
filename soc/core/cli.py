@@ -529,6 +529,23 @@ def cmd_resume(app, a):
     _show(a, {"paused": False},
           "resumed: pause flag, cooldown and retry backoff cleared — the "
           "next round sends what is due")
+
+
+def cmd_serve(app, a):
+    """The dashboard: one page over every deployment, with the real verbs as buttons.
+
+    It is a renderer, not a second loop (`docs/DEFERRED-NEXT-ROUND.md` D2):
+    the deployment table is `status-all`'s, and each button runs this same CLI
+    in a subprocess against the deployment's own config and state. Ctrl-C
+    stops it; nothing is written by the page itself.
+    """
+    from . import dashboard
+    try:
+        return dashboard.serve(app.cfg, host=a.host, port=a.port,
+                               open_browser=a.open,
+                               allow_remote=a.allow_remote)
+    except ValueError as e:
+        die(str(e), 1, reason="usage_flag")
     return 0
 
 
@@ -720,6 +737,17 @@ def build_parser(prog="facebook"):
     v("pause", cmd_pause, "stop sending; reads and jobs keep running",
       (("--reason", {"default": "paused by operator"}),))
     v("resume", cmd_resume, "clear pause/cooldown/backoff and continue")
+    v("serve", cmd_serve, "the visual dashboard: every deployment on one page,"
+      " with the same verbs as buttons (local only)",
+      (("--host", {"default": "127.0.0.1",
+                   "help": "address to listen on (non-loopback needs "
+                           "--allow-remote)"}),),
+      (("--port", {"type": int, "default": 8765}),),
+      (("--open", {"action": "store_true",
+                   "help": "open the page in the default browser"}),),
+      (("--allow-remote", {"action": "store_true",
+                           "help": "allow a non-loopback --host: the page can "
+                                   "run verbs on this machine"}),))
 
     verbs_setup.register(sub, common)
     verbs_data.register(sub, common)
