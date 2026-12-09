@@ -124,6 +124,9 @@ class Pack:
 
     id = id
     display_name = display_name
+    # No reader, no writer, no account: `tests/test_platform_layers.py` skips
+    # the three-layer rule for a pack that declares itself a skeleton.
+    skeleton = True
     # The skeleton speaks the neutral voice: it has no exit-code contract of
     # its own to claim, and the core must not invent one on its behalf.
     voice = "core"

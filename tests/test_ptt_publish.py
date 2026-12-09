@@ -9,7 +9,7 @@ What is deliberately NOT proven here, and must not be read as proven:
 
 * the deployment seam. `writers.py:211` turns an unverified send into
   needs_human with a warning against blind retry — that branch is real, and
-  fb2's scripted fake writer exercises it today — but no PTT deployment has
+  facebook's scripted fake writer exercises it today — but no PTT deployment has
   been run through it end to end. That link is the first thing the next round
   adds, and until it exists the claim "a PTT send that cannot be confirmed
   becomes a human's job" is proven at the provider seam plus the core branch,
@@ -32,8 +32,8 @@ from soc.core.providers.base import (Action, Ctx, NeedsHuman, ProviderError,
 from soc.core.state import State
 from soc.core.shared.queue.store import Store
 from soc.core.writers import Writers
-from soc.platforms.ptt.providers import publish
-from soc.platforms.ptt.providers.publish import PttWriter
+from soc.platforms.ptt.write import publish
+from soc.platforms.ptt.write.publish import PttWriter
 
 # `PTT_TABLES` is imported inside the check that needs it, not here: importing
 # that module pulls PyPtt into this process, and tests/test_ptt_ingest.py
@@ -309,7 +309,7 @@ def test_a_push_without_an_article_id_is_refused_before_the_wire():
     """PTT pushes are attached to one article; there is no "push to a board".
 
     The core would happily hand over a row whose source had no URL, and the
-    old fb2 mapper gives such a row an empty external id — so the writer
+    old facebook mapper gives such a row an empty external id — so the writer
     refuses and says which half to fix (the ingest, or send it by hand) rather
     than pushing at an empty id and letting PyPtt guess which article to pick.
     """
@@ -333,7 +333,8 @@ def test_the_writer_and_reader_share_one_session_and_one_language():
     time one gains an exception class. If either side had copied the block,
     these attribute identities would differ and the copy would drift in silence.
     """
-    from soc.platforms.ptt.providers import PttSession, live
+    from soc.platforms.ptt.session import PttSession
+    from soc.platforms.ptt.read import live
     for hook in ("_api", "_call", "_pyptt", "_board"):
         assert getattr(PttWriter, hook) is getattr(PttSession, hook), hook
         got = getattr(publish.PttWriter, hook), getattr(live.PttReader, hook)
@@ -351,11 +352,11 @@ def test_the_registered_writer_is_a_writer_and_the_readers_stay_readers():
     """
     from pathlib import Path
     text = Path("pyproject.toml").read_text(encoding="utf-8")
-    assert ('ptt = "soc.platforms.ptt.providers.publish:PttWriter"'
+    assert ('ptt = "soc.platforms.ptt.write.publish:PttWriter"'
             in text), "the PTT writer is not registered"
-    assert 'soc.platforms.ptt.providers.file_import:PttFileReader' \
+    assert 'soc.platforms.ptt.read.file_import:PttFileReader' \
         in text, "the offline reader lost its registration"
-    assert 'ptt = "soc.platforms.ptt.providers.live:PttReader"' in text
+    assert 'ptt = "soc.platforms.ptt.read.live:PttReader"' in text
     writers = text.split('[project.entry-points."soc.writers"]')[1]
     ptt_lines = [ln for ln in writers.splitlines()
                  if ln.strip().startswith("ptt =")]
@@ -384,7 +385,7 @@ def test_an_unconfirmed_send_becomes_a_human_job_in_the_send_path(tmp_path,
     PTT answer, which would have sent a human to open a Facebook profile
     instead of the article. Where to look is the provider's sentence to write,
     exactly as the byte budget and the container grammar are the pack's, and
-    that removal is asserted here rather than trusted: no fb2 writer ever
+    that removal is asserted here rather than trusted: no facebook writer ever
     produced `unverified` (grep shows browser/api always answer "ok"), so
     nothing loses the hint by moving it down a layer.
     """
@@ -399,7 +400,7 @@ def test_an_unconfirmed_send_becomes_a_human_job_in_the_send_path(tmp_path,
     # check above — patching BUILTIN here is plumbing, not the claim.
     monkeypatch.setitem(
         providers_mod.BUILTIN["write"], "ptt",
-        "soc.platforms.ptt.providers.publish:PttWriter")
+        "soc.platforms.ptt.write.publish:PttWriter")
     conf = home / "config.toml"
     conf.write_text(cfg_text(tables_extra=PTT_TABLES,
                              write_extra='push = "ptt"\n'),

@@ -85,6 +85,10 @@ class Pack:
 
     id = id
     display_name = display_name
+    # A scripted fixture, not a live site: the three-layer rule (read / write /
+    # process) applies to real platforms, and `tests/test_platform_layers.py`
+    # exempts a pack that says so out loud rather than by omission.
+    fixture = True
     # M0.2 ⑤: the fake platform speaks PTT's accent, because its whole vocabulary
     # already is PTT's — `board/<slug>`, the PTT fixtures the port carried over —
     # and because it is the only place PTT's envelope and its rc numbers (3 for a

@@ -17,11 +17,11 @@ PyPtt, or nothing at all).
 identity = one login = one queue = one platform.
 """
 
-# M0.1 shipped the engine (port of fb2 v2.0.0). These are the milestones this
+# M0.1 shipped the engine (port of facebook v2.0.0). These are the milestones this
 # tree is being built in -- see docs/PLAN-v3.md, kept here so `import soc` and
 # the CLIs can say where the build is.
 MILESTONES = {
-    "M0.1": "port fb2 into soc/core + packs, 59 offline checks green",
+    "M0.1": "port facebook into soc/core + packs, 59 offline checks green",
     "M0.2": "seams: per-kind caps, window wrap, container_key, 3-tier gate, "
             "CoreResult + dialect, config namespaces",
     "M1": "ptt pack: ingest -> work orders -> PyPtt writer with read-back",

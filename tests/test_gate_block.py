@@ -50,7 +50,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import Fb2, cfg_text
+from conftest import Facebook, cfg_text
 
 from soc.core import atoms, config as cfg_mod, gate as gate_mod, knobs, packs
 from soc.core import rules as rules_mod
@@ -117,7 +117,7 @@ class StrictPack(fb_pack.Pack):
                         "second one is the kind of thing a human notices",
                  "tier": "block",
                  "check": lambda ctx: False,
-                 "fix": "one push per board per day: fb2 no this one, or send it "
+                 "fix": "one push per board per day: facebook no this one, or send it "
                         "tomorrow"}]
 
 
@@ -175,7 +175,7 @@ def _strict(tmp_path, capsys, gate_extra="", rules_extra="", sub=""):
     because the check *is* the deployment: a platform rule has to be seen working
     end to end, through `scope add`, the humanizer, the gate and the queue."""
     packs.register("strict", StrictPack(), replace=True)
-    f = Fb2(tmp_path / sub if sub else tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path / sub if sub else tmp_path, capsys, cfg_text(
         gate_extra="hold_first_seen_author = false\n" + gate_extra,
         rules_extra=rules_extra,
         tables_extra='[platform]\nid = "strict"\n'))
@@ -198,7 +198,7 @@ def _block_atom(name):
 
 
 def _status(f):
-    """`fb2 status --json`'s payload, whatever the rc. A deployment with a config
+    """`facebook status --json`'s payload, whatever the rc. A deployment with a config
     problem answers rc 1 by design (PROTOCOL §3: rc 1 is a configuration or
     precondition fault), so a test that *put* the problem there on purpose has to
     read the payload instead of demanding a healthy rc — and the payload is exactly
@@ -267,7 +267,7 @@ def test_the_gate_has_three_answers_and_only_the_pack_can_give_the_third(live,
         "not the other — has to be in the payload an agent reads, not only in a " \
         "doc it may or may not have opened today"
 
-    # fb2's own pack declares no hard rules, so on this deployment nothing can
+    # facebook's own pack declares no hard rules, so on this deployment nothing can
     # ever give the third answer. Not a failure; the surface says so out loud.
     assert g["block_possible"] is False, g
     assert "no gate atoms" in g["pack_atoms"], g["pack_atoms"]
@@ -327,7 +327,7 @@ def test_text_the_site_will_refuse_is_blocked_and_costs_no_attempt(tmp_path,
         "SELECT * FROM events WHERE id=?", (row["event_id"],)).fetchall()))
     assert ev["status"] == "needs_human" and \
         ev["decision"] == "platform_block", \
-        "the event stays and it says why — the one thing fb2’s " \
+        "the event stays and it says why — the one thing facebook’s " \
         "gate has always got right, and ④ keeps it: no stranger’s " \
         "post is ever lost to a rule"
 
@@ -356,8 +356,8 @@ def test_text_the_site_will_refuse_is_blocked_and_costs_no_attempt(tmp_path,
         "and `pending` are separate layers, and a digest reader has to be able " \
         "to tell 'the site refused us' from 'we were nervous'"
     note = next(n for n in notes if n["kind"] == "platform_block")
-    assert f"fb2 ok {data['draft_id']} --edit" in note["text"] and \
-        f"fb2 no {data['draft_id']}" in note["text"], note
+    assert f"facebook ok {data['draft_id']} --edit" in note["text"] and \
+        f"facebook no {data['draft_id']}" in note["text"], note
 
 
 def test_a_rule_may_cancel_an_operators_brake_but_not_the_sites_refusal(
@@ -409,14 +409,14 @@ def test_a_forced_send_is_recorded_where_a_fortnight_later_someone_reads_it(
     tr = f("trace", f"d{did}", json=True).json
     blob = repr(tr)
     assert "strict.over_comment_limit" in blob, \
-        "`fb2 trace d<id>` shows which check was overruled — this is the line " \
+        "`facebook trace d<id>` shows which check was overruled — this is the line " \
         "somebody reads when a board complains and they want to know whether we " \
         "knew, which is the only honest answer to that question"
     assert "forced" in blob.lower(), blob
     appr = [n for n in f.notifications() if n["kind"] == "approved"]
     assert appr and "forced past" in appr[-1]["text"], appr
     assert f.audit("forced_past"), \
-        "the override is mirrored into the log, so `fb2 log` can find every send " \
+        "the override is mirrored into the log, so `facebook log` can find every send " \
         "a human pushed past a platform rule — the audit question ④ exists to be " \
         "able to answer"
 
@@ -458,7 +458,7 @@ def test_rejecting_a_blocked_draft_puts_the_measurement_in_the_writers_hands(
     gens = [t for t in f.tasks() if t["order_kind"] == "gen"]
     assert len(gens) == 1, f"reject must reopen, not stack: {gens}"
     assert gens[0]["order_id"] == first_gen, gens
-    # the part that makes `fb2 no --reason` worth typing at all: the reopened job,
+    # the part that makes `facebook no --reason` worth typing at all: the reopened job,
     # as the writer reads it, carries the measurement — the rule, the number, and
     # what the operator said. A hint that only says "write it differently" sends
     # the writer back to guessing, and guessing is how a byte limit ends up
@@ -533,7 +533,7 @@ def test_allow_block_override_false_makes_the_sites_rule_absolute(tmp_path,
     d = ex.json
     assert d["guarded"] is True and d["default"] is True and d["value"] is False, \
         d
-    assert "fb2 ok" in d["why"] and "pack" in d["why"], d["why"]
+    assert "facebook ok" in d["why"] and "pack" in d["why"], d["why"]
     assert "config set gate.allow_block_override" in d["set_command"], d
     text = f("config", "explain", "gate.allow_block_override").out
     assert "what it does" in text and "--force" in text, text

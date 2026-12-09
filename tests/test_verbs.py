@@ -1,6 +1,6 @@
 """Verbs the acceptance suite had never typed.
 
-`fb2 no` is the second most used verb in the hot loop (step -> answer -> ok /
+`facebook no` is the second most used verb in the hot loop (step -> answer -> ok /
 **no** -> ack) and nothing tested it. The setup verbs — `persona`, `goal`,
 `notable`, `scope` — are how a deployment acquires a persona and a safety net
 at all, and a verb that has never been run is a verb that can stay broken
@@ -16,7 +16,7 @@ import json
 import re
 import time
 
-from conftest import GROUP, Fb2, cfg_text
+from conftest import GROUP, Facebook, cfg_text
 
 
 def _held_draft(f):
@@ -34,12 +34,12 @@ def _held_draft(f):
 def test_rejecting_a_draft_sends_the_rewrite_back_to_the_agent(live):
     """A rejection is not the end of an event, it is one more lap.
 
-    `fb2 no` has to do four things at once, and the third is the one designs
+    `facebook no` has to do four things at once, and the third is the one designs
     like this usually forget: the draft goes to `rejected`, the event stops
     being `open`, a gen order reopens for the SAME event, and the prompt the
     agent is then handed says it is attempt two with a rewrite hint. Without
     the third, a human's "no" silently deletes the work: the event sits
-    rejected, nothing shows up in `fb2 tasks`, and the person who asked the
+    rejected, nothing shows up in `facebook tasks`, and the person who asked the
     question never gets an answer.
     """
     f = live
@@ -154,7 +154,7 @@ def test_the_setup_verbs_are_what_the_generation_prompt_is_made_of(tmp_path,
     """`persona` and `goal` are not diary entries: they are the text of the
     job handed to the model — read live, so changing one does not require
     reopening every open order."""
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     assert f("init", "--no-seed", json=True).rc == 0
 
     p = f("persona", "new", "nightowl", "--name", "阿婕", "--archetype",
@@ -220,7 +220,7 @@ def test_the_setup_verbs_are_what_the_generation_prompt_is_made_of(tmp_path,
     assert prof.exists(), f"style profile was not written to {prof}"
     grown = next(t for t in f.tasks() if t["order_id"] == gen)["prompt"]
     assert len(grown) > len(after), (
-        "`fb2 persona style` prints 'it goes into every generation prompt "
+        "`facebook persona style` prints 'it goes into every generation prompt "
         "from now on' — a profile that is written and never read back is the "
         "same class of defect as a guard page nobody calls")
 
@@ -236,7 +236,7 @@ def test_the_setup_verbs_are_what_the_generation_prompt_is_made_of(tmp_path,
 
 def test_notables_verb_is_the_only_hands_on_the_safety_net(live):
     """The table that decides "this person must never get an AI reply" is
-    editable only through `fb2 notable`, and it refuses an unevidenced
+    editable only through `facebook notable`, and it refuses an unevidenced
     verdict — a guess about a famous person is exactly the mistake this table
     exists to survive."""
     # the `live` fixture scopes the seed star's page too, which is how
@@ -264,7 +264,7 @@ def test_notables_verb_is_the_only_hands_on_the_safety_net(live):
     assert "人工" in human.out or "manual" in human.out, human.out
     after = f.status()["notable_summary"].get("notable", 0)
     assert after == before + 1, (before, after,
-                                 "`fb2 status` must count the safety net, "
+                                 "`facebook status` must count the safety net, "
                                  "and the unevidenced upsert must not have "
                                  "added a row of its own")
 
@@ -305,10 +305,10 @@ def test_notables_verb_is_the_only_hands_on_the_safety_net(live):
 
 
 def test_scope_verbs_move_the_guard_that_refuses_to_act(tmp_path, capsys):
-    """`scope add/on/off/risk` edit the one table that says where fb2 may
+    """`scope add/on/off/risk` edit the one table that says where facebook may
     touch anything — and `risk high` has to reach the gate, or the flag is
     decoration."""
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     assert f("init", "--no-seed", json=True).rc == 0
     assert f("persona", "use", "gentle_auntie", json=True).rc == 0
 
@@ -344,11 +344,11 @@ def test_scope_verbs_move_the_guard_that_refuses_to_act(tmp_path, capsys):
     assert f("scope", "risk", cid, "sideways").rc == 1, (
         "an unknown risk level is still refused loudly — it is not a typo that "
         "silently stores 'sideways' — but since ⑤ it exits 1, which is what "
-        "fb2's own exit table has always promised for a bad argument. It used to "
-        "leak argparse's own 2, and 2 in fb2's language means 'a human has to "
+        "facebook's own exit table has always promised for a bad argument. It used to "
+        "leak argparse's own 2, and 2 in facebook's language means 'a human has to "
         "decide': a caller following the documented meaning of the number it just "
         "got would have phoned somebody over a typo. The core answer is rc 4, "
-        "`usage_value`; the dialect table decides that fb2 hears 1 and PTT hears "
+        "`usage_value`; the dialect table decides that facebook hears 1 and PTT hears "
         "4 (tests/test_core_result.py asserts the whole table).")
     assert f("scope", "off", 4242).rc == 1, (
         "switching a container that is not in scope must say so")
@@ -360,7 +360,7 @@ def test_a_refused_write_lands_in_the_right_place(tmp_path, capsys):
     offline. Nothing used them, which made "what happens when Facebook says
     no" the least tested code in the repo — and it is the code that runs on
     the worst day."""
-    f = Fb2(tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path, capsys, cfg_text(
         gate_extra="hold_first_seen_author = false",
         providers_extra='    fail = {comment = "needs_human"}\n'))
     f.setup()
@@ -383,7 +383,7 @@ def test_a_refused_write_lands_in_the_right_place(tmp_path, capsys):
     assert [a["status"] for a in f.actions()] == ["needs_human"], (
         "the queue row keeps its own record of why; the draft mirrors it")
     assert f.audit('"event": "needs_human"') >= 1, (
-        "the audit stream must show the refusal, or `fb2 trace` cannot "
+        "the audit stream must show the refusal, or `facebook trace` cannot "
         "reconstruct why nothing went out")
     assert not f.spool(), "needs_human means nothing reached the wire"
 
@@ -402,7 +402,7 @@ def test_a_temporary_block_parks_the_identity_and_keeps_the_work(tmp_path,
     legible — an operator who cannot tell a speed bump from a security
     checkpoint will "fix" it by lowering caps that were never the problem.
     """
-    f = Fb2(tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path, capsys, cfg_text(
         gate_extra="hold_first_seen_author = false",
         providers_extra='    fail = {comment = "blocked"}\n'))
     f.setup()
@@ -434,7 +434,7 @@ def test_a_permanent_refusal_drops_the_send_not_the_person(tmp_path, capsys):
     """Graph 506-style "this cannot be done" must stop retrying (each blind
     retry is another request on a rejected call) without pretending the
     conversation was resolved."""
-    f = Fb2(tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path, capsys, cfg_text(
         gate_extra="hold_first_seen_author = false",
         providers_extra='    fail = {comment = "permanent"}\n'))
     f.setup()
@@ -448,8 +448,8 @@ def test_a_permanent_refusal_drops_the_send_not_the_person(tmp_path, capsys):
         f.round("--no-scout")
     assert [a["status"] for a in f.actions()] == ["dropped"], f.actions()
     assert [d["status"] for d in f.drafts()] == ["failed"], (
-        "the draft mirrors what the queue decided, so `fb2 pending` and "
-        "`fb2 trace` agree with the wire")
+        "the draft mirrors what the queue decided, so `facebook pending` and "
+        "`facebook trace` agree with the wire")
     assert f.audit('"event": "dropped"') >= 1, "the stream must show the drop"
     assert not f.spool()
     ev = f.db().execute("SELECT status FROM events ORDER BY id LIMIT 1"
@@ -466,11 +466,11 @@ def test_a_send_that_cannot_be_verified_stops_instead_of_retrying(tmp_path,
     the post may well be live right now.
 
     A blind retry of that is how a careful-looking account ends up posting the
-    same reply twice, which is both the bot tell and the apology. fb2 refuses
+    same reply twice, which is both the bot tell and the apology. facebook refuses
     to guess: the action goes needs_human with a note that says look first,
     and nothing else is attempted.
     """
-    f = Fb2(tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path, capsys, cfg_text(
         gate_extra="hold_first_seen_author = false",
         providers_extra='    unverified = {comment = 1}\n'))
     f.setup()

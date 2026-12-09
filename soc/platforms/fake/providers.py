@@ -1,6 +1,6 @@
 """The offline provider: fixtures in, deterministic behaviour out.
 
-This is what `pytest`, `fb2 doctor --offline` and a fresh machine with no
+This is what `pytest`, `facebook doctor --offline` and a fresh machine with no
 Facebook access run against — and the acceptance harness for every other
 provider, because the same core round must produce the same trace.
 
@@ -81,7 +81,7 @@ class _Fake:
         a typo, and a typo here is invisible: the send simply succeeds, so
         the operator (or the suite) believes the blocked / needs_human path
         was exercised when nothing of the kind happened. Fail loudly at
-        construction instead — `fb2 doctor` turns it red and every use of
+        construction instead — `facebook doctor` turns it red and every use of
         that binding says why."""
         for script, legal in SCRIPTED.items():
             for key in self._script(script):

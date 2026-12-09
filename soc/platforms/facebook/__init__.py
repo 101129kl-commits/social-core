@@ -1,7 +1,7 @@
 """Facebook pack — the platform this engine grew up on.
 
 M0.1 parked the provider implementations here (browser + Graph API, exactly as
-fb2 shipped them). M0.2 ③ added the manifest below: the part the engine used to
+facebook shipped them). M0.2 ③ added the manifest below: the part the engine used to
 invent on the platform's behalf — what a container *is* here, what its keys look
 like, how a deep permalink collapses onto one, and where Facebook keeps its ids.
 The rest (verbs and presentation, gate atoms, the person registry, pace classes,
@@ -15,6 +15,7 @@ answered, the manifest grows a method here — the engine does not grow another
 edit to the engine.
 """
 
+import sys
 from pathlib import Path
 
 from . import containers as _containers
@@ -62,13 +63,13 @@ class Pack:
     id = id
     display_name = display_name
     # M0.2 ⑤: the accent this platform's output speaks. Stated rather than left
-    # to a core default on purpose: if "Facebook answers in fb2's shape with rc
+    # to a core default on purpose: if "Facebook answers in facebook's shape with rc
     # 0/1/2/5" lived in the core, that fact would be core knowledge about one
     # platform — the same shape ③ and ④ had to break for containers and for hard
     # rules. Here it is a property of the pack, validated against
-    # `dialect.known()` when the pack loads, and `fb2 status` prints who chose the
+    # `dialect.known()` when the pack loads, and `facebook status` prints who chose the
     # voice (this line, the config knob, the environment, or the flag).
-    voice = "fb2"
+    voice = "facebook"
 
     @staticmethod
     def container_key(raw):
@@ -107,7 +108,7 @@ class Pack:
 
         Facebook's is the vocabulary the core grew up with, declared here rather
         than hardcoded there. The union in `config.py` comes out identical, so no
-        fb2 deployment gains or loses a binding because of this move — and a test
+        facebook deployment gains or loses a binding because of this move — and a test
         asserts the declared list still covers every name the core used to ship,
         so the copy cannot quietly shrink later.
         """
@@ -124,7 +125,7 @@ class Pack:
         writer is likely to trip over it. On this platform it is not: a Page post
         allows tens of thousands of characters and a comment several thousand, while
         `[gate] max_draft_len` caps everything we produce at a couple of hundred
-        (fb2's own judgement: a long AI essay is the bot tell, not just a risk). A
+        (facebook's own judgement: a long AI essay is the bot tell, not just a risk). A
         limit declared here would therefore never fire — it would occupy a slot in
         `status`, get read by an agent as if it were the interesting constraint, and
         hide the fact that nothing on this platform refuses text for its length.
@@ -149,16 +150,36 @@ class Pack:
         Moved verbatim from `soc/core/verbs_setup.py` (M2): same words, same
         exit code. The advice line is kept here because it names this
         platform's window - a person has to click in it.
+
+        `--read` is Task A1, and it is a *profile* choice, not a second kind of
+        login: mode A gives the read side its own persistent identity
+        (`<identity>-read`), and the only way to fill it is one headed window
+        opened on that directory. The core refuses the flag when the mode has
+        no read profile (`verbs_setup.cmd_login`), so by the time this runs the
+        plan is mode A and `read_profile` is resolved. Which profile exists and
+        what counts as logged in is the core's answer too
+        (`soc/core/account_mode.py`), so nothing here re-derives it.
         """
-        from .providers import browser
+        from .browser import login as browser_login
 
         ctx = app.readers.ctx_for("browser")
-        rep = browser.login(ctx, headed=not a.headless)
+        plan = dict((ctx.opts or {}).get("account_plan") or {})
+        profile = plan.get("read_profile") if getattr(a, "read", False) else None
+        # The window exists for a human: without a wait, `login()` checks the
+        # page the instant it loads and closes the browser before anyone can
+        # type a password. Ask only when a person is actually at a terminal —
+        # pytest and scripted callers have no tty and keep the old
+        # non-blocking behaviour.
+        wait = input if (not a.headless and sys.stdin.isatty()) else None
+        rep = browser_login(ctx, headed=not a.headless, profile=profile,
+                            input_fn=wait)
         ok = bool(rep.get("logged_in"))
-        lines = [f"profile: {rep['profile']}",
+        lines = [f"profile: {rep['profile']}"
+                 + (" (the read profile: the scraper's own browser identity)"
+                    if profile else ""),
                  f"logged in: {ok} ({rep.get('url_after', '')})",
                  f"block text: {rep.get('block_text') or '(none)'}",
-                 "" if ok else "still not logged in — run `fb2 login` without "
+                 "" if ok else "still not logged in — run `facebook login` without "
                                "--headless and do it in a window"]
         return rep, lines, (0 if ok else 2)
 
@@ -170,10 +191,10 @@ class Pack:
         """
         import json
 
-        from .providers import browser
+        from .read.browser import probe
 
         ctx = app.readers.ctx_for("browser")
-        rep, path = browser.probe(app.cfg, ctx, a.url, a.out)
+        rep, path = probe(app.cfg, ctx, a.url, a.out)
         counts = {k: v.get("count", -1) for k, v in rep["selectors"].items()
                   if v.get("configured")}
         zero = [k for k, n in counts.items() if n == 0]
@@ -203,6 +224,64 @@ class Pack:
         return {n: getattr(Pack, "verb_" + n.replace("-", "_"))
                 for n in names}
 
+    @staticmethod
+    def account_modes():
+        """A/C are this platform's: the scraper lives here and nowhere else."""
+        return ("A", "C")
+
+    @staticmethod
+    def collect_phase(spec):
+        """One mode C collect pass, run on the browser the core owns.
+
+        Asked by `soc/core/packs.py::collect_phase` from the round in
+        `soc/core/step.py`: the crawler, the engine options and `scraper.db`
+        are this pack's, so the phase that runs them is too — the engine does
+        not import them (that is how a second platform would stop being a
+        manifest and become an edit to the engine).
+
+        `spec` is the core's dict: `ctx` / `page` (its shared `BrowserSession`,
+        which is why there is one Chromium per round, not two), `topics`
+        (`{name: [query, ...]}`), `state_root`, `plan` (the resolved
+        `AccountPlan`: mode, identity, `collected_by`), `started_at`,
+        `cadence_s`, and `engine` (the offline seam: tests hand in a stub
+        engine and Playwright is never touched).
+
+        Returns the bookkeeping the round reports — where the DB and the JSONL
+        went, and exactly how many rows the writer kept and refused — and
+        raises when the pass failed, which the core records as a failed phase.
+        Tempo, scope and consent are NOT decided here: they stayed in the core.
+        """
+        from soc.core.paths import platform_state
+
+        from .read.scraper import collect as scrape_mod
+        from .read.scraper.db_writer import default_db_path
+
+        state_root = spec.get("state_root")
+        if not state_root:
+            raise ValueError("collect_phase needs the deployment's state root")
+        topics = spec.get("topics") or {}
+        out_dir = platform_state(state_root, id) / "scrape"
+        db_path = default_db_path(state_root)
+        res = scrape_mod.collect(spec.get("ctx"), spec.get("page"), topics,
+                                 out_dir=out_dir, db_path=db_path,
+                                 plan=spec.get("plan"),
+                                 cadence_s=spec.get("cadence_s"),
+                                 started_at=spec.get("started_at"),
+                                 engine=spec.get("engine"))
+        book = res.get("db") or {}
+        # The writer's own accounting, copied: refusals included, so a round
+        # that kept nothing says so instead of reporting peace.
+        return {"db": str(db_path),
+                "out_dir": str(res.get("out_dir") or out_dir),
+                "posts": len(res.get("posts") or []),
+                "groups": len(res.get("groups") or []),
+                "rows_in": int(book.get("rows_in") or 0),
+                "rows_kept": int(book.get("rows_kept") or 0),
+                "rows_rejected": int(book.get("rows_rejected") or 0),
+                "refusal_rate": float(book.get("refusal_rate") or 0.0),
+                "reason_counts": dict(book.get("reason_counts") or {}),
+                "run_id": int(book.get("run_id") or 0)}
+
     def doctor_checks(cfg):
         """The one question Facebook asks the operator's `doctor` to answer.
 
@@ -225,8 +304,8 @@ class Pack:
         problems. Both halves of that decision are Facebook's, which is the whole
         reason the row is declared rather than invented.
         """
-        from .providers.browser import merged_selectors
-        from .providers.browser import selectors_default as SD
+        from .browser import merged_selectors
+        from .browser import selectors_default as SD
 
         sel, unknown = merged_selectors(cfg.paths)
         problems, notes = SD.problems(sel)
@@ -252,7 +331,7 @@ class Pack:
         where it is standing - "you see a {post} (from {place})", "someone
         replied under your {comment}" - and a sentence built with the wrong
         nouns puts the writer in the wrong venue: a 粉絲團 is a Page, a 社團 is
-        a Group, and neither exists on a BBS. The words are the ones fb2's
+        a Group, and neither exists on a BBS. The words are the ones facebook's
         prompts have always used, kept here so the engine can stop saying them
         on our behalf.
         """

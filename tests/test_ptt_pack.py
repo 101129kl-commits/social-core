@@ -28,7 +28,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import Fb2, cfg_text
+from conftest import Facebook, cfg_text
 
 from soc.core import atoms, config as cfg_mod, gate as gate_mod
 from soc.core import knobs, packs
@@ -66,14 +66,14 @@ def ptt_pack():
 
 
 def _deploy(tmp_path, capsys, tables_extra=PTT_TABLES):
-    """A real `fb2`-shaped deployment whose `[platform] id` is PTT."""
-    return Fb2(tmp_path, capsys, cfg_text(tables_extra=tables_extra))
+    """A real `facebook`-shaped deployment whose `[platform] id` is PTT."""
+    return Facebook(tmp_path, capsys, cfg_text(tables_extra=tables_extra))
 
 
 def _payload(res):
     """⑤: on a PTT deployment the answer comes in PTT's envelope.
 
-    Left unwrapped in the assertions rather than overridden to `fb2`: which
+    Left unwrapped in the assertions rather than overridden to `facebook`: which
     accent a PTT deployment really speaks, and whether the verbs still answer
     in it, is part of what this pack has to keep true.
     """
@@ -392,7 +392,7 @@ def test_a_ptt_section_on_a_facebook_deployment_is_valid_but_inactive(
         tmp_path, capsys, ptt_pack):
     """`[ptt]` written where the deployment is Facebook: not a typo, and not
     installed either."""
-    f = Fb2(tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path, capsys, cfg_text(
         tables_extra='[ptt]\nmin_push_gap_s = 45\n'))
     f.setup()
     problems = f("status", json=True).json["config_problems"]
@@ -623,14 +623,14 @@ def test_the_pack_manifest_is_one_entry_point_and_the_core_stays_blind(
         "their own groups (M1-b added readers, M1-c added the push-path "
         "writer)")
     readers = text.split('[project.entry-points."soc.readers"]')[1][:400]
-    assert 'ptt = "soc.platforms.ptt.providers.live:PttReader"' in readers, (
+    assert 'ptt = "soc.platforms.ptt.read.live:PttReader"' in readers, (
         "the live PTT reader must be registered where the distribution says "
         "so — BUILTIN alone would only prove this process was patched")
-    assert 'ptt_file = "soc.platforms.ptt.providers.' in readers, (
+    assert 'ptt_file = "soc.platforms.ptt.read.' in readers, (
         "the offline reader must be registered too — its own check lives in "
         "tests/test_ptt_ingest.py, which asserts the full spec string")
     writers = text.split('[project.entry-points."soc.writers"]')[1][:400]
-    assert 'ptt = "soc.platforms.ptt.providers.publish:PttWriter"' in writers, (
+    assert 'ptt = "soc.platforms.ptt.write.publish:PttWriter"' in writers, (
         "the push-path writer must be registered where the distribution keeps "
         "its list; the one-entry rule and the unwired kinds are checked in "
         "tests/test_ptt_publish.py")
@@ -659,7 +659,7 @@ def test_the_pack_manifest_is_one_entry_point_and_the_core_stays_blind(
     # and a third-party pack may not quietly take the name over
     assert packs.known().get("ptt") in (None, SPEC), packs.known()
 
-    f = Fb2(tmp_path, capsys, cfg_text(tables_extra='[platform]\nid = "pttx"\n'))
+    f = Facebook(tmp_path, capsys, cfg_text(tables_extra='[platform]\nid = "pttx"\n'))
     bad = f("config", "set", "platform.id", "pttx", json=True)
     assert bad.rc != 0, bad
     st = f("status", json=True)
@@ -745,4 +745,4 @@ def test_a_dry_run_on_ptt_says_pushed_not_clicked(ptt_pack, tmp_path, capsys):
     # D9's second half: even the lines `step` prints itself, and argparse's
     # own help, have to speak the voice the operator is listening to.
     assert "%PROG%" not in said and "@PROG@" not in said, said
-    assert "ptt answer" in said and "fb2 answer" not in said, said
+    assert "ptt answer" in said and "facebook answer" not in said, said

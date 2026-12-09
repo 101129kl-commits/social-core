@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from conftest import Fb2, cfg_text
+from conftest import Facebook, cfg_text
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = (ROOT / "tests" / "fixtures" / "ptt_rows.jsonl").as_posix()
@@ -45,7 +45,7 @@ ARTICLE = "https://www.ptt.cc/bbs/Gossiping/M.1700000000.A12.A0F.html"
 
 # how the pack's manifest registers the offline reader; stale entry-point
 # metadata in this checkout is the recorded reason the harness re-declares it
-FILE_SPEC = "soc.platforms.ptt.providers.file_import:PttFileReader"
+FILE_SPEC = "soc.platforms.ptt.read.file_import:PttFileReader"
 
 
 def _deployment(tmp_path, capsys, monkeypatch):
@@ -57,7 +57,7 @@ def _deployment(tmp_path, capsys, monkeypatch):
                                     f'file = "{FIXTURE}"\n',
                     write_extra='push = "fake"\n',
                     scout_extra="replies = false\n")
-    return Fb2(tmp_path, capsys, text)
+    return Facebook(tmp_path, capsys, text)
 
 
 def test_a_ptt_deployment_patrols_a_board_and_opens_work_orders(tmp_path, capsys,

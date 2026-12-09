@@ -21,8 +21,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from soc.core.providers import base as pbase
-from soc.platforms.facebook.providers.browser.actions import base as acts
-from soc.platforms.facebook.providers.browser.driver import session as sess
+from soc.platforms.facebook.write.actions import base as acts
+from soc.platforms.facebook.browser.driver import session as sess
 from soc.core.shared.audit import AuditLog
 from soc.core.shared.pacing.windows import ActiveWindow
 from soc.core.shared.queue.runner import Runner
@@ -175,7 +175,7 @@ def test_the_first_send_of_the_day_does_not_land_on_the_second_boundary(tmp_path
 def test_a_temporary_block_keeps_the_work_it_cost_the_queue_nothing(tmp_path):
     """Blocked is an environment condition. If it consumes a retry attempt,
     'FB said slow down for four hours' deletes the draft that would otherwise
-    have gone out by itself after `fb2 resume`."""
+    have gone out by itself after `facebook resume`."""
     from soc.core.providers.base import Blocked
 
     store = Store(str(tmp_path / "queue.db"))
@@ -233,7 +233,7 @@ def test_the_gap_sampler_itself_is_uneven_at_production_scale():
 
 
 def test_the_metric_the_suite_trusts_is_itself_measured(tmp_path):
-    """gap_audit_cv decides whether `fb2 risk` calls the account a machine, so
+    """gap_audit_cv decides whether `facebook risk` calls the account a machine, so
     the verifier needs a check too: even spacing -> small CV, uneven -> large,
     and not enough history -> None (a null that must not read as "fine")."""
     from soc.core.shared.audit import AuditLog, intervals_cv
@@ -274,7 +274,7 @@ def test_the_metric_the_suite_trusts_is_itself_measured(tmp_path):
     assert intervals_cv(str(mixed)) < 0.05, (
         "retries, drops and needs_human rows must not bend the SEND gaps: "
         "counted as sends, a stalled retry would look like an uneven tempo "
-        "and `fb2 risk` would praise a queue that never emptied")
+        "and `facebook risk` would praise a queue that never emptied")
 
 
 CFG = Path(__file__).resolve().parents[1] / "config" / "config.toml"

@@ -36,9 +36,9 @@ import pytest
 from soc.core import packs as packs_mod, providers as providers_mod
 from soc.core.providers.base import (Ctx, ProviderError, ReadUnavailable,
                                      Target)
-from soc.platforms.ptt.providers import rows as rows_mod
+from soc.platforms.ptt.process import rows as rows_mod
 
-SPEC = "soc.platforms.ptt.providers.live:PttReader"
+SPEC = "soc.platforms.ptt.read.live:PttReader"
 PACK_SPEC = "soc.platforms.ptt:Pack"
 BOARD = "board/gossiping"
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +53,7 @@ def _exc_names():
     vocabularies. The test follows the tables to wherever they live — that is
     the point of reading them from the module instead of restating them here.
     """
-    from soc.platforms.ptt.providers import (BOARD_MISSING, NEEDS_CREDENTIALS,
+    from soc.platforms.ptt.session import (BOARD_MISSING, NEEDS_CREDENTIALS,
                                              NEEDS_HUMAN, TRANSIENT)
     return (sorted(TRANSIENT) + sorted(NEEDS_CREDENTIALS) + sorted(NEEDS_HUMAN)
             + sorted(BOARD_MISSING))
@@ -125,7 +125,7 @@ def test_importing_the_live_reader_does_not_import_pyptt():
     `sys.modules` already holds a fake PyPtt by the time other checks run, so
     an in-process assertion here would pass for reasons that have nothing to do
     with this file — the subprocess is what makes it mean something."""
-    code = ("import sys, soc.platforms.ptt.providers.live as m; "
+    code = ("import sys, soc.platforms.ptt.read.live as m; "
             "print('PyPtt' in sys.modules, bool(m.PttReader))")
     out = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT),
                          capture_output=True, text=True, encoding="utf-8",
@@ -293,7 +293,7 @@ def test_both_readers_route_through_the_one_mapper(fake_pyptt, monkeypatch):
 
     monkeypatch.setattr(rows_mod, "map_row", spy)
     monkeypatch.setitem(providers_mod.BUILTIN["read"], "ptt_file",
-                        "soc.platforms.ptt.providers.file_import:"
+                        "soc.platforms.ptt.read.file_import:"
                         "PttFileReader")
     off = providers_mod.build("read", "ptt_file", Ctx(
         identity="tester", kind="read", name="ptt_file",

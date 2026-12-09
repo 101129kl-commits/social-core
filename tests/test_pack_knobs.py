@@ -43,7 +43,7 @@ import re
 from pathlib import Path
 
 import pytest
-from conftest import Fb2, cfg_text
+from conftest import Facebook, cfg_text
 
 from soc.core import knobs, packs
 from soc.core.knobs import BOOL, INT, SECONDS, pack_knob
@@ -292,19 +292,19 @@ def test_the_pack_knobs_enter_the_consent_snapshot_only_where_the_pack_said_so(
 
 
 # ------------------------------------------------- the shipped pack, end to end
-FAKE_TABLES = '[platform]\nid = "fake"\n[output]\ndialect = "fb2"\n'
+FAKE_TABLES = '[platform]\nid = "fake"\n[output]\ndialect = "facebook"\n'
 
 
 def _fake(tmp_path, capsys, extra=""):
     """A deployment on the pack that speaks PTT's accent.
 
-    The `[output] dialect = "fb2"` line is not decoration: the harness reads fb2
+    The `[output] dialect = "facebook"` line is not decoration: the harness reads facebook
     field paths, and ⑤ made switching platform switch the accent too. Writing the
     one line that keeps the old shape is exactly what an operator with an
     existing script would do, so the test does what the operator does instead of
     pretending the two shapes are the same.
     """
-    f = Fb2(tmp_path, capsys, cfg_text(tables_extra=FAKE_TABLES + extra))
+    f = Facebook(tmp_path, capsys, cfg_text(tables_extra=FAKE_TABLES + extra))
     f.setup(scope=("board/gossiping",))
     return f
 
@@ -354,7 +354,7 @@ def test_a_guarded_pack_knob_re_asks_consent_like_a_core_one(tmp_path, capsys):
     # worth keeping under test rather than smoothing away with a dialect override.
     payload = g.json.get("data", g.json)
     assert payload["guarded"] is True, g.json
-    assert payload["next"] == "fb2 consent grant", g.json
+    assert payload["next"] == "facebook consent grant", g.json
 
     c = f("consent", "show", json=True).json
     c = c.get("data", c)
@@ -424,7 +424,7 @@ def test_another_platforms_section_is_reported_as_stale_not_as_a_typo(
     and working". (A section belonging to a pack this build cannot load at all
     stays a top-level typo, which is right: nothing anywhere defines those keys.)
     """
-    f = Fb2(tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path, capsys, cfg_text(
         tables_extra='[novel]\nmin_push_gap_s = 45\n'))
     f.setup()
     problems = f("status", json=True).json["config_problems"]

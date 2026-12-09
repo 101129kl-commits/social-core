@@ -34,14 +34,14 @@ def _write(f, pid="shared_clinic", *, shared=True, **kw):
 
 def test_a_shared_persona_can_be_used_from_another_deployment(tmp_path,
                                                                capsys):
-    a = conftest.Fb2(tmp_path / "A", capsys, conftest.cfg_text())
+    a = conftest.Facebook(tmp_path / "A", capsys, conftest.cfg_text())
     assert a("init").rc == 0
     r = _write(a)
     assert r.rc == 0, r
     assert r.json["source"] == "shared", r.json
     assert r.json["path"].startswith(str(persona.shared_dir())), r.json
 
-    b = conftest.Fb2(tmp_path / "B", capsys, conftest.cfg_text())
+    b = conftest.Facebook(tmp_path / "B", capsys, conftest.cfg_text())
     assert b("init").rc == 0
     listing = b("persona", "list", json=True)
     assert listing.rc == 0, listing
@@ -54,10 +54,10 @@ def test_a_shared_persona_can_be_used_from_another_deployment(tmp_path,
 
 
 def test_a_goal_override_stays_in_the_deployment_that_set_it(tmp_path, capsys):
-    a = conftest.Fb2(tmp_path / "A", capsys, conftest.cfg_text())
+    a = conftest.Facebook(tmp_path / "A", capsys, conftest.cfg_text())
     assert a("init").rc == 0
     assert _write(a).rc == 0
-    b = conftest.Fb2(tmp_path / "B", capsys, conftest.cfg_text())
+    b = conftest.Facebook(tmp_path / "B", capsys, conftest.cfg_text())
     assert b("init").rc == 0
     assert b("persona", "use", "shared_clinic", json=True).rc == 0
 
@@ -73,7 +73,7 @@ def test_a_goal_override_stays_in_the_deployment_that_set_it(tmp_path, capsys):
 
 def test_a_local_persona_wins_over_a_shared_persona_with_the_same_id(
         tmp_path, capsys):
-    f = conftest.Fb2(tmp_path / "A", capsys, conftest.cfg_text())
+    f = conftest.Facebook(tmp_path / "A", capsys, conftest.cfg_text())
     assert f("init").rc == 0
     assert _write(f, "collide").rc == 0
     assert _write(f, "collide", shared=False).rc == 0
@@ -85,7 +85,7 @@ def test_a_local_persona_wins_over_a_shared_persona_with_the_same_id(
 
 def test_a_missing_or_uncreatable_shared_pool_is_not_a_broken_deployment(
         tmp_path, capsys, monkeypatch):
-    f = conftest.Fb2(tmp_path / "A", capsys, conftest.cfg_text())
+    f = conftest.Facebook(tmp_path / "A", capsys, conftest.cfg_text())
     assert f("init").rc == 0
     assert f("persona", "list", json=True).rc == 0
     # A file where the folder should be: reads skip it, they do not fail the
@@ -102,7 +102,7 @@ def test_a_missing_or_uncreatable_shared_pool_is_not_a_broken_deployment(
 def test_the_pool_is_machine_wide_not_platform_wide(tmp_path, capsys,
                                                     monkeypatch):
     text = conftest.cfg_text(tables_extra='[platform]\nid = "ptt"\n')
-    f = conftest.Fb2(tmp_path / "PTT", capsys, text)
+    f = conftest.Facebook(tmp_path / "PTT", capsys, text)
     assert f("init").rc == 0
     assert persona.shared_dir() == (tmp_path / "pool" / "personas").resolve()
     row = conftest.payload(f("persona", "list", json=True).json)

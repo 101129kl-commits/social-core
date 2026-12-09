@@ -748,7 +748,7 @@ class Pack:
         interval — the lognormal clock does not satisfy it and `NoFastComment`
         is not a hint), `immediate` when the act should not ride the lognormal
         clock at all (PLAN-v3 §測試 5's rule for a PTT 發文), and `paced` for
-        an act that wants fb2's lognormal spacing. Nothing here is `paced`,
+        an act that wants facebook's lognormal spacing. Nothing here is `paced`,
         and that is PTT's answer rather than an omission: every write kind in
         the reference's contract has an explicit `min_interval_seconds`, and
         reads are the core's `[read_budget]` business, not a send.
@@ -765,7 +765,7 @@ class Pack:
         pack the way `knob_table` does, `Pacer.pace_floor()` reads the answer
         once per deployment, and `next_pace_time` turns it into a send time
         (a floor only ever raises the wait; `immediate` drops the lognormal
-        sample and keeps the floor). A pack that names no pace classes — fb2,
+        sample and keeps the floor). A pack that names no pace classes — facebook,
         and facebook — still gets the ruler as the whole rule, and the pacing
         guardians are the evidence nothing was retuned.
         """

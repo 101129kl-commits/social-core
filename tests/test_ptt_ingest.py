@@ -6,7 +6,7 @@ and `ptt_file` turns them into events. Two harness facts this file depends on,
 both learned the hard way (see `state/probe_ptt_ingest.py`):
 
   * `SOC_HOME` moves state/ and data/, NOT the config file. `tests/conftest.py
-    ::Fb2` passes `--config`, which is why a deployment here really speaks with
+    ::Facebook` passes `--config`, which is why a deployment here really speaks with
     the platform it names. Without it the CLI reads the repo's own config, and
     a PTT deployment quietly answers with Facebook's container grammar while
     its own state sits in the temp home: a green run that exercised the wrong
@@ -28,12 +28,12 @@ from pathlib import Path
 
 import pytest
 
-from conftest import Fb2, cfg_text
+from conftest import Facebook, cfg_text
 from soc.core import packs as packs_mod, providers as providers_mod
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = (ROOT / "tests" / "fixtures" / "ptt_rows.jsonl").as_posix()
-SPEC = "soc.platforms.ptt.providers.file_import:PttFileReader"
+SPEC = "soc.platforms.ptt.read.file_import:PttFileReader"
 PACK_SPEC = "soc.platforms.ptt:Pack"
 PTT_TABLES = '[platform]\nid = "ptt"\n'
 BOARD = "board/gossiping"
@@ -73,7 +73,7 @@ def ptt(tmp_path, capsys):
     deployment then returns rc 1 with a parse message, which is what happened
     when this file first tried to shorten the patrol interval that way.
     """
-    f = Fb2(tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path, capsys, cfg_text(
         read_feed="ptt_file", read_comments="ptt_file",
         providers_extra=f'[providers.ptt_file]\nfile = "{FIXTURE}"\n',
         tables_extra=PTT_TABLES))
@@ -94,7 +94,7 @@ def _rows(f):
     """Events in this deployment, read from its own database.
 
     The path comes from `config.load(f.config, state=f.state)`, mirroring the
-    two flags `tests/conftest.py::Fb2` passes (`--config` and `--state`), not
+    two flags `tests/conftest.py::Facebook` passes (`--config` and `--state`), not
     from a guess. Reading only the config file — or only `SOC_HOME` — resolves
     a database the CLI never wrote to: the query then returns nothing and every
     event check passes vacuously, which is how these four checks failed the
@@ -211,7 +211,7 @@ def test_the_same_hand_twelve_minutes_apart_stays_two_pushes():
     pair = [r for r in raw if r.get("kind") == "push"
             and r.get("author") == "老王"]
     assert len(pair) == 2, f"fixture lost its repeat pair: {len(pair)}"
-    ctx = _ctx_for(Fb2, None)
+    ctx = _ctx_for(Facebook, None)
     reader = _build_reader(ctx)
     mine = [reader._map(r)[0] for r in pair]
     assert mine[0]["external_id"] != mine[1]["external_id"], (
@@ -250,7 +250,7 @@ def test_the_provider_resumes_exactly_where_it_stopped():
     This is the provider's promise, NOT the patrol's — the scout never passes a
     cursor — and the distinction matters, because a test that believed the
     second reading would be proving something that never happens."""
-    reader = _build_reader(_ctx_for(Fb2, None))
+    reader = _build_reader(_ctx_for(Facebook, None))
     target = _target(BOARD)
     first, cur = reader.read_feed(target, limit=2, cursor=None)
     assert len(first) == 2 and cur, (len(first), cur)
@@ -267,7 +267,7 @@ def test_a_push_row_carries_the_push_not_its_article():
     """`content` means nothing to rowmap, so a push mapped by someone else's
     rules loses its text and keeps only the article's. The row the operator
     reads has to be the push itself, with its own author and push type."""
-    reader = _build_reader(_ctx_for(Fb2, None))
+    reader = _build_reader(_ctx_for(Facebook, None))
     rows = reader.read_comments(_target(
         BOARD, external_id="m.1700000000.a12.a0f.html"), limit=10)
     assert rows, "no pushes matched the article"
@@ -295,7 +295,7 @@ def test_the_reader_claims_only_what_it_can_answer(ptt, monkeypatch):
     binding `replies` to it must become a visible finding, never a quiet
     fallback to whichever provider happens to be installed (the core's
     no-substitution rule)."""
-    reader = _build_reader(_ctx_for(Fb2, None))
+    reader = _build_reader(_ctx_for(Facebook, None))
     assert reader.capabilities() == {"feed", "comments"}, reader.capabilities()
     from soc.core.providers.base import ProviderError
     with pytest.raises(ProviderError):

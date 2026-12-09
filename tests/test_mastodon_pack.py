@@ -102,7 +102,7 @@ def test_a_mastodon_deployment_patrols_offline_with_its_own_words(
     text = conftest.cfg_text(
         tables_extra='[platform]\nid = "mastodon"\n',
         write_extra='toot = "fake"\n')
-    f = conftest.Fb2(tmp_path / "M", capsys, text)
+    f = conftest.Facebook(tmp_path / "M", capsys, text)
     assert f("init").rc == 0
     assert f("persona", "use", "gentle_auntie", json=True).rc == 0
     assert f("scope", "add",

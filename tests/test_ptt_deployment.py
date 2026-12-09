@@ -87,7 +87,8 @@ def test_the_shipped_ptt_example_loads_and_every_setting_it_carries_is_read():
 def test_the_example_sets_only_keys_the_reader_and_writer_actually_consume():
     text = EXAMPLE.read_text(encoding="utf-8")
     from soc.platforms import ptt as ptt_pack
-    from soc.platforms.ptt.providers import file_import, publish
+    from soc.platforms.ptt.read import file_import
+    from soc.platforms.ptt.write import publish
 
     # (a) [ptt] may only carry keys from the pack's validated knob table. This
     # check failed when the example still carried ppt_id/ppt_pw/boards/

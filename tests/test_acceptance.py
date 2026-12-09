@@ -1,4 +1,4 @@
-"""Acceptance suite: the ten things fb2 promises, checked through the CLI.
+"""Acceptance suite: the ten things facebook promises, checked through the CLI.
 
 Everything here runs offline with the `fake` provider. The point is not to
 re-test unit logic — it is to prove that a *round* works end to end, that a
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (BASE, GROUP, PAGE, STAR, SCRAPER, Fb2, cfg_text,
+from conftest import (BASE, GROUP, PAGE, STAR, SCRAPER, Facebook, cfg_text,
                       pace_advance)
 
 
@@ -46,7 +46,7 @@ def test_repo_never_stores_an_absolute_path_and_state_is_portable(live):
     # VM mount, must need no edits and no migration)
     other = live.tmp / "second"
     shutil.copytree(str(live.state), str(other))
-    b = Fb2(live.tmp / "second_deploy", live.capsys, live.text)
+    b = Facebook(live.tmp / "second_deploy", live.capsys, live.text)
     b.state = other
     status = b.status()
     assert status["persona"]["id"] == "gentle_auntie"
@@ -73,12 +73,12 @@ def test_a_round_reads_the_scope_and_hands_over_jobs(live):
 
 def test_the_patrol_order_is_not_the_list_order(tmp_path, capsys):
     """Which container gets visited first is a signature of its own. Walking
-    the scope in `fb2 scope list` order every single morning reads as a
+    the scope in `facebook scope list` order every single morning reads as a
     scheduler, so each patrol shuffles the list before it walks it. The
     between-fetch gaps are already jittered; this is the other half of the
     same tell, and it is the half a fixed cron would otherwise expose.
     """
-    f = Fb2(tmp_path, capsys, cfg_text(fetch_cap="80"))
+    f = Facebook(tmp_path, capsys, cfg_text(fetch_cap="80"))
     f.setup()
     f("scope", "add", "https://www.facebook.com/profile.php?id=100020003000400")
     orders = []
@@ -132,7 +132,7 @@ def test_the_reply_window_expires_stale_events(live):
     ids = [e for e in _events_full(f)]
     assert ids
     import sqlite3
-    con = sqlite3.connect(str(f.state / "fb2.db"))
+    con = sqlite3.connect(str(f.state / "facebook.db"))
     con.execute("UPDATE events SET ts = ts - 200000 WHERE kind='post'")
     con.commit()
     con.close()
@@ -279,7 +279,7 @@ def _idle_deployment(tmp_path, capsys, median, floor):
     feed = tmp_path / "idle" / "feed.jsonl"
     feed.parent.mkdir(parents=True, exist_ok=True)
     feed.write_text("", encoding="utf-8")
-    d = Fb2(tmp_path / "idle", capsys, cfg_text(
+    d = Facebook(tmp_path / "idle", capsys, cfg_text(
         events=feed.as_posix(), median_gap_s=str(median), gap_sigma="0.7",
         gap_floor_s=str(floor), hourly_soft_cap="99",
         gate_extra="hold_first_seen_author = false"))
@@ -361,8 +361,8 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
     sends, 136 rounds, 0.244 s per round.
 
     Two more cuts followed, and they were the same mistake wearing different
-    clothes. `fb2 status` ran the exact retention census — two full scans of
-    every stored payload — on every call, although only `fb2 db tables` reports
+    clothes. `facebook status` ran the exact retention census — two full scans of
+    every stored payload — on every call, although only `facebook db tables` reports
     those numbers and an agent calls status between actions. `Config.problems()`
     was also called twice a round (by `status` and `risk`), and is now memoized
     per instance — which is worth 0.3 ms a round, not the 0.3 s it looks like:
@@ -434,7 +434,7 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
                         # configures *is* the floor the check enforces, so a
                         # knob cannot drift away from the claim about it
                         # without both moving together.
-    f = Fb2(tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path, capsys, cfg_text(
         median_gap_s=str(MEDIAN), gap_sigma="0.7",
         gap_floor_s=str(FLOOR), hourly_soft_cap="99",
         gate_extra="hold_first_seen_author = false"))
@@ -688,7 +688,7 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
 
 # ------------------------------------------------- 5. reads: budget and scope
 def test_read_budget_exhaustion_stops_reads_with_exit_5(tmp_path, capsys):
-    f = Fb2(tmp_path, capsys, cfg_text(fetch_cap=2,
+    f = Facebook(tmp_path, capsys, cfg_text(fetch_cap=2,
                                        providers_extra='fail_read = '
                                                        '{ feed = "budget" }'))
     f.setup()
@@ -716,7 +716,7 @@ def test_watch_lock_makes_a_concurrent_step_refuse(live):
 
 
 def test_scope_guard_blocks_out_of_scope_before_sending(tmp_path, capsys):
-    f = Fb2(tmp_path, capsys, cfg_text(gate_extra="hold_first_seen_author = "
+    f = Facebook(tmp_path, capsys, cfg_text(gate_extra="hold_first_seen_author = "
                                                   "false"))
     f.setup(scope=(GROUP,))                       # the mention lives elsewhere
     r = f.round()
@@ -780,9 +780,9 @@ def test_the_scope_holds_containers_not_bare_posts(live):
 def test_file_import_reads_the_same_reality(tmp_path, capsys):
     """The read side is a real interface: the same round must work when the
     rows come from a file someone else fetched, in scraper shape."""
-    a = Fb2(tmp_path / "fake", capsys, cfg_text())
+    a = Facebook(tmp_path / "fake", capsys, cfg_text())
     (tmp_path / "import").mkdir(exist_ok=True, parents=True)
-    b = Fb2(tmp_path / "import", capsys, cfg_text(
+    b = Facebook(tmp_path / "import", capsys, cfg_text(
         read_feed="file_import", read_comments="file_import",
         read_replies="file_import", read_profile="file_import",
         tables_extra='\n[providers.file_import]\nfile = '
@@ -804,7 +804,7 @@ def test_file_import_reads_the_same_reality(tmp_path, capsys):
 
 def _events(f):
     import sqlite3
-    con = sqlite3.connect(str(f.state / "fb2.db"))
+    con = sqlite3.connect(str(f.state / "facebook.db"))
     con.row_factory = sqlite3.Row
     rows = con.execute("SELECT author, external_id, kind FROM events "
                        "ORDER BY id").fetchall()
@@ -814,7 +814,7 @@ def _events(f):
 
 def _events_full(f):
     import sqlite3
-    con = sqlite3.connect(str(f.state / "fb2.db"))
+    con = sqlite3.connect(str(f.state / "facebook.db"))
     con.row_factory = sqlite3.Row
     rows = [dict(r) for r in con.execute("SELECT * FROM events ORDER BY id")]
     con.close()
@@ -822,7 +822,7 @@ def _events_full(f):
 
 
 def test_a_binding_the_provider_cannot_serve_is_doctor_red(tmp_path, capsys):
-    f = Fb2(tmp_path, capsys, cfg_text(write_post="file_import"))
+    f = Facebook(tmp_path, capsys, cfg_text(write_post="file_import"))
     f.setup()
     r = f("doctor", json=True)
     assert r.rc == 1
@@ -832,7 +832,7 @@ def test_a_binding_the_provider_cannot_serve_is_doctor_red(tmp_path, capsys):
     # remedies: above, the name resolves to nothing at all. Below, the
     # provider exists, works, and simply has no such action — which is the
     # shipped browser case (it cannot post to a fan Page).
-    h = Fb2(tmp_path / "c", capsys, cfg_text(write_post="browser"))
+    h = Facebook(tmp_path / "c", capsys, cfg_text(write_post="browser"))
     (tmp_path / "c").mkdir(exist_ok=True, parents=True)
     h.setup()
     r = h("doctor", json=True)
@@ -847,7 +847,7 @@ def test_a_binding_the_provider_cannot_serve_is_doctor_red(tmp_path, capsys):
     assert "[write] page_post" not in why, why
     assert "api" in why, why          # and it says what would fix it
 
-    g = Fb2(tmp_path / "b", capsys,
+    g = Facebook(tmp_path / "b", capsys,
             cfg_text(read_feed="nosuchprovider"))
     (tmp_path / "b").mkdir(exist_ok=True, parents=True)
     g.setup()

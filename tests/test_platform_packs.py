@@ -81,13 +81,13 @@ CORE_STRING_ALLOW = {
     ("shared/humanizer/validate.py", "facebook.com"):
         "FB link-wrap tell in the shared humanizer; M2 hands platform-specific "
         "validators to the pack",
-    # `fb2` help text: the verbs and their wording are the facebook pack's
+    # `facebook` help text: the verbs and their wording are the facebook pack's
     # presentation, which M2 (and the dialect half of M0.2) moves out of core.
     # A help string that shows an example key is teaching, not deciding — but
     # it is still one platform's vocabulary sitting in shared code.
-    ("verbs_data.py", "groups/"): "fb2 help/example text; pack presentation "
+    ("verbs_data.py", "groups/"): "facebook help/example text; pack presentation "
                                   "arrives in M2",
-    ("verbs_setup.py", "page/"): "fb2 `scope add` help text; pack presentation "
+    ("verbs_setup.py", "page/"): "facebook `scope add` help text; pack presentation "
                                  "arrives in M2",
 }
 
@@ -458,7 +458,7 @@ def test_the_write_vocabulary_is_the_packs_answer_not_a_core_constant():
     ValueError during config load, not a diagnostic anyone would have read as a
     deployment problem.
 
-    What is guarded here is that the move changed nothing for fb2: Facebook's own
+    What is guarded here is that the move changed nothing for facebook: Facebook's own
     pack declares exactly the names the core used to ship, so no deployment gains
     or loses a binding because the list changed address, and a pack that says
     nothing (an unknown `[platform] id`) still cannot make a bad key legal — the
@@ -666,7 +666,11 @@ def test_a_ptt_deployment_is_not_asked_about_another_platforms_selectors(
     r = doctor.run(cfg, st)
     names = [c["name"] for c in r["checks"]]
     assert "browser selectors" not in names, names
-    assert len(names) == len(fb_names) - 1, (names, fb_names)
+    assert set(fb_names) - set(names) == {"browser selectors",
+                                          "account mode"}, (
+        "a PTT deployment must not be asked Facebook's two questions: its "
+        f"selectors and its A/C browser split; diff was "
+        f"{sorted(set(fb_names) - set(names))}")
 
 
 @pytest.fixture
@@ -863,7 +867,7 @@ def test_the_facebook_pack_offers_the_verbs_it_runs(live, tmp_path):
 
 def test_a_deployment_on_another_platform_is_not_driven_through_facebook(
         live, ptt_pack, tmp_path, capsys):
-    """Measured before this seam: a PTT deployment typing `fb2 login` opened a
+    """Measured before this seam: a PTT deployment typing `facebook login` opened a
     Chromium window on facebook.com. It now says it has no such verb."""
     _deploy(tmp_path, "pttverbs", '[platform]\nid = "ptt"\n')
     assert packs.tool_verbs() == {}, packs.tool_verbs()
@@ -914,18 +918,18 @@ def test_a_pack_that_declares_its_verbs_badly_offers_none(live, monkeypatch):
 
 
 # ---------------------------------- what a core sentence tells you to type (M2)
-_INSTRUCTION = re.compile(r"\bfb2 [a-z]")
+_INSTRUCTION = re.compile(r"\bfacebook [a-z]")
 
 # Files whose sentences about what to type now carry the placeholder. The list
 # is a promise, not a description: a file on it may not go back to quoting
-# fb2's name, and a file not on it has to say why it still does.
+# facebook's name, and a file not on it has to say why it still does.
 PROG_CLEAN = ("cli.py", "consent.py", "doctor.py", "observe.py", "persona.py",
               "step.py")
 
 # No debt left (D9 second half). The scan is bidirectional: a new file that
 # starts naming one voice in what it tells somebody to type fails here, and a
 # paid-off row left behind also fails. `paths.py` is still absent because its
-# fb2 mentions are prose about the tool, not instructions.
+# facebook mentions are prose about the tool, not instructions.
 PROG_DEBT = {}
 
 
@@ -953,7 +957,7 @@ def test_a_clean_file_never_quotes_one_voice_in_what_it_recommends():
     assert bad == [], bad
 
 
-def test_the_files_still_naming_fb2_are_named_and_counted():
+def test_the_files_still_naming_facebook_are_named_and_counted():
     """The ledger is checked both ways: no new file joins it quietly, and no
     row outlives the debt it was written for."""
     got = {}
@@ -966,11 +970,11 @@ def test_the_files_still_naming_fb2_are_named_and_counted():
         if hits:
             got[path.name] = len(hits)
     assert set(got) == set(PROG_DEBT), (
-        "the files that still name fb2 in what they recommend are not the list"
+        "the files that still name facebook in what they recommend are not the list"
         " that said they would: " + repr(sorted(set(got) ^ set(PROG_DEBT))))
     for name, (n, why) in PROG_DEBT.items():
         assert why, name                          # a row that says nothing
         assert got[name] == n, (                  # debt that grows, or quietly
-            f"{name} was registered at {n} sentences naming fb2, now it has "
+            f"{name} was registered at {n} sentences naming facebook, now it has "
             f"{got[name]}")                       # shrank without the ledger
                                                  # being told

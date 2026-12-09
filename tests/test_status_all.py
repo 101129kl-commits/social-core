@@ -103,7 +103,7 @@ def test_the_three_consent_states_stay_three_through_the_verb(fb):
     # consent changed inside the deployment without touching the shared index:
     # exactly what happens when someone edits that deployment elsewhere, and the
     # reason the two are reported side by side
-    con = sqlite3.connect(str(Path(fb.state) / "fb2.db"))
+    con = sqlite3.connect(str(Path(fb.state) / "facebook.db"))
     row = con.execute("SELECT value FROM kv WHERE key='consent'").fetchone()
     rec = json.loads(row[0])
     rec["hash"] = "deadbeefcafe1234"
@@ -148,7 +148,7 @@ def test_an_unreadable_deployment_costs_rc_never_a_quiet_zero(fb):
     led.close()
 
     r = fb("status-all", json=True)
-    assert r.rc == 1, r                             # fb2: soft failure is 1
+    assert r.rc == 1, r                             # facebook: soft failure is 1
     body = r.json
     assert body["unreadable"] == 1, body
     assert body["total_spend"] == 0, body           # unknown, and the note says so
@@ -168,7 +168,7 @@ def test_an_unreadable_deployment_costs_rc_never_a_quiet_zero(fb):
     assert na and na.get("args"), na
 
 
-def test_the_wrapping_voices_wrap_and_fb2_does_not_and_nobody_prints_twice(fb):
+def test_the_wrapping_voices_wrap_and_facebook_does_not_and_nobody_prints_twice(fb):
     """One JSON document per run, in every voice.
 
     `cli._show` is `dialect.show`, and a verb that prints a domain payload passes
@@ -181,7 +181,7 @@ def test_the_wrapping_voices_wrap_and_fb2_does_not_and_nobody_prints_twice(fb):
     fb_ = fb("status-all", json=True)
     assert fb_.rc == 0, fb_
     assert "ok" not in fb_.json and "command" not in fb_.json, (
-        "`fb2` re-wraps nothing: its payload stays domain-shaped, additive keys"
+        "`facebook` re-wraps nothing: its payload stays domain-shaped, additive keys"
         " only, because the two skill files and dozens of tests read these paths")
 
     pt = fb("status-all", json=True, entry=cli.main_ptt)

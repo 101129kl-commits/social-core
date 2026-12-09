@@ -52,7 +52,7 @@ def test_the_tighter_number_wins_and_keeps_its_provenance():
 def test_a_facebook_deployment_gains_no_caps_because_its_pack_declares_none():
     """The no-op half of the same law, pinned so it cannot rot quietly.
 
-    fb2's shipped deployment sets its caps in `[limits]`, and the facebook pack
+    facebook's shipped deployment sets its caps in `[limits]`, and the facebook pack
     declares no knobs at all — so folding the pack's ceilings into the pacer
     changes nothing for it. If somebody later gives that pack a `send_caps`,
     this check goes red on purpose: the shipped deployment's daily behaviour
@@ -128,7 +128,7 @@ def test_the_pack_answer_reaches_the_pacer_and_the_runner(tmp_path):
     # the accessor's own law: no classes is a real answer, an unknown pack is a
     # silence that must not raise, and the core reads modes literally
     assert pace_classes("facebook") == {}, (
-        "facebook must still ship no pace classes, or fb2's ruler is no longer "
+        "facebook must still ship no pace classes, or facebook's ruler is no longer "
         "the whole rule for it")
     assert pace_classes("nosuchpack") == {}, (
         "an unknown platform contributes nothing here; the one place that "
@@ -174,9 +174,9 @@ def test_the_floor_only_ever_raises_the_wait_and_immediate_keeps_it():
     # 100 + max(42, 0): an earlier draft of this line expected 140, which was my
     # arithmetic, not the code's — the failure was in the test, so the test was
     # fixed and the function was left alone
-    assert nxt(100.0, 42.0) == 142.0, "fb2's ruler alone: nothing was added"
+    assert nxt(100.0, 42.0) == 142.0, "facebook's ruler alone: nothing was added"
     assert nxt(100.0, 42.0, 30.0) == 142.0, (
-        "a floor lower than the ruler must not shorten fb2's wait")
+        "a floor lower than the ruler must not shorten facebook's wait")
     assert nxt(100.0, 5.0, 30.0) == 130.0, (
         "a site interval the ruler happened to roll under is not a licence")
     assert nxt(100.0, 900.0, 600.0, True) == 700.0, (
@@ -187,7 +187,7 @@ def test_the_floor_only_ever_raises_the_wait_and_immediate_keeps_it():
     from soc.core.shared.queue.runner import Runner
 
     assert "pace_floor" in Runner.__init__.__code__.co_varnames, (
-        "the runner must keep a pack floor as an optional seam; without it fb2 "
+        "the runner must keep a pack floor as an optional seam; without it facebook "
         "and every packless platform take the old path unchanged")
 
 
