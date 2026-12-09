@@ -701,7 +701,7 @@ class DbReader:
         except (OSError, ValueError):
             holder = 0
         mine = holder and holder == os.getpid()
-        if plan.mode == "A":
+        if account_mode.is_split(plan.mode):
             return bool(holder == 0 or mine)   # free, or ours
         return bool(mine)
 

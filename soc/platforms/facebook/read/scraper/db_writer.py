@@ -598,10 +598,7 @@ def _provenance(plan, mode, identity, collected_by):
         identity = identity if identity is not None else plan.identity
         if not collected_by:
             collected_by = COLLECTED_BY_OWNER.get(plan.browser_owner)
-    mode = (mode or account_mode.DEFAULT_MODE).strip().upper()
-    if mode not in account_mode.MODES:
-        raise account_mode.ModeError(
-            f"db_writer mode must be one of {account_mode.MODES}, got {mode!r}")
+    mode = account_mode.normalise(mode or account_mode.DEFAULT_MODE)
     return (mode,
             str(identity or ""),
             collected_by or COLLECTED_BY[mode])

@@ -111,7 +111,7 @@ class App:
         self.scout = Scout(self.cfg, self.st, self.readers, sleep_fn=sleep_fn)
         # ---- mode C (MERGE-PLAN §4.3): the resolved plan decides whether a
         # round grows a `collect` phase in front of `patrol`. Everything here
-        # is gated on `account_mode == "C"` further down, so a mode-A App is
+        # is gated on the SHARED mode further down, so a mode-A App is
         # byte-for-byte the App it was: the plan is resolved for reporting,
         # and a resolution failure must not stop a deployment from opening
         # (doctor already turns it red).
@@ -130,7 +130,7 @@ class App:
         # anything else (`fake` in the harness, `db_facebook` written by hand)
         # is left exactly where they put it: the no-silent-substitution rule
         # cuts both ways.
-        if self.cfg.account_mode == "C" and \
+        if self.cfg.account_mode == account_mode.SHARED and \
                 self.cfg.read.get("feed") == "browser":
             self.cfg.read["feed"] = "db_facebook"
         self._notifier = None
@@ -205,7 +205,7 @@ class App:
         # error into a non-zero round, so "collect failed" can never read as
         # success. `drain` keeps its place: collect is capped (COLLECT_MAX_*)
         # and spends no action budget, so it cannot starve the sends.
-        if self.cfg.account_mode == "C":
+        if self.cfg.account_mode == account_mode.SHARED:
             try:
                 out["collect"] = self._collect_phase()
             except Exception as e:

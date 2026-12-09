@@ -179,7 +179,7 @@ def cmd_mode(app, a):
                   "plan": plan,
                   "invariant": ("read profile != write profile; the scraper "
                                 "owns the browser"
-                                if cfg.account_mode == "A" else
+                                if cfg.account_mode == account_mode.SPLIT else
                                 "read profile == write profile; the core owns "
                                 "the browser")},
               f"account mode: {cfg.account_mode}"
@@ -196,17 +196,16 @@ def cmd_mode(app, a):
         return 0
 
     want = str(a.mode).strip().upper()
-    if want not in ("A", "C"):
+    if want not in account_mode.MODES:
         die(f"account mode must be A or C, got {a.mode!r}", 1,
             reason="usage_argument")
 
     # Resolve BEFORE writing: a value that cannot be resolved (C with a
     # separate read profile configured, A with read == write) must not be
     # left behind in local.toml for the next process to trip over.
-    from .account_mode import ModeError, resolve_for
     try:
-        new_plan = resolve_for(cfg, want)
-    except ModeError as e:
+        new_plan = account_mode.resolve_for(cfg, want)
+    except account_mode.ModeError as e:
         die(f"cannot switch to mode {want}: {e}", 1, reason="config_type")
 
     before = cfg.account_mode
@@ -219,7 +218,7 @@ def cmd_mode(app, a):
     _show(a, {"before": before, "mode": want, "written": written,
               "plan": new_plan.as_dict(),
               "restart_required": True,
-              "read_profile_login_needed": want == "A"},
+              "read_profile_login_needed": want == account_mode.SPLIT},
           f"account mode: {before} -> {want}",
           f"  written to {written['path']} ([platform] account_mode = \"{want}\")",
           f"  write profile: {new_plan.write_profile}",
@@ -230,9 +229,9 @@ def cmd_mode(app, a):
           "the mode it started with",
           "  the scraper reports its own mode in meta.account_mode; a "
           "mismatch is a red doctor row, never a silent fallback",
-          *(["  one-time human login still needed for the read profile: that "
-             "persistent-profile login path is task A1 in MERGE-PLAN.md"]
-            if want == "A" else
+          *(["  one-time human login still needed for the read profile: "
+             "`@PROG@ login --read`"]
+            if want == account_mode.SPLIT else
             ["  no extra login: mode C reuses the writer's profile"]))
     return 0
 

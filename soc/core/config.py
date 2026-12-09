@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .account_mode import DEFAULT_MODE as ACCOUNT_MODE_DEFAULT
 from .paths import Paths, discover
 from .shared.pacing.config import Limits
 
@@ -351,7 +352,7 @@ class Config:
     # from `[platform] account_mode`; the plan turns it into profile paths.
     # A = the scraper owns a separate read profile; C = the core owns one
     # browser and the reader shares it. See soc/core/account_mode.py.
-    account_mode: str = "A"
+    account_mode: str = ACCOUNT_MODE_DEFAULT
     account_plan: dict = field(default_factory=dict)
     # M0.2 ⑤: which output voice to speak ("" = follow the platform pack). The
     # provenance is deliberately not stored on Config: `dialect.bind()` records

@@ -66,13 +66,18 @@ class _Browser:
         self._last_problem = ""
 
     # ---------------------------------------------------------------- glue
+    def _split(self):
+        """Mode A: the read side has its own persistent profile."""
+        from soc.core import account_mode as _am
+        return _am.is_split(self.plan.get("mode"))
+
     @property
     def profile_dir(self):
         # Mode A: the core's browser *reader* uses the scraper's read
         # profile; the writer always uses the write profile. Mode C: both
         # resolve to the write profile, and the registry below makes them
         # share one BrowserSession.
-        if self.role == "read" and self.plan.get("mode") == "A":
+        if self.role == "read" and self._split():
             return Path(self.plan["read_profile"])
         return Path(self.plan.get("write_profile")
                     or self.ident.get("user_data_dir")
@@ -96,7 +101,7 @@ class _Browser:
                 # twice. `plan` is the resolved AccountPlan (the same source the
                 # profile path above is taken from), so the two cannot disagree.
                 cmd = ("facebook login --read" if (self.role == "read"
-                                                   and self.plan.get("mode") == "A")
+                                                   and self._split())
                        else "facebook login")
                 raise NeedsHuman(
                     f"no browser profile at {self.profile_dir}: run "
@@ -191,7 +196,7 @@ class _Browser:
             else _am.write_profile_state(self.plan)
         if not st["usable"]:
             cmd = "facebook login --read" if (self.role == "read"
-                                              and self.plan.get("mode") == "A") \
+                                              and self._split()) \
                 else "facebook login"
             problems.append(f"no logged-in profile in {self.profile_dir} "
                             f"— run `{cmd}`")

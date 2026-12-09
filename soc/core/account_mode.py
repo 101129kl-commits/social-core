@@ -41,7 +41,7 @@ Mode C — one browser owner
 
 The scraper does not launch its own browser. Its read functions run in the
 core process and share the one `BrowserSession`; the core's `BrowserReader`
-and `BrowserWriter` must share it too (see `session_registry.py`). This is the
+and `BrowserWriter` must share it too (see `soc/core/browser_session.py`). This is the
 strongest fingerprint consistency and the lowest checkpoint blast radius, at
 the cost of coupling read tempo to the writer's process.
 
@@ -56,8 +56,37 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-MODES = ("A", "C")
-DEFAULT_MODE = "A"
+# The wire codes are what a config file says ("A"/"C") and they never change;
+# the names are what the code says out loud. One table, so a new mode is one
+# edit here instead of a new literal in every caller.
+SPLIT = "A"        # two profiles: writer <identity>, reader <identity>-read
+SHARED = "C"       # one profile, one browser owned by the core
+MODES = (SPLIT, SHARED)
+DEFAULT_MODE = SPLIT
+
+
+def is_split(mode) -> bool:
+    """True when read and write use two profiles (mode A)."""
+    return str(mode or "").strip().upper() == SPLIT
+
+
+def normalise(mode_raw) -> str:
+    """The canonical mode code, or ModeError.
+
+    The one place that strips and upper-cases a mode, so no caller accepts
+    `"a "` while another rejects it.
+    """
+    if mode_raw is None:
+        return DEFAULT_MODE
+    if not isinstance(mode_raw, str):
+        raise ModeError(
+            f"account_mode must be a string (A or C), "
+            f"got {type(mode_raw).__name__}")
+    mode = mode_raw.strip().upper()
+    if mode not in MODES:
+        raise ModeError(
+            f"account_mode must be one of {MODES}, got {mode_raw!r}")
+    return mode
 
 
 class ModeError(ValueError):
@@ -76,10 +105,6 @@ class AccountPlan:
     shared_browser: bool
     browser_owner: str          # "scraper" | "core"
     source: str                 # "config" | "default"
-
-    @property
-    def same_profile(self) -> bool:
-        return self.read_profile == self.write_profile
 
     def as_dict(self) -> dict:
         """JSON-safe shape for health rows, logs and DB meta."""
@@ -133,21 +158,14 @@ def resolve(
     """
     if mode_raw is None:
         mode_raw, source = DEFAULT_MODE, source or "default"
-    if not isinstance(mode_raw, str):
-        raise ModeError(
-            f"account_mode must be a string (A or C), "
-            f"got {type(mode_raw).__name__}")
-    mode = mode_raw.strip().upper()
-    if mode not in MODES:
-        raise ModeError(
-            f"account_mode must be one of {MODES}, got {mode_raw!r}")
+    mode = normalise(mode_raw)
 
     ident = _safe_identity(identity)
     root = _as_path(state_root, "state_root")
     write = (_as_path(write_profile, "write_profile") if write_profile
              else root / "profiles" / ident)
 
-    if mode == "A":
+    if is_split(mode):
         read = (_as_path(read_profile, "read_profile") if read_profile
                 else write.with_name(write.name + "-read"))
         if read == write:
@@ -172,23 +190,6 @@ def resolve(
         mode=mode, identity=ident, write_profile=write,
         read_profile=write, read_lock=lock, shared_browser=True,
         browser_owner="core", source=source or "config")
-
-
-def from_config(platform, *, state_root, identity, **kwargs) -> AccountPlan:
-    """Resolve from a parsed `[platform]` table (tomllib / dict).
-
-    The only key this module reads is `account_mode`; everything else in the
-    table belongs to the caller. An unknown mode value is a hard error, never
-    a fallback to A: a deployment that asked for C must not silently become a
-    second browser identity.
-    """
-    table = platform or {}
-    if not isinstance(table, dict):
-        raise ModeError(f"[platform] must be a table, got {type(table).__name__}")
-    raw = table.get("account_mode")
-    return resolve(
-        raw, state_root=state_root, identity=identity,
-        source="config" if raw is not None else "default", **kwargs)
 
 
 def resolve_for(cfg, mode_raw):
@@ -244,7 +245,7 @@ def check_meta(plan: AccountPlan, meta) -> list:
 # and the merged reader's `health().profile_ok` all want the same filesystem
 # fact: does a real persistent Chromium identity exist in that directory? Before
 # this section each of them re-derived it — `doctor.py` asked `read_p.exists()`,
-# `soc/platforms/facebook/browser/__init__.py:170` asked
+# `soc/platforms/facebook/browser/__init__.py` asked
 # `profile_dir.glob("Default*")`, `read/scraper/db_reader.py` asked
 # `(read / "Default").exists()` — so three surfaces could disagree about one
 # profile while all three were "right". `read_profile_state()` is that one
@@ -281,7 +282,7 @@ COOKIE_NAME_INSIDE = "storage_state.json"
 def _plan_view(plan) -> dict:
     """`AccountPlan.as_dict()` for a plan, a plan-shaped dict, or a stand-in.
 
-    The `Config` carries `account_plan` as a plain dict (`config.py:652`), the
+    The `Config` carries `account_plan` as a plain dict (`config.py:653`), the
     scraper's reader holds an `AccountPlan`, and a test may hand either. One
     normaliser is the point: doctor and the reader must not be able to disagree
     about the shape of the same fact, which is how two answers to one question
@@ -337,7 +338,7 @@ def _cookies_in(path) -> bool:
 def profile_marker(profile) -> str:
     """The Chromium profile directory inside a user-data-dir, or "".
 
-    The same evidence `soc/platforms/facebook/browser/__init__.py:170` used to
+    The same evidence `soc/platforms/facebook/browser/__init__.py` used to
     derive on its own, in one place now. `Default` is what a persistent context
     writes; the glob keeps a cloned or numbered variant (`Default 2`) answering
     the same question the same way instead of reporting a logged-in profile as
@@ -417,7 +418,7 @@ def _profile_answer(plan, which: str) -> dict:
         raise ModeError(f"the account plan has no {key}: resolve it before "
                         f"asking whether the profile is there")
     st = profile_state(target)
-    separate = mode == "A"
+    separate = is_split(mode)
     st["usable"] = st["logged_in"] if (which == "write" or separate) \
         else st["present"]
     st.update({"mode": mode,
@@ -466,6 +467,6 @@ def doctor_row(plan: AccountPlan) -> dict:
         "write_profile": str(plan.write_profile),
         "read_lock": str(plan.read_lock),
         "invariant": ("read != write + scraper owns the browser"
-                      if plan.mode == "A" else
+                      if is_split(plan.mode) else
                       "read == write + core owns the browser"),
     }

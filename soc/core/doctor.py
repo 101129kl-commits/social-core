@@ -300,7 +300,7 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
         read_p = Path(plan.get("read_profile") or "")
         write_p = Path(plan.get("write_profile") or "")
         mode_notes = []
-        if plan.get("mode") == "A":
+        if account_mode.is_split(plan.get("mode")):
             # One owner for the profile question, so this row, `login --check`
             # and the reader's `health().profile_ok` cannot disagree about one
             # profile. It used to be `read_p.exists()`, which called a profile
@@ -314,10 +314,10 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
                 mode_notes.append(
                     f"read profile {read_st['profile']} is not a logged-in "
                     f"persistent context: {read_st['why']}; one-time human "
-                    f"login needed (task A1 in MERGE-PLAN.md)")
+                    f"login needed (`@PROG@ login --read`)")
             if read_p == write_p:
                 problems.append("mode A resolved read == write")
-        check("account mode", plan.get("mode") in ("A", "C"),
+        check("account mode", plan.get("mode") in account_mode.MODES,
               f"{plan.get('mode')} ({plan.get('source')}): "
               f"{plan.get('browser_owner')} owns the browser"
               + ("; shared session" if plan.get("shared_browser") else ""),
