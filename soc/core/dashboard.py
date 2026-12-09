@@ -171,7 +171,11 @@ PAGE = r"""<!doctype html>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --dim:#697386;
           --line:#dde1e8; --accent:#2f6fed; --red:#c4453a; --green:#2e8b57;
-          --amber:#a05a00; }
+          --amber:#a05a00; --hover:#f5f8ff; --sel:#eef3fe; --btn:#fbfcfe; }
+  :root[data-theme=dark] { --bg:#14181f; --card:#1c222b; --ink:#e6eaf0;
+          --dim:#9aa4b2; --line:#2c3440; --accent:#6ea0ff; --red:#ef7b70;
+          --green:#68c08a; --amber:#e0a95a; --hover:#232b36; --sel:#1f2c44;
+          --btn:#222a35; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.5 system-ui, "Segoe UI", sans-serif;
          background:var(--bg); color:var(--ink); }
@@ -201,8 +205,8 @@ PAGE = r"""<!doctype html>
            font-size:13px; }
   th { color:var(--dim); font-weight:600; font-size:12px; }
   tbody tr { cursor:pointer; }
-  tbody tr:hover { background:#f5f8ff; }
-  tbody tr.on { background:#eef3fe; }
+  tbody tr:hover { background:var(--hover); }
+  tbody tr.on { background:var(--sel); }
   .badge { font-size:10px; border:1px solid var(--accent); color:var(--accent);
            border-radius:6px; padding:0 4px; margin-left:6px; }
   .pathcell { color:var(--dim); max-width:420px; overflow:hidden;
@@ -211,16 +215,23 @@ PAGE = r"""<!doctype html>
   .warn { color:var(--amber); } .muted { color:var(--dim); }
   .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
   .rowhead { margin-bottom:4px; word-break:break-all; }
-  button.act { border:1px solid var(--line); background:#fbfcfe; border-radius:
-               8px; padding:5px 12px; cursor:pointer; font:inherit; }
+  button.act { border:1px solid var(--line); background:var(--btn); border-radius:
+               8px; padding:5px 12px; cursor:pointer; font:inherit; color:var(--ink); }
   button.act:hover:enabled { border-color:var(--accent); color:var(--accent); }
   button.act.danger:hover:enabled { border-color:var(--red); color:var(--red); }
   button.act:disabled { opacity:.4; cursor:not-allowed; }
   input[type=number], input[type=text] { border:1px solid var(--line);
-         border-radius:8px; padding:5px 8px; font:inherit; }
+         border-radius:8px; padding:5px 8px; font:inherit; background:var(--card);
+         color:var(--ink); }
   input[type=text] { min-width:260px; }
   pre { background:#11151c; color:#d9e1ea; padding:12px 14px; border-radius:10px;
         overflow:auto; max-height:420px; font-size:12px; }
+  details.card summary { cursor:pointer; color:var(--dim); font-weight:600;
+                         font-size:13px; }
+  dl { margin:10px 0 0; display:grid; grid-template-columns:max-content 1fr;
+       gap:6px 16px; }
+  dt { font-weight:600; white-space:nowrap; }
+  dd { margin:0; color:var(--dim); }
 </style>
 </head>
 <body>
@@ -229,18 +240,23 @@ PAGE = r"""<!doctype html>
   <span class="path" id="ledger"></span>
   <div class="right">
     <label class="auto"><input type="checkbox" id="hidebad" checked> <span id="lbl-hide"></span></label>
-    <label class="auto"><input type="checkbox" id="auto" checked> auto</label>
-    <button class="act" id="refresh"></button>
+    <label class="auto"><input type="checkbox" id="auto" checked> <span id="lbl-auto"></span></label>
+    <button class="act" id="theme"></button>
     <button class="act" id="lang" title="language"></button>
+    <button class="act" id="refresh"></button>
   </div>
 </header>
 <nav id="tabs"></nav>
 <main>
   <div class="card">
-    <h2 id="listtitle">部署</h2>
+    <h2 id="listtitle"></h2>
     <table><thead id="head"></thead><tbody id="list"></tbody></table>
   </div>
   <div class="card" id="controls" hidden></div>
+  <details class="card" id="glossary">
+    <summary id="glossary-summary"></summary>
+    <dl id="glossary-list"></dl>
+  </details>
   <pre id="console" hidden></pre>
 </main>
 <script>
@@ -250,29 +266,63 @@ let table = null, platform = null, selected = null, timer = null;
 
 const I18N = {
   zh: {
-    hide: '只顯示可讀的', refresh: '重新整理',
+    hide: '只顯示可讀的', auto: '自動', refresh: '重新整理',
     identity: 'identity', folder: '資料夾', consent: '同意',
     today: '今日送出', drafts: '等待草稿', lastSeen: '最後使用',
     agreed: '已同意 ', notAgreed: '未同意', unreadable: '?（讀不到）',
+    me: '我',
     title: (p, n) => p + '：' + n + ' 個部署',
     hidden: (n) => '（另有 ' + n + ' 個不可讀，已隱藏）',
+    ledger: (p, day) => '共用帳本：' + p + '（第 ' + day + ' 天）',
     deadNote: '這個部署的資料庫讀不到，控制項已停用：先讓它回到可讀狀態。',
-    draft: 'draft id', reason: 'reason（no 必填）',
-    pauseReason: 'paused from the dashboard', step: '跑一輪 step',
+    draft: '草稿編號', reason: '原因（no 必填）',
+    pauseReason: '從儀表板暫停', step: '跑一輪 step',
     pause: '暫停送出', resume: '恢復',
+    themeDark: '深色', themeLight: '淺色',
+    glossary: '名詞解釋（點開）',
+    terms: [
+      ['部署 deployment', '一個資料夾＝一份 config.toml＋一個 state/；每個平台／帳號各一個。'],
+      ['共用帳本 ledger', '這台機器的部署索引（預設 ~/.soc/ledger.db）：哪些資料夾跑過、最後同意的 hash、最後使用時間。'],
+      ['同意 consent', '操作者讀過設定並按下同意。沒有紀錄時是排練：照跑但不送出。'],
+      ['排練 dry run', '巡邏、閘門、草稿、佇列、節奏都跑，但沒有任何動作真的送出。'],
+      ['等待草稿 drafts', '被閘門壓住、等人 ok／no 的草稿數。'],
+      ['今日送出 sent', '今天各 kind 的送出數，來自該部署自己的 DB。'],
+      ['可讀 readable', '資料庫打不開時，所有數字都是 unknown（顯示 ?），不是 0。'],
+      ['rc 退出碼', '0 成功、1 設定／前提或鎖、2 要人決定、3 短暫問題、4 問錯了、5 讀取額度用完。'],
+      ['牆 wall', '平台要求登入、驗證（checkpoint）或限速；工具是硬停，不繞過。'],
+      ['pack 平台', '一個平台一個 pack：facebook、ptt、threads；核心不知道任何一家的詞彙。'],
+      ['pacer 節奏', '決定何時送出的那一層；送出前必經閘門 gate → 節奏 pacer → 同意 consent。'],
+    ],
   },
   en: {
-    hide: 'readable only', refresh: 'Refresh',
+    hide: 'readable only', auto: 'auto', refresh: 'Refresh',
     identity: 'identity', folder: 'folder', consent: 'consent',
     today: 'sent today', drafts: 'drafts waiting', lastSeen: 'last seen',
     agreed: 'agreed ', notAgreed: 'not agreed', unreadable: '? (unreadable)',
+    me: 'me',
     title: (p, n) => p + ': ' + n + ' deployment(s)',
     hidden: (n) => ' (' + n + ' unreadable hidden)',
+    ledger: (p, day) => 'shared ledger: ' + p + ' (day ' + day + ')',
     deadNote: 'This deployment cannot be read, so its controls are disabled:'
       + ' make it readable first.',
     draft: 'draft id', reason: 'reason (required for no)',
     pauseReason: 'paused from the dashboard', step: 'run one step',
     pause: 'Pause sending', resume: 'Resume',
+    themeDark: 'Dark', themeLight: 'Light',
+    glossary: 'Glossary (click to open)',
+    terms: [
+      ['deployment', 'One folder = one config.toml + one state/; one per platform/account.'],
+      ['shared ledger', 'This machine keeps an index of its deployments (default ~/.soc/ledger.db): which folders ran, the last agreed hash, when.'],
+      ['consent', 'The operator read the settings and agreed. Without a record the deployment rehearses: it runs, but sends nothing.'],
+      ['dry run', 'Patrol, gate, drafts, queue and pacing all run, but no action is really sent.'],
+      ['drafts waiting', 'Drafts the gate is holding until a human says ok/no.'],
+      ['sent today', 'Sends per kind today, counted from the deployment DB itself.'],
+      ['readable', 'When the DB cannot be opened every number is unknown (shown as ?), not 0.'],
+      ['rc exit code', '0 ok, 1 settings/precondition or lock, 2 a human must decide, 3 transient, 4 asked wrong, 5 read budget spent.'],
+      ['wall', 'The platform wants a login, a checkpoint or a slower rate; the tool stops, it never goes around.'],
+      ['pack', 'One pack per platform: facebook, ptt, threads; the core knows no platform vocabulary.'],
+      ['pacer', 'The layer that decides when to send; every send passes gate -> pacer -> consent.'],
+    ],
   },
 };
 let lang = localStorage.getItem('dash-lang') || 'zh';
@@ -281,13 +331,16 @@ const t = (key, ...args) => {
   return typeof v === 'function' ? v(...args) : v;
 };
 
-const hideBad = () => $('hidebad').checked;
+function setTheme(name, persist) {
+  document.documentElement.dataset.theme = name;
+  if (persist) localStorage.setItem('dash-theme', name);
+  $('theme').textContent = name === 'dark' ? t('themeLight') : t('themeDark');
+}
 
 async function load() {
   const r = await fetch('/api/deployments');
   table = await r.json();
-  $('ledger').textContent = 'shared ledger: ' + (table.ledger_path || '') +
-    '  (day ' + (table.day || '') + ')';
+  $('ledger').textContent = t('ledger', table.ledger_path || '', table.day || '');
   ensure();
   renderTabs(); renderList(); renderControls();
 }
@@ -309,7 +362,7 @@ function sorted(rows) {
 
 function shown(rows) {
   const out = sorted(rows);
-  return hideBad() ? out.filter(d => d.readable) : out;
+  return $('hidebad').checked ? out.filter(d => d.readable) : out;
 }
 
 function ensure() {
@@ -355,7 +408,7 @@ function renderList() {
   const all = byPlatform()[platform] || [];
   const rows = shown(all);
   $('listtitle').textContent = t('title', platform, rows.length) +
-    (hideBad() && rows.length !== all.length
+    ($('hidebad').checked && rows.length !== all.length
       ? t('hidden', all.length - rows.length) : '');
   const hr = document.createElement('tr');
   for (const h of ['', t('identity'), t('folder'), t('consent'), t('today'),
@@ -374,7 +427,7 @@ function renderList() {
     first.appendChild(dot);
     if (d.me) {
       const m = document.createElement('span');
-      m.className = 'badge'; m.textContent = 'me';
+      m.className = 'badge'; m.textContent = t('me');
       first.appendChild(m);
     }
     tr.appendChild(first);
@@ -485,11 +538,28 @@ async function act(verb, fields) {
   load();
 }
 
+function renderGlossary() {
+  $('glossary-summary').textContent = t('glossary');
+  const dl = $('glossary-list');
+  dl.textContent = '';
+  for (const [term, text] of t('terms')) {
+    const dt = document.createElement('dt');
+    dt.textContent = term;
+    const dd = document.createElement('dd');
+    dd.textContent = text;
+    dl.append(dt, dd);
+  }
+}
+
 function applyLang() {
   document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
   $('lbl-hide').textContent = t('hide');
+  $('lbl-auto').textContent = t('auto');
   $('refresh').textContent = t('refresh');
   $('lang').textContent = lang === 'zh' ? 'EN' : '中文';
+  $('theme').textContent = document.documentElement.dataset.theme === 'dark'
+    ? t('themeLight') : t('themeDark');
+  renderGlossary();
   if (table) { renderTabs(); renderList(); renderControls(); }
 }
 
@@ -497,13 +567,21 @@ $('lang').onclick = () => {
   lang = lang === 'zh' ? 'en' : 'zh';
   localStorage.setItem('dash-lang', lang);
   applyLang();
+  if (table) $('ledger').textContent = t('ledger', table.ledger_path || '',
+                                        table.day || '');
 };
+$('theme').onclick = () => setTheme(
+  document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
 $('refresh').onclick = load;
-$('hidebad').onchange = () => { ensure(); renderTabs(); renderList(); renderControls(); };
+$('hidebad').onchange = () => { ensure(); renderTabs(); renderList();
+                                renderControls(); };
 $('auto').onchange = (e) => {
   if (timer) { clearInterval(timer); timer = null; }
   if (e.target.checked) timer = setInterval(load, 15000);
 };
+setTheme(localStorage.getItem('dash-theme') ||
+         (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+         false);
 timer = setInterval(load, 15000);
 applyLang();
 load();
