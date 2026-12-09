@@ -20,7 +20,8 @@ import json
 import time
 from dataclasses import dataclass, field
 
-from . import (gate as gate_mod, humanize, notables, notify, persona,
+from . import (briefing as briefing_mod, gate as gate_mod, humanize,
+               notables, notify, persona,
                refusals)
 from .providers.base import NeedsHuman, Target
 from .util import norm_name, trunc
@@ -97,6 +98,7 @@ def gen_payload(st, cfg, event, container=None, order=None,
                 notable_status=""):
     pid, pdata, problems = persona.active_persona(cfg, st)
     ev = dict(event or {})
+    brief_text, brief_items = briefing_mod.for_prompt(cfg, st)
     p = {
         "order_id": (order or {}).get("id"),
         "event_id": ev.get("id"),
@@ -122,6 +124,14 @@ def gen_payload(st, cfg, event, container=None, order=None,
         "output_contract": ("reply with ONLY the comment text: no quotes, "
                             "no explanation, no markdown, no preamble"),
         "max_chars": int(cfg.gate["max_draft_len"]),
+        # Background is carried in the payload for the operator too, not only
+        # inside the prompt: `tasks --json` is how an outside agent reads the
+        # job, and a fact the prompt used but the payload hid is a fact nobody
+        # can audit afterwards.
+        "briefing": brief_text,
+        "briefing_items": [{"source": i["source"],
+                            "title": briefing_mod.no_urls(i["title"]),
+                            "age_h": i["age_h"]} for i in brief_items],
         "prompt": "",
     }
     if pdata:
@@ -129,7 +139,8 @@ def gen_payload(st, cfg, event, container=None, order=None,
             pdata, ev, container, notable_status=p.get("notable_status") or
             "unknown",
             style_prompt=humanize.style_prompt(cfg, cfg.identity),
-            attempt=int(p["attempt"] or 1), style_hint=p["style_hint"])
+            attempt=int(p["attempt"] or 1), style_hint=p["style_hint"],
+            briefing=brief_text)
     else:
         p["prompt"] = "no active persona — run `@PROG@ persona use <preset>`"
     return p
@@ -515,7 +526,7 @@ def answer_gen(st, cfg, writers, order, text, reason=""):
     res = gate_mod.evaluate(st, cfg, event, prepared.text, container,
                             action_kind=kind)
     if res.gate == "block":
-        # The site will refuse this text as written. fb2 has always made its
+        # The site will refuse this text as written. facebook has always made its
         # refusals talkative and never discarded an event, and this path is the
         # same shape as the pipeline refusal just above it on purpose: rc 2, a
         # draft a human can rewrite or force, an event that stays visible, a
@@ -766,7 +777,7 @@ def reject(st, cfg, draft_id, reason=""):
     reopened = None
     hint = refusals.REWRITE_HINT
     # The operator's reason has to reach the writer, not only the human who typed
-    # it. Until now `fb2 no <id> --reason "..."` produced a notification, an audit
+    # it. Until now `facebook no <id> --reason "..."` produced a notification, an audit
     # line and a note on the draft, while the reopened job asked for "a completely
     # different sentence" without ever saying what was wrong — so the writer
     # guessed, which is precisely how a byte limit gets satisfied by luck. For a

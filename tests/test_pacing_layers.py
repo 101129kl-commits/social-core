@@ -10,7 +10,7 @@ Two claims live here, and both are things an operator would actually feel:
    platform-wide day, and the legacy scalar keeps working untouched.
 
 ② **being outside the window means two different things.** For Facebook-ish
-   writing it means "postpone, and do not burn a send attempt" (fb2's rule,
+   writing it means "postpone, and do not burn a send attempt" (facebook's rule,
    which once deleted a Friday draft because the weekend rest closed the
    window twice). For PTT quiet hours it means "a person decides", because a
    push cannot be edited or taken back. The window states which mode it is in;
@@ -266,7 +266,7 @@ def test_quiet_hours_hand_the_decision_to_a_person_instead_of_waiting(tmp_path):
 
 def test_a_stopped_action_is_told_which_cap_stopped_it(tmp_path):
     """The runner writes the reason into the queue row and the audit trail, so
-    `fb2 trace` can answer "why did this sit there" without a code read — and
+    `facebook trace` can answer "why did this sit there" without a code read — and
     with three caps in play, 'budget exhausted' alone would be a shrug."""
     store = Store(str(tmp_path / "named.db"))
     aid = store.enqueue("ptt-1", "post", {"text": "發文"}, scheduled_for=0.0)

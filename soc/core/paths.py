@@ -1,6 +1,6 @@
 """Self-locating paths. No machine-specific absolute paths anywhere:
 repo root = the folder holding the `soc` package (override with SOC_HOME,
-the legacy FB2_HOME, --config or --state). Copying the repo to another machine
+the legacy FACEBOOK_HOME, --config or --state). Copying the repo to another machine
 therefore needs no edits.
 
 config/config.toml   the ONLY settings file (secrets stay in env vars)
@@ -15,9 +15,9 @@ from pathlib import Path
 
 def _repo_root():
     """The deployment is a folder: repo root = this package's great-parent.
-    SOC_HOME wins; FB2_HOME is still honoured so an existing deployment keeps
+    SOC_HOME wins; FACEBOOK_HOME is still honoured so an existing deployment keeps
     working while it moves."""
-    for var in ("SOC_HOME", "FB2_HOME"):
+    for var in ("SOC_HOME", "FACEBOOK_HOME"):
         env = os.environ.get(var)
         if env:
             return Path(env).resolve()
@@ -62,11 +62,11 @@ class Paths:
     def local_config(self):
         """The machine-written override layer, next to the main config file.
 
-        Verbs (`fb2 config set`, `fb2 consent grant`) write here rather than
+        Verbs (`facebook config set`, `facebook consent grant`) write here rather than
         rewriting config/config.toml: that file is the commented, human-owned
         one, and tomllib is read-only, so rewriting it would throw away the
         explanations that make it worth reading. Layer order is
-        local.toml > config.toml > built-in defaults; `fb2 config show`
+        local.toml > config.toml > built-in defaults; `facebook config show`
         reports which layer a value came from.
         """
         return self.config.parent / "local.toml"
@@ -79,7 +79,7 @@ class Paths:
     # --- runtime state (everything is recreatable except the login) ------
     @property
     def db(self):
-        return self.state / "fb2.db"
+        return self.state / "facebook.db"
 
     @property
     def events_log(self):

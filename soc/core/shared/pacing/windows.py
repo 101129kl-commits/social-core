@@ -8,7 +8,7 @@ Two additions for the platform packs:
     its own day; a window that ends before it starts is simply "from start
     until tomorrow's end".
   * `action` says what the pacer does with work that falls outside the window:
-    `wait` (fb2: postpone to the next opening, never burn a retry) or
+    `wait` (facebook: postpone to the next opening, never burn a retry) or
     `require_human` (PTT quiet hours: 23:30-09:00 means a person decides, not
     that the tool sleeps). The runner reads it; the window only states it, so
     the choice is visible in one place instead of being guessed per platform.

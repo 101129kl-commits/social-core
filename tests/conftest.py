@@ -4,7 +4,7 @@ Every acceptance check goes through soc.core.cli.main() (never through internals
 because what has to be true is that the commands work — not that the objects
 they build look nice. The `fake` provider stands in for Facebook, so the
 suite is offline, deterministic and fast; the browser/API providers are
-covered by `fb2 doctor`, which is also offline (structure, capabilities,
+covered by `facebook doctor`, which is also offline (structure, capabilities,
 selectors, secrets). Pacing knobs are scaled down (0.05s median instead of
 1500s) so a 22-send pacing run costs about a second of wall time while the
 *shape* under test — log-normal gaps with a heavy tail — stays the same.
@@ -81,7 +81,7 @@ class ModuleClock:
 def pace_advance(pace_until, now, floor_s=1.0, cap_s=120.0, margin_s=0.25):
     """How much pacer clock the next round gets handed, and why these bounds.
 
-    `pace_until` is the gate the *previous* round already reported: `fb2 step
+    `pace_until` is the gate the *previous* round already reported: `facebook step
     --json` embeds the pacer snapshot in its `drain` block, so picking the wait
     from it costs no extra verb call. What that buys is the promise these wait
     helpers now make: the check waits until the **pacer's own clock** says the
@@ -125,7 +125,7 @@ def shared_ledger_off_the_machine(tmp_path_factory):
 
     Every verb opens an `App`, and an `App` registers in the shared ledger. Left
     alone, a pytest run would leave dozens of rows in the real shared file of the
-    person who ran it, and their own `fb2 status` would then report more
+    person who ran it, and their own `facebook status` would then report more
     deployments than they actually run — a side effect that outlives the run, which
     is the kind nobody traces back to a test suite. Set here rather than patched
     with `monkeypatch`, because a module-scoped fixture cannot ask for a
@@ -174,7 +174,7 @@ def fake_clock():
         `def __init__(..., now_fn=time.time)` evaluates `time.time` once, while
         the module is executed, and stores the object in `__kwdefaults__` /
         `__defaults__`; patching the module attribute afterwards cannot reach
-        it. In-process `fb2 step` builds its `Pacer` without a `now_fn`, so the
+        it. In-process `facebook step` builds its `Pacer` without a `now_fn`, so the
         runner-module patch alone would leave the wall clock in charge and every
         `advance=` would change nothing anybody could observe. That is a real
         trap in this seam, not a hypothetical: it is what made an earlier draft
@@ -373,7 +373,7 @@ def spend(app, kinds, day, *, count=1, identity=None, ts=None):
 
 def payload(body):
     """The domain payload a verb actually answered with, in any of the three
-    accents (⑤). `fb2` prints a verb's dict verbatim, so `consent grant`'s
+    accents (⑤). `facebook` prints a verb's dict verbatim, so `consent grant`'s
     `hash` sits at the top level; `ptt` (and the neutral `soc`) wrap everything,
     so the same field lives at `data.hash` and the top level holds
     `ok`/`command`/`meta`. Reading one accent's field path on a deployment that
@@ -382,10 +382,10 @@ def payload(body):
     looked — a consent grant that "worked" while no agreement was ever stored.
 
     A no-op for the voice that wraps nothing: `wraps = False` means there is no
-    `command`/`verb` key in a successful answer, so fb2 bodies come back
-    untouched and the 130 checks that read `fb2` shapes read exactly what they
+    `command`/`verb` key in a successful answer, so facebook bodies come back
+    untouched and the 130 checks that read `facebook` shapes read exactly what they
     read before. The test for "is this an envelope" names the wrapping voices'
-    own keys rather than `ok`, because fb2's `answer` is a result and does print
+    own keys rather than `ok`, because facebook's `answer` is a result and does print
     an `ok` key while still keeping its payload at `data`.
     """
     if not isinstance(body, dict):
@@ -396,8 +396,8 @@ def payload(body):
     return body.get("data") or {}
 
 
-class Fb2:
-    """One throwaway deployment; every call is a real `fb2 ...` invocation."""
+class Facebook:
+    """One throwaway deployment; every call is a real `facebook ...` invocation."""
 
     def __init__(self, tmp_path, capsys, text):
         self.tmp = tmp_path
@@ -413,12 +413,12 @@ class Fb2:
         """One real command line, run in-process.
 
         `entry` is the callable that receives argv: `cli.main` by default, or one
-        of the three console-script wrappers (`cli.main_fb2` / `main_ptt` /
+        of the three console-script wrappers (`cli.main_facebook` / `main_ptt` /
         `main_soc`) when a test wants the installed name rather than the module
         spelling. Passing the callable, not its name, means a wrapper that was
         never written fails right here instead of becoming an `AttributeError`
         inside some later assertion — and it keeps one copy of how a deployment is
-        addressed (`--config`/`--state`, `--json`, the `SystemExit` fb2's loud
+        addressed (`--config`/`--state`, `--json`, the `SystemExit` facebook's loud
         failures raise), which is the same argument ⑤ makes against three `_show`.
         """
         argv = ["--config", str(self.config), "--state", str(self.state)]
@@ -427,7 +427,7 @@ class Fb2:
             argv.append("--json")
         try:
             rc = (entry or cli.main)(argv) or 0
-        except SystemExit as e:            # fb2's loud failures: rc + one line
+        except SystemExit as e:            # facebook's loud failures: rc + one line
             rc = e.code if isinstance(e.code, int) else 1
         return Res(int(rc), *self.capsys.readouterr())
 
@@ -487,7 +487,7 @@ class Fb2:
         return self("answer", order_id, *flags, json=True)
 
     def round(self, *extra, advance=0):
-        """One `fb2 step`, optionally after handing the pacer some more clock.
+        """One `facebook step`, optionally after handing the pacer some more clock.
 
         `advance=N` seconds is the harness saying "the operator came back N
         seconds later": the pacer's own clock jumps by N before the round runs,
@@ -570,7 +570,7 @@ class Fb2:
     def drafts(self):
         """Raw draft rows straight from the one database."""
         import sqlite3
-        db = self.state / "fb2.db"
+        db = self.state / "facebook.db"
         con = sqlite3.connect(str(db))
         con.row_factory = sqlite3.Row
         rows = [dict(r) for r in con.execute(
@@ -583,7 +583,7 @@ class Fb2:
         """A sqlite3 connection on the one database, row_factory=Row. Tests
         peek at reality instead of trusting the CLI's echo."""
         if getattr(self, "_con", None) is None:
-            self._con = _sql.connect(str(self.state / "fb2.db"))
+            self._con = _sql.connect(str(self.state / "facebook.db"))
             self._con.row_factory = _sql.Row
         return self._con
 
@@ -592,7 +592,7 @@ class Fb2:
         tests talk to the tool the way an agent does; nothing internal.
 
         "The payload", not "the top level of stdout": read through `payload`,
-        so a caller written against an fb2 shape also works on a deployment
+        so a caller written against an facebook shape also works on a deployment
         whose pack wraps its answers (⑤).
         """
         return payload(self(*args, json=True).json)
@@ -638,7 +638,7 @@ class Fb2:
 
     def actions(self):
         import sqlite3
-        con = sqlite3.connect(str(self.state / "fb2.db"))
+        con = sqlite3.connect(str(self.state / "facebook.db"))
         con.row_factory = sqlite3.Row
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM actions ORDER BY id")]
@@ -648,13 +648,13 @@ class Fb2:
 
 @pytest.fixture
 def fb(tmp_path, capsys):
-    return Fb2(tmp_path, capsys, cfg_text())
+    return Facebook(tmp_path, capsys, cfg_text())
 
 
 @pytest.fixture
 def live(tmp_path, capsys):
     """A deployment that is initialised, with a persona and a scope."""
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     f.setup()
     return f
 
@@ -663,7 +663,7 @@ def live(tmp_path, capsys):
 def live_no_first_seen(tmp_path, capsys):
     """Same, but first contact with a stranger may auto-send (so the happy
     path can be exercised without also testing the first-seen rule)."""
-    f = Fb2(tmp_path, capsys,
+    f = Facebook(tmp_path, capsys,
             cfg_text(gate_extra="hold_first_seen_author = false"))
     f.setup()
     return f

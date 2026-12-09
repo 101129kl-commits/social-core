@@ -28,7 +28,7 @@ def _localdate(ts):
 class Budget:
     def __init__(self, db_path, identity, daily_cap=60, hourly_soft_cap=None,
                  day_fn=None, caps=None, total_cap=None):
-        # a "day" is the operator's calendar day, not the host clock's. fb2
+        # a "day" is the operator's calendar day, not the host clock's. facebook
         # passes its configured [tz]; the default keeps the upstream behaviour
         # for anything that does not care. Rolling on the host clock while the
         # send window rolls on the configured zone splits the daily allowance
@@ -104,7 +104,7 @@ class Budget:
     # ---- consume ----------------------------------------------------------
     def block_reason(self, now=None, kind="comment"):
         """"", or a quotable reason naming which limit was hit. The runner
-        puts this in the queue's error column and the audit trail, so `fb2
+        puts this in the queue's error column and the audit trail, so `facebook
         trace` can say why an action sat there."""
         now = now or time.time()
         cap = self.caps.get(str(kind))

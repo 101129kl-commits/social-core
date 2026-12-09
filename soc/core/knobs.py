@@ -4,14 +4,14 @@ own configuration.
 Why a table and not just code that reads config: four separate needs all
 point at the same information, and duplicating it is how drift starts.
 
-  * `fb2 config explain <key>` — what does this knob do, what is the default,
+  * `facebook config explain <key>` — what does this knob do, what is the default,
     which module actually reads it, does changing it need your consent.
-  * `fb2 config set <key> <value>` — is the key spelled right (difflib
+  * `facebook config set <key> <value>` — is the key spelled right (difflib
     suggestions), and is the value the right type (a bad `[tz]` used to be
     accepted and then quietly fall back to the host clock).
-  * `fb2 doctor` — an unknown key is a setting that silently does nothing,
+  * `facebook doctor` — an unknown key is a setting that silently does nothing,
     which is the single most common way a deployment stops matching intent.
-  * `fb2 consent` — the hash of "what you agreed to" is the *guarded* subset
+  * `facebook consent` — the hash of "what you agreed to" is the *guarded* subset
     of this table plus the state that decides what may be touched.
 
 Defaults are never duplicated here: they are resolved from the DEFAULT_*
@@ -23,11 +23,10 @@ import difflib
 import re
 from dataclasses import MISSING, fields as dc_fields
 
-from . import packs, providers
-from .config import (DEFAULT_CONSENT, DEFAULT_DIGEST, DEFAULT_GATE,
-                     DEFAULT_NOTIFY, DEFAULT_OUTPUT, DEFAULT_READ,
-                     DEFAULT_RETENTION,
-                     DEFAULT_SCOUT, DEFAULT_WORK, READ_ALIAS)
+from . import account_mode, packs, providers
+from .config import (DEFAULT_BRIEFING, DEFAULT_CONSENT, DEFAULT_DIGEST,
+                     DEFAULT_GATE, DEFAULT_NOTIFY, DEFAULT_OUTPUT, DEFAULT_READ,
+                     DEFAULT_RETENTION, DEFAULT_SCOUT, DEFAULT_WORK, READ_ALIAS)
 from .shared.pacing.config import Limits
 
 # ---------------------------------------------------------------- types
@@ -63,6 +62,7 @@ NOTIFY_MOD = "soc/core/notify.py"
 FLOW_MOD = "soc/core/flow.py, soc/core/pacer.py"
 CONSENT_MOD = "soc/core/consent.py, soc/core/step.py"
 STATE_MOD = "soc/core/state.py, soc/core/step.py"
+BRIEFING_MOD = "soc/core/briefing.py, soc/core/step.py, soc/core/flow.py"
 PACKS_MOD = "soc/core/packs.py, soc/core/writers.py, soc/core/state.py"
 DIALECT_MOD = "soc/core/dialect.py, soc/core/cli.py"
 
@@ -279,14 +279,32 @@ TABLE = {
                       "match a target again, so it is guarded and doctor "
                       "warns when none of your containers survives the switch",
                 True, PACKS_MOD),
+        # The merged read side's browser ownership. It is read at load time
+        # (`config.py` resolves the account plan here), which is why it has to be
+        # in this registry too: a key the loader acts on but the registry does not
+        # know is reported by doctor as a typo that "silently does nothing", on
+        # the one setting that decides whether the scraper and the writer share a
+        # profile. Guarded because changing it changes which browser identity
+        # reads, which is a real change to what the account is asked to do.
+        "account_mode": k(STR, "who owns the browser on the merged read side: "
+                               "`A` = a separate persistent profile for reading "
+                               "(`<identity>-read`), so the scraping and the "
+                               "sending look like two browsers on one account; "
+                               "`C` = one browser, the core owns it and the "
+                               "reader shares the session. The setting the "
+                               "`mode` verb writes, and the value the scraper's "
+                               "DB records per run",
+                          True, "soc/core/account_mode.py, "
+                               "soc/platforms/facebook/browser/__init__.py",
+                          choices=account_mode.MODES),
     },
     "output": {
         # M0.2 ⑤: which accent the output speaks. The registry lists the empty
         # string as a legal value on purpose: silence means "follow the active
-        # platform pack", and a default that said `fb2` would report itself as a
+        # platform pack", and a default that said `facebook` would report itself as a
         # decision somebody made — the same mistake ③ found in `platform_source`,
         # where a built-in default looked like an operator's choice.
-        "dialect": k(STR, "which output voice to speak: `fb2` (the shipped "
+        "dialect": k(STR, "which output voice to speak: `facebook` (the shipped "
                           "accent — 30 verbs, rc 0/1/2/5, payloads shaped the "
                           "way each verb always shaped them, new keys added but "
                           "none renamed), `ptt` (the PTT skill's envelope: "
@@ -295,12 +313,12 @@ TABLE = {
                           "`core` (the neutral voice: the core's own rc "
                           "unmapped, plus reason_code and a structured next "
                           "action). Empty follows the platform pack, which for "
-                          "Facebook is fb2. The rc mapping itself lives in "
+                          "Facebook is facebook. The rc mapping itself lives in "
                           "dialect.TABLE, one table for all three voices; "
                           "choosing a voice changes the shape of an answer and "
                           "which number a caller branches on, never what gets "
                           "sent, so this is not a guarded knob",
-                     False, DIALECT_MOD, "", ("", "fb2", "ptt", "core")),
+                     False, DIALECT_MOD, "", ("", "facebook", "ptt", "core")),
     },
     "top": {
         "identity": k(NAME, "which [[account]] row this deployment writes as; "
@@ -494,6 +512,36 @@ TABLE = {
                            "high to keep the history and accept the disk",
                       False, STATE_MOD, "MiB"),
     },
+    "briefing": {
+        "enabled": k(BOOL, "on = each round may refresh the operator's "
+                           "[[briefing.source]] feeds and drafts get the "
+                           "background block; off = nothing is fetched and the "
+                           "prompt says so", False, BRIEFING_MOD),
+        "source": k(LIST, "the [[briefing.source]] array of tables (name, "
+                          "kind, url/path, weight). Hand-edited in "
+                          "config.toml: `config set` refuses it because one "
+                          "comma-separated value cannot express one source's "
+                          "fields", False, BRIEFING_MOD),
+        "refresh_every_s": k(SECONDS, "minimum seconds between attempts on "
+                                      "one source; 0 = try every round (a "
+                                      "`@PROG@ watch` loop then sets the pace, "
+                                      "which is rarely what you want)",
+                             False, BRIEFING_MOD, "seconds"),
+        "ttl_s": k(SECONDS, "how old an item may be and still appear in the "
+                            "draft prompt; 0 = collect but never show", False,
+                   BRIEFING_MOD, "seconds"),
+        "max_items": k(INT, "at most this many items in one prompt block",
+                       False, BRIEFING_MOD, "items"),
+        "max_chars": k(INT, "length cap for the whole prompt block; 0 = no "
+                            "cap (not recommended: it is paid for on every "
+                            "gen order)", False, BRIEFING_MOD, "characters"),
+        "timeout_s": k(SECONDS, "one HTTP GET's timeout; a slow source is "
+                                "reported, not waited on forever", False,
+                       BRIEFING_MOD, "seconds"),
+        "keep_s": k(SECONDS, "how long a stored item survives after it was "
+                             "last seen; 0 = keep forever", False,
+                   BRIEFING_MOD, "seconds"),
+    },
     "read": {p: k(PROVIDER, "which provider reads this purpose; no silent "
                             "fallback — if it cannot do the purpose, doctor "
                             "goes red", True, READERS_MOD)
@@ -579,17 +627,25 @@ def default_of(section, key):
         return None
     if section == "read_budget":
         return DEFAULT_READ.get(READ_ALIAS.get(key, key))
+    if section == "briefing" and key == "source":
+        # the array of tables itself; `current()` reports the parsed sources
+        return []
     for sect, table in (("scout", DEFAULT_SCOUT), ("gate", DEFAULT_GATE),
                         ("output", DEFAULT_OUTPUT),
                         ("notify", DEFAULT_NOTIFY), ("digest", DEFAULT_DIGEST),
                         ("work", DEFAULT_WORK), ("consent", DEFAULT_CONSENT),
+                        ("briefing", DEFAULT_BRIEFING),
                         ("retention", DEFAULT_RETENTION)):
         if sect == section and key in table:
             return table[key]
     if section == "platform":
         # the default is the legacy platform, and it lives in the pack registry
-        # rather than in a shipped table, so `explain` reads it from there
-        return {"id": packs.DEFAULT_ID}.get(key, "")
+        # rather than in a shipped table, so `explain` reads it from there.
+        # `account_mode` defaults to A on purpose: an unset value is the
+        # shipped behaviour (a separate read profile), not "no decision made",
+        # and `Config.account_mode` starts at the same value.
+        return {"id": packs.DEFAULT_ID,
+                "account_mode": account_mode.DEFAULT_MODE}.get(key, "")
     if section == "read":
         return {"feed": "browser", "comments": "browser", "replies": "browser",
                 "profile": "browser", "default": ""}.get(key, "")
@@ -631,6 +687,7 @@ def allowed(section):
              "output": DEFAULT_OUTPUT,
              "notify": DEFAULT_NOTIFY, "digest": DEFAULT_DIGEST,
              "work": DEFAULT_WORK, "consent": DEFAULT_CONSENT,
+             "briefing": DEFAULT_BRIEFING,
              "retention": DEFAULT_RETENTION}.get(section)
     if table is None:
         # A section the registry documents but which has no shipped default table,
@@ -730,6 +787,11 @@ def current(cfg, section, key):
         return getattr(cfg.limits, key, None) if cfg.limits else None
     if section == "read_budget":
         return cfg.read_limits.get(READ_ALIAS.get(key, key))
+    if section == "briefing" and key == "source":
+        # `config explain briefing.source` shows the sources that were parsed,
+        # not None: the key exists, its shape is an array of tables, and the
+        # registry is the only place that can say so.
+        return list(getattr(cfg, "briefing_sources", []) or [])
     if section == "platform":
         # which pack this deployment talks to. The value lives on the loaded
         # config (it is also what `packs.bind` reads), not in a DEFAULT table,
@@ -737,6 +799,9 @@ def current(cfg, section, key):
         # `None` in the consent snapshot: `explain` promises a re-agreement on
         # every guarded knob, and a snapshot nobody can compare is how that
         # promise stops being enforced.
+        if key == "account_mode":
+            return str(getattr(cfg, "account_mode", "")
+                       or account_mode.DEFAULT_MODE)
         return str(getattr(cfg, "platform", "") or packs.DEFAULT_ID)
     if section == "output":
         # consent snapshots every knob, guarded or not, and `config show` prints
@@ -764,19 +829,27 @@ def current(cfg, section, key):
     if section == "providers":
         name, _, opt = key.partition(".")
         return cfg.provider_opts(name).get(opt)
+    # Any other registry section whose values live in a dict on Config. This
+    # used to be a hand-maintained tuple, and `[briefing]` promptly became the
+    # sixth list that forgot itself: `config explain briefing.ttl_s` printed
+    # `current: None` while the file said 21600. A section that is in TABLE and
+    # has a dict on Config is enough; no second list.
+    table = getattr(cfg, section, None)
+    if isinstance(table, dict):
+        return table.get(key, default_of(section, key))
     return None
 
 
 def layer(cfg, section, key):
     """Which file a value came from: local.toml, config.toml, or the built-in
-    default. `fb2 config show` prints this, which is what makes an effective
+    default. `facebook config show` prints this, which is what makes an effective
     setting traceable instead of a guess."""
     def hit(table, sect, name):
         # `table` is one LAYER's parsed table (local.toml or config.toml), not
         # the merged view: the first version of this read `cfg.raw[table]` and
         # ignored the layer argument, so every value that lived only in
         # config.toml was reported as if local.toml had supplied it, and
-        # `fb2 config explain` sent people to the wrong file.
+        # `facebook config explain` sent people to the wrong file.
         row = (table or {}).get(sect) or {}
         return name in row
 
@@ -820,6 +893,11 @@ def coerce(cfg, section, key, text):
     """Turn a command-line string into the typed value, loudly."""
     entry = describe(section, key) or k(STR, "", False, "?")
     want, raw = entry["type"], str(text).strip()
+    if section == "briefing" and key == "source":
+        raise ValueError(
+            "briefing.source is an array of tables ([[briefing.source]]); "
+            "edit config/config.toml by hand — a comma-separated value cannot "
+            "express one source's name/kind/url/weight")
     if entry.get("choices"):
         # a `choices` list that is only displayed is a documented dial nobody
         # watches: `out_of_window_action = "sleep"` would otherwise be written
@@ -975,7 +1053,7 @@ def _choice_text(entry):
     """Render a choice list once, the same way for both places that refuse.
 
     An empty choice means "unset, follow whatever the pack says" and would
-    otherwise print as nothing before a pipe — `must be one of |fb2|ptt|core`,
+    otherwise print as nothing before a pipe — `must be one of |facebook|ptt|core`,
     which reads like a broken sentence rather than like a legal fourth answer.
     """
     return "|".join("''" if c == "" else str(c)
@@ -1253,6 +1331,12 @@ def problems(cfg):
                 bad.append(f"[{sect}] unknown key(s) {ghost} "
                            f"(known: {sorted(legal)})")
         for key, value in sorted(row.items()):
+            if sect == "briefing" and key == "source":
+                # An array of tables, not a list of names: `_briefing_source`
+                # types every row while the file is read, and `config set`
+                # refuses to write it. Checking it as a LIST here would call
+                # every valid source a type error.
+                continue
             why = _value_problem(sect, key, value)
             if why:
                 bad.append(f"{key_path(sect, key)}: {why}")

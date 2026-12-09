@@ -5,11 +5,11 @@ They live apart from soc/core/cli.py on purpose: an agent running a round only
 ever reads the eight verbs in cli.py, and a 20-verb wall of setup text is
 how a round gets derailed into configuration tinkering. All of these write
 to the same single state database, so they are safe to run at any time
-(including while `fb2 watch` holds the round lock — they never send).
+(including while `facebook watch` holds the round lock — they never send).
 """
 
 
-from . import (dialect, doctor as doctor_mod, notables, packs,
+from . import (account_mode, dialect, doctor as doctor_mod, notables, packs,
                persona, result)
 from .util import die, fmt_table, trunc
 
@@ -119,7 +119,7 @@ def _na_first(res):
 
     `doctor`'s highest-value output is a paste-able command per problem, and ⑤'s
     promise to machine callers is that a next action arrives as fields. The
-    leading token is the script the operator would type (`fb2`, or this
+    leading token is the script the operator would type (`facebook`, or this
     interpreter running `python -m soc.core`), which is not part of the verb, so
     it comes off; `data.setup` still holds the whole list verbatim for a reader
     that wants the commands exactly as they paste.
@@ -128,7 +128,7 @@ def _na_first(res):
         return {}
     item = res["setup"][0]
     words = str(item.get("command") or "").split()
-    if words and (words[0] in ("fb2", "ptt", "soc") or
+    if words and (words[0] in ("facebook", "ptt", "soc") or
                   words[0].replace("\\", "/").rsplit("/", 1)[-1].startswith(
                       "python")):
         words = words[1:]
@@ -144,7 +144,7 @@ def _na_first(res):
 # instrument measured. So the pack runs them (M2) and the core only prints,
 # which keeps `--json` and the voice's exit codes in force. Before the seam
 # the core imported a platform module to run them, and (measured) a PTT
-# deployment typing `fb2 login` got a Chromium window on facebook.com.
+# deployment typing `facebook login` got a Chromium window on facebook.com.
 def _pack_verb(name, app, a):
     verb = packs.tool_verbs().get(name)
     if verb is None:
@@ -157,8 +157,206 @@ def _pack_verb(name, app, a):
     return rc
 
 
+# --------------------------------------------------------------------- mode
+def cmd_mode(app, a):
+    """Show, or choose, the Facebook account mode: A or C.
+
+    This is the one verb that exists because two repos were merged: the
+    scraper (read side) and the core (write side) can either keep two
+    persistent browser profiles (A) or share one browser in one process (C).
+    The choice is one key in local.toml, and this verb is the way to make it
+    without hand-editing TOML.
+    """
+    cfg = app.cfg
+    hook = getattr(packs.active(), "account_modes", None)
+    if not (callable(hook) and tuple(hook())):
+        die(f"`mode` is not a choice this deployment's pack offers "
+            f"(pack: {packs.active_id()}) — A/C describe the Facebook "
+            f"scraper's browser ownership", 1, reason="usage_verb")
+    plan = dict(cfg.account_plan or {})
+    if not a.mode:
+        _show(a, {"mode": cfg.account_mode, "source": plan.get("source", ""),
+                  "plan": plan,
+                  "invariant": ("read profile != write profile; the scraper "
+                                "owns the browser"
+                                if cfg.account_mode == "A" else
+                                "read profile == write profile; the core owns "
+                                "the browser")},
+              f"account mode: {cfg.account_mode}"
+              f" ({plan.get('source', 'default')})",
+              f"  write profile: {plan.get('write_profile', '?')}",
+              f"  read  profile: {plan.get('read_profile', '?')}",
+              f"  browser owner: {plan.get('browser_owner', '?')}"
+              + ("  (shared session)" if plan.get("shared_browser") else ""),
+              "  A = one account, two persistent profiles, scraper owns the "
+              "read browser",
+              "  C = one account, one browser, core owns it and the reader "
+              "shares it",
+              "change it: @PROG@ mode A   |   @PROG@ mode C")
+        return 0
+
+    want = str(a.mode).strip().upper()
+    if want not in ("A", "C"):
+        die(f"account mode must be A or C, got {a.mode!r}", 1,
+            reason="usage_argument")
+
+    # Resolve BEFORE writing: a value that cannot be resolved (C with a
+    # separate read profile configured, A with read == write) must not be
+    # left behind in local.toml for the next process to trip over.
+    from .account_mode import ModeError, resolve_for
+    try:
+        new_plan = resolve_for(cfg, want)
+    except ModeError as e:
+        die(f"cannot switch to mode {want}: {e}", 1, reason="config_type")
+
+    before = cfg.account_mode
+    if want == before and plan.get("source") == "config":
+        _show(a, {"mode": before, "unchanged": True, "plan": plan},
+              f"account mode is already {before}; nothing written")
+        return 0
+
+    written = cfg.update_local("platform", "account_mode", want)
+    _show(a, {"before": before, "mode": want, "written": written,
+              "plan": new_plan.as_dict(),
+              "restart_required": True,
+              "read_profile_login_needed": want == "A"},
+          f"account mode: {before} -> {want}",
+          f"  written to {written['path']} ([platform] account_mode = \"{want}\")",
+          f"  write profile: {new_plan.write_profile}",
+          f"  read  profile: {new_plan.read_profile}",
+          f"  browser owner: {new_plan.browser_owner}"
+          + ("  (shared session)" if new_plan.shared_browser else ""),
+          "  takes effect on the next process start: a running `watch` keeps "
+          "the mode it started with",
+          "  the scraper reports its own mode in meta.account_mode; a "
+          "mismatch is a red doctor row, never a silent fallback",
+          *(["  one-time human login still needed for the read profile: that "
+             "persistent-profile login path is task A1 in MERGE-PLAN.md"]
+            if want == "A" else
+            ["  no extra login: mode C reuses the writer's profile"]))
+    return 0
+
+
 def cmd_login(app, a):
+    """One-time interactive login — into the writer profile, or (mode A) the read.
+
+    Three paths, and the split is deliberate:
+
+      * plain `@PROG@ login` is unchanged: the pack runs its own interactive
+        login and the core only prints (M2).
+      * `--read` is the merge's Task A1: a second headed window on the *read*
+        profile, so one human login leaves cookies in `<identity>-read` instead
+        of copying them there. Whether such a profile exists is the core's own
+        answer (`soc/core/account_mode.py`), so mode C is refused HERE, before
+        the pack is called: the alternative was a headed Chromium opening for an
+        operator who asked a question, which is exactly what the tool-verbs seam
+        exists to prevent.
+      * `--check` never launches. It answers "is that profile present and a
+        real persistent context?" from the filesystem alone, which is the only
+        way an agent mid-round, or a cron wrapper, can ask whether the login is
+        done without opening a window, taking the round lock, or touching the
+        writer's profile.
+    """
+    if bool(getattr(a, "read", False)):
+        _read_profile_gate(app)
+    if bool(getattr(a, "check", False)):
+        return _login_check(app, a)
     return _pack_verb("login", app, a)
+
+
+def _read_profile_gate(app):
+    """Refuse `--read` where there is no read profile, without touching a browser.
+
+    Returns the resolved read-profile state so the caller does not ask twice.
+    Two refusals, in the tree's existing vocabulary (`die`, with the reason the
+    neighbouring verbs already use):
+
+      * a pack that declares no A/C modes has no read profile at all, so the
+        flag is somebody else's platform (`usage_verb`, as `_pack_verb` says);
+      * mode C resolved read == write, so a second login would put a second
+        Chromium identity on an account the core is already driving — the mode
+        is a fact written in the deployment's own settings, and re-typing the
+        command changes nothing (`usage_flag`: the flag is what does not apply).
+    """
+    hook = getattr(packs.active(), "account_modes", None)
+    if not (callable(hook) and tuple(hook())):
+        die("`--read` is not a flag this deployment's pack has a read profile "
+            f"for (pack: {packs.active_id()}) — A/C describe the merged "
+            f"scraper's browser ownership", 1, reason="usage_verb")
+    try:
+        st = account_mode.read_profile_state(dict(app.cfg.account_plan or {}))
+    except account_mode.ModeError as e:
+        die(f"cannot answer the read-profile question: {e}", 1,
+            reason="config_type")
+    if not st["separate_read_profile"]:
+        die(f"mode C has no read profile: read == write "
+            f"({st['write_profile']}), and the core owns that one browser — "
+            f"`@PROG@ login` logs into it, and there is nothing extra to log "
+            f"in", 1, reason="usage_flag")
+    return st
+
+
+def _login_check(app, a):
+    """`login --check [--read]`: the profile answer, and nothing launched.
+
+    The exit code is the same one the interactive verb already gives for "not
+    logged in": rc 2 (`needs_human`), because that is precisely what the answer
+    means — a person owes this profile one login. rc 0 means the profile is
+    there as a real persistent context and no window is needed. Neither number
+    takes the round lock (`state/.lock`), and neither opens a profile.
+    """
+    cfg = app.cfg
+    plan = dict(cfg.account_plan or {})
+    want_read = bool(getattr(a, "read", False))
+    if want_read:
+        st = _read_profile_gate(app)
+    else:
+        st = account_mode.write_profile_state(plan)
+    step = ["login", "--read"] if want_read else ["login"]
+    na = ({} if st["usable"] else
+          result.next_action(dialect.prog(), *step,
+                             why="one headed human login puts a persistent "
+                                 "profile here"))
+    data = {"check": True, "launched": False, "which": st["which"],
+            "mode": st["mode"], "source": st["source"],
+            "identity": st["identity"], "profile": st["profile"],
+            "read_profile": st["read_profile"],
+            "write_profile": st["write_profile"],
+            "separate_read_profile": st["separate_read_profile"],
+            "present": st["present"], "empty": st["empty"],
+            "marker": st["marker"], "logged_in": st["logged_in"],
+            "usable": st["usable"], "cookie_file": st["cookie_file"],
+            "cookies_present": st["cookies_present"],
+            "cookie_only": st["cookie_only"], "why": st["why"],
+            "round_lock": str(cfg.paths.lock), "round_lock_taken": False}
+    lines = [f"login --check: no browser was launched",
+             f"  account mode: {st['mode']} ({st['source']}) — "
+             f"{'the read profile is its own browser identity' if st['separate_read_profile'] else 'no separate read profile: read == write'}",
+             f"  asked about: {st['which']} profile  {st['profile']}",
+             f"  write profile: {st['write_profile']}",
+             f"  persistent context: {'yes (' + st['marker'] + '/)' if st['logged_in'] else 'no'}",
+             f"  what the filesystem shows: {st['why']}"]
+    if st["cookie_only"]:
+        # The Task A1 distinction, said out loud where it can be acted on: a
+        # cookie copy reads as "we have a session" to everything that only
+        # looks for a file, and is not a persistent profile.
+        lines.append(f"  a copied state file is present at {st['cookie_file']} "
+                     f"— that is a credential handoff, not the persistent "
+                     f"profile the reader needs")
+    lines.append("  nothing needed: this profile is ready" if st["usable"] else
+                 f"  next: @PROG@ {' '.join(step)}   # one headed window, you "
+                 f"press Enter when done")
+    if want_read:
+        lines.append(f"  the round lock ({cfg.paths.lock}) was not taken and "
+                     f"the writer's profile was not opened: a round can keep "
+                     f"running while you answer this")
+    verdict = (result.ok(verb="login", data=data, reason="done") if st["usable"]
+               else result.needs_human(f"the {st['which']} profile at "
+                                       f"{st['profile']} is not logged in yet",
+                                       reason="needs_human",
+                                       next_action=na))
+    _show(a, data, *lines, res=verdict)
+    return verdict
 
 
 def cmd_x_probe(app, a):
@@ -225,9 +423,9 @@ def cmd_scope(app, a):
         return 0
     # `unknown <what> action` is the one family where the reason is certain
     # without parsing the message: the verb exists and the sub-command does not,
-    # which is "you asked wrong" in every platform's language. fb2 still answers 1
+    # which is "you asked wrong" in every platform's language. facebook still answers 1
     # — its table says that is what a bad argument is — and a second platform's
-    # dialect answers its own number instead of inheriting fb2's habit.
+    # dialect answers its own number instead of inheriting facebook's habit.
     die(f"unknown scope action {a.action}", 1, reason="usage_argument")
 
 
@@ -492,12 +690,21 @@ def register(sub, common):
                              "help": "also print the notes (things that are "
                                      "fine as they are, but worth "
                                      "knowing)"}),))
+    v("mode", cmd_mode, "show or choose the Facebook account mode: A (separate "
+      "read profile, scraper owns the browser) or C (one browser, core owns "
+      "it and the reader shares it)",
+      (("mode", {"nargs": "?", "help": "A or C; omit to show the current "
+                                       "mode and its resolved profiles"}),))
     v("login", cmd_login, "one-time interactive login into the browser "
       "profile (headed window; you press Enter when done)",
-      (("--headless", {"action": "store_true", "help": "attempt without a "
-                                                       "window (works only "
-                                                       "if already logged "
-                                                       "in)"}),))
+      ("--headless", {"action": "store_true", "help": "attempt without a "
+                      "window (works only if already logged in)"}),
+      ("--read", {"action": "store_true", "help": "log into the mode A READ "
+                  "profile (the scraper's own browser identity), not the "
+                  "writer's; refused in mode C"}),
+      ("--check", {"action": "store_true", "help": "answer whether that "
+                   "profile already holds a persistent context; never launches "
+                   "a browser and never takes the round lock"}))
     v("x-probe", cmd_x_probe, "measure selector liveness on one URL "
       "(DOM drift is diagnosed by measurement, not by guessing)",
       (("url",),),

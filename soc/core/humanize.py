@@ -65,7 +65,7 @@ def prepare(text, *, db_path, identity, max_chars=200, force=False,
 
 def style_prompt(cfg, identity):
     """Optional voice prompt from the account's own history
-    (state/style_<identity>.json, built by `fb2 persona style`)."""
+    (state/style_<identity>.json, built by `facebook persona style`)."""
     path = cfg.paths.style_profile(identity)
     if not path.exists():
         return ""

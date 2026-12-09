@@ -1,7 +1,7 @@
 """`python -m soc.core` — the same CLI, with no script name to speak.
 
 The platform-scoped names have landed: installing this distribution (`pip
-install -e .`) puts three console scripts on the PATH — `fb2`, `ptt` and `soc` —
+install -e .`) puts three console scripts on the PATH — `facebook`, `ptt` and `soc` —
 and each one's name is a voice claim made before any file is read
 (docs/PROTOCOL.md §3). This module is still how a deployment that has not
 installed anything yet (a fresh VM, a copied folder) says `doctor`.
@@ -18,8 +18,8 @@ rather than naming a script.
 argparse's prog name follows the name on the keyboard — `ptt --help` and
 `ptt awnser 7` say `ptt`, because an error line naming a different command than
 the one somebody typed reads like they opened the wrong tool. This module passes
-no name, so it keeps `fb2`: that is why the docs can write a daily round as
-`fb2 step` and mean either spelling. What differs between the spellings is the
+no name, so it keeps `facebook`: that is why the docs can write a daily round as
+`facebook step` and mean either spelling. What differs between the spellings is the
 accent and the number, never the verb list.
 """
 

@@ -17,7 +17,7 @@ them:
   rather than asked for.
 * `shared_ledger_in_tmp` is autouse for this file only. Without it, running the
   suite would register a test deployment in whoever's real `~/.soc/ledger.db`,
-  and that person's own `fb2 status` would quietly say "more deployments" after
+  and that person's own `facebook status` would quietly say "more deployments" after
   every pytest run — a side effect nobody asked for and nobody would trace back.
 """
 from __future__ import annotations

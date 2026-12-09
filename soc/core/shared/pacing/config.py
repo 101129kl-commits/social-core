@@ -10,10 +10,10 @@ because a single number cannot describe two platforms:
     written in TOML as `[limits.send_caps]`, and the key `total` inside it
     overrides the platform-wide daily total.
   * `out_of_window_action` — what the pacer does outside the send window:
-    `wait` (Facebook: postpone to the next opening, which is what fb2 has
+    `wait` (Facebook: postpone to the next opening, which is what facebook has
     always done) or `require_human` (PTT quiet hours: the decision belongs to
     a person, not to a clock). PTT's own contract says quiet hours escalate;
-    fb2's says waiting must not burn a retry. Both are kept, per platform.
+    facebook's says waiting must not burn a retry. Both are kept, per platform.
 
 `daily_comment_cap` keeps its legacy name — it is the shipped knob operators
 already know, and renaming it would break every existing config.toml for the
@@ -80,7 +80,7 @@ class Limits:
                 f"out_of_window_action must be one of "
                 f"{'|'.join(WINDOW_ACTIONS)}, got "
                 f"{obj.out_of_window_action!r} — 'wait' postpones to the next "
-                f"opening (what fb2 does), 'require_human' asks a person "
+                f"opening (what facebook does), 'require_human' asks a person "
                 f"(what PTT quiet hours do)")
         return obj
 
@@ -101,7 +101,7 @@ def _coerce_numbers(obj):
     number` before an answer is drafted anywhere, and the reason the run stopped
     exists as a word (`config_type`) rather than only as a sentence — which is what
     lets a second platform's contract answer it with its own number instead of
-    inheriting fb2's.
+    inheriting facebook's.
     """
     for f in fields(Limits):
         default = f.default

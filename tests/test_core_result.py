@@ -10,7 +10,7 @@ things would otherwise go quietly wrong, and each is asserted here:
    platforms together reads "success" out of a code nobody chose. So every row
    is checked, and a missing row, a missing voice, or a voice nobody defined
    raises rather than guesses.
-2. **A voice that changes what a caller does, decided by nobody.** `fb2`'s
+2. **A voice that changes what a caller does, decided by nobody.** `facebook`'s
    accent now comes from the *pack*, not from the core knowing that Facebook
    exits 0/1/2/5 — the same shape ③ broke for containers and ④ for hard rules.
    Precedence is flag, environment, config file, console script, pack, default,
@@ -21,17 +21,17 @@ things would otherwise go quietly wrong, and each is asserted here:
    from the same value that produces the exit code, and the disagreement is a
    test, not a habit.
 4. **A usage error wearing a human's code.** argparse exited 2 for a mistyped
-   value, and 2 in fb2's language means "a human has to decide": a caller
+   value, and 2 in facebook's language means "a human has to decide": a caller
    following the documented meaning phoned somebody over a typo, or retried
-   forever. fb2 now exits 1 — which is what its own exit-code section has
+   forever. facebook now exits 1 — which is what its own exit-code section has
    always said a bad verb or flag does — while PTT gets the rc 4 its contract
    defines.
 5. **A name that promises one voice while its answer speaks another.** The
-   distribution installs three commands — `fb2`, `ptt`, `soc` — and a command
+   distribution installs three commands — `facebook`, `ptt`, `soc` — and a command
    name is the one voice layer known before any file is read. ⑤ wrote the
    precedence into `bind` and tested it there, then stopped: the release shipped
    one script, and the usage handler only ever consulted the flag and the
-   environment, so `ptt no-such-verb` answered in fb2's accent with fb2's 1 while
+   environment, so `ptt no-such-verb` answered in facebook's accent with facebook's 1 while
    a healthy `ptt status` answered in PTT's. Both halves are asserted here:
    `[project.scripts]` against the callables it names (a wrapper written but
    never declared, or declared against the wrong voice, is a promise nobody can
@@ -54,18 +54,18 @@ import sysconfig
 from pathlib import Path
 
 import pytest
-from conftest import Fb2, cfg_text
+from conftest import Facebook, cfg_text
 
 from soc.core import cli, dialect, knobs, packs, result, verbs_data, \
     verbs_setup
-from soc.core.dialect import CORE, FB2, PTT
+from soc.core.dialect import CORE, FACEBOOK, PTT
 
 # Which voice each installed command name speaks. The wrappers say it in code
-# (`dialect.FB2/PTT/CORE`), `pyproject.toml` says the names, and this map is what
+# (`dialect.FACEBOOK/PTT/CORE`), `pyproject.toml` says the names, and this map is what
 # lets a check compare the two instead of trusting either — `soc` is a command
 # name, not a voice, so feeding a command name to `dialect.rc_for` would raise on
 # the check that exists to prove the wiring agrees.
-SCRIPT_VOICE = {"fb2": FB2, "ptt": PTT, "soc": CORE}
+SCRIPT_VOICE = {"facebook": FACEBOOK, "ptt": PTT, "soc": CORE}
 
 # The three names as somebody actually types them, once installed. A check here
 # spawns the real console-script shims (Windows wraps an entry point in its own
@@ -128,12 +128,12 @@ def test_the_table_is_the_only_thing_allowed_to_pick_a_number():
     the day one moves, three places have to move together.
     """
     contract = {
-        result.OK: {FB2: 0, PTT: 0, CORE: 0},
-        result.SOFT: {FB2: 1, PTT: 1, CORE: 1},
-        result.HUMAN: {FB2: 2, PTT: 2, CORE: 2},
-        result.TRANSIENT: {FB2: 1, PTT: 3, CORE: 3},
-        result.USAGE: {FB2: 1, PTT: 4, CORE: 4},
-        result.BUDGET: {FB2: 5, PTT: 1, CORE: 5},
+        result.OK: {FACEBOOK: 0, PTT: 0, CORE: 0},
+        result.SOFT: {FACEBOOK: 1, PTT: 1, CORE: 1},
+        result.HUMAN: {FACEBOOK: 2, PTT: 2, CORE: 2},
+        result.TRANSIENT: {FACEBOOK: 1, PTT: 3, CORE: 3},
+        result.USAGE: {FACEBOOK: 1, PTT: 4, CORE: 4},
+        result.BUDGET: {FACEBOOK: 5, PTT: 1, CORE: 5},
     }
     assert set(dialect.TABLE) == set(contract), (
         "the dialect table grew or lost a core answer: every core rc needs a " \
@@ -149,14 +149,14 @@ def test_the_table_is_the_only_thing_allowed_to_pick_a_number():
                 f"core rc {core_rc} under {voice}: the contract says {want}, " \
                 f"the table says {dialect.rc_for(voice, core_rc)}")
     # the two rows a caller is most likely to misread, said out loud:
-    assert dialect.rc_for(FB2, result.TRANSIENT) == 1 \
+    assert dialect.rc_for(FACEBOOK, result.TRANSIENT) == 1 \
         and dialect.rc_for(PTT, result.TRANSIENT) == 3, \
         "one operation is 'give up and tell a human' over here and 'degraded, " \
         "back off' over there; that is the whole reason the mapping is a table"
-    assert dialect.rc_for(FB2, result.BUDGET) == 5 \
+    assert dialect.rc_for(FACEBOOK, result.BUDGET) == 5 \
         and dialect.rc_for(PTT, result.BUDGET) == 1, \
         "PTT has no code for a spent allowance, so it gets rc 1 plus the " \
-        "instruction, and fb2 keeps its old 5"
+        "instruction, and facebook keeps its old 5"
 
 
 def test_a_hole_in_the_table_is_refused_rather_than_answered_with_zero():
@@ -171,12 +171,12 @@ def test_a_hole_in_the_table_is_refused_rather_than_answered_with_zero():
     """
     with pytest.raises(dialect.DialectError) as e:
         dialect.rc_for("carrier-pigeon", result.OK)
-    assert "carrier-pigeon" in str(e.value) and "fb2" in str(e.value), (
+    assert "carrier-pigeon" in str(e.value) and "facebook" in str(e.value), (
         "an invented voice has to be answered with the voices that exist, or " \
         "the reader has to guess which spellings are real")
 
     with pytest.raises(dialect.DialectError) as e:
-        dialect.rc_for(FB2, 42)
+        dialect.rc_for(FACEBOOK, 42)
     assert "row" in str(e.value).lower(), (
         "an rc with no row must say that a row has to be written; this is how " \
         "a future core answer escapes the table")
@@ -186,7 +186,7 @@ def test_a_hole_in_the_table_is_refused_rather_than_answered_with_zero():
         with pytest.raises(dialect.DialectError) as e:
             dialect.rc_for(PTT, result.HUMAN)
         assert PTT in str(e.value), (
-            "a row that lists fb2 and core but not ptt must not answer ptt " \
+            "a row that lists facebook and core but not ptt must not answer ptt " \
             "with somebody else's number")
     finally:
         dialect.TABLE[result.HUMAN][PTT] = saved
@@ -246,7 +246,7 @@ def _break_config(f, old, new):
     return f
 
 
-def test_fb2s_shipped_numbers_survive_the_table(tmp_path, capsys):
+def test_facebooks_shipped_numbers_survive_the_table(tmp_path, capsys):
     """0/1/2/5 stay put for every situation an existing caller branches on.
 
     These are live commands, not unit calls: the point is that a verb *plus* a
@@ -255,15 +255,15 @@ def test_fb2s_shipped_numbers_survive_the_table(tmp_path, capsys):
     nested field in an entry point, and is now produced by a reason code that a
     table turns back into 5 for this voice).
     """
-    f = Fb2(tmp_path, capsys, cfg_text(fetch_cap=2,
+    f = Facebook(tmp_path, capsys, cfg_text(fetch_cap=2,
                                        providers_extra='fail_read = '
                                                        '{ feed = "budget" }'))
     f.setup()
     assert f("step", json=True).rc == 5, (
-        "the old code 5 still means 'stop reading today' in fb2's voice, even " \
+        "the old code 5 still means 'stop reading today' in facebook's voice, even " \
         "though the core answer is now `read_budget_spent`")
 
-    g = Fb2(tmp_path / "hold", capsys, cfg_text())
+    g = Facebook(tmp_path / "hold", capsys, cfg_text())
     g.setup()
     # `answer_first`, not `tasks()[0]`: whether a given triage order opens a gen
     # order is a policy answer (a seeded notable is held for a human whatever the
@@ -276,13 +276,13 @@ def test_fb2s_shipped_numbers_survive_the_table(tmp_path, capsys):
         "the payload now says why in a machine-readable word instead of only in " \
         "a sentence written for a person")
 
-    u = Fb2(tmp_path / "usage", capsys, cfg_text())
+    u = Facebook(tmp_path / "usage", capsys, cfg_text())
     u.setup()
     assert u("ok", "99999", json=True).rc == 1, (
-        "no such draft stays rc 1 in fb2 — it is a soft failure, not a person's " \
+        "no such draft stays rc 1 in facebook — it is a soft failure, not a person's " \
         "decision")
 
-    p = Fb2(tmp_path / "problems", capsys, cfg_text())
+    p = Facebook(tmp_path / "problems", capsys, cfg_text())
     p.setup()
     _break_config(p, "max_auto_len = 40",
                   'max_auto_len = 40\nhold_container_risk = "sideways"')
@@ -303,12 +303,12 @@ def test_fb2s_shipped_numbers_survive_the_table(tmp_path, capsys):
     # inside a sentence, and a caller that had asked for an envelope got an empty
     # stdout. All three are closed, and an operator who has seen this line before
     # still reads the same words.
-    t = Fb2(tmp_path / "types", capsys, cfg_text(daily_comment_cap='"lots"'))
+    t = Facebook(tmp_path / "types", capsys, cfg_text(daily_comment_cap='"lots"'))
     wrong = t("status", json=True)
     assert wrong.rc == 1, wrong
     assert not wrong.out.strip() and "[limits]" in wrong.err \
         and "daily_comment_cap" in wrong.err, \
-        "fb2's habit survives — one recognisable line, nothing on stdout, no " \
+        "facebook's habit survives — one recognisable line, nothing on stdout, no " \
         "traceback in a cron log hiding the fix — and the line still names the " \
         "key, which is the whole reason it is worth keeping verbatim"
     neutral = t("--dialect", CORE, "status", json=True)
@@ -333,7 +333,7 @@ def test_fb2s_shipped_numbers_survive_the_table(tmp_path, capsys):
 def test_the_un_deployed_deployment_still_answers_one(tmp_path, capsys):
     """A voice change must not break the tool's oldest promise: `doctor` and
     `status` still report an undeployed state instead of crashing."""
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     d = f("doctor", json=True)
     assert d.rc == 1, d
     assert d.json["checks"], "the punch list is still printed"
@@ -353,26 +353,26 @@ def test_the_accents_describe_the_same_run_in_different_shapes(tmp_path,
                                                                capsys):
     """Same deployment, same operation, three payload contracts.
 
-    fb2's payload is deliberately *not* re-wrapped: an agent reading
+    facebook's payload is deliberately *not* re-wrapped: an agent reading
     `json["queue"]["pending"]` today would have its reader broken by a flag whose
     help says it only chooses a voice. The wrapping voices each keep their own
     quoted contract: PTT's `command`/`meta`/singular `warning` with rc absent
     from the body, and the neutral voice's `reason_code` with the core's own
     number and an explicit note that nothing was translated.
     """
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     f.setup()
 
     plain = f("status", json=True)
     assert plain.rc == 0, plain
     body = json.loads(plain.out)
     assert "ok" not in body, (
-        "fb2's `status` body stays a domain payload; a voice flag that " \
+        "facebook's `status` body stays a domain payload; a voice flag that " \
         "re-nested it would break every existing reader, and 30+ tests plus two " \
         "skill files are those readers")
     assert ("config_problems" in body and "consent" in body
             and "pending_drafts" in body), sorted(body)
-    assert body["output"]["voice"] == FB2 and body["output"]["rc_table"], (
+    assert body["output"]["voice"] == FACEBOOK and body["output"]["rc_table"], (
         "⑤'s new `output` block is what makes the voice a fact a reader can " \
         "see instead of a shape they have to infer by diffing two payloads")
 
@@ -409,7 +409,7 @@ def test_the_envelope_and_the_exit_code_cannot_disagree(tmp_path, capsys):
     they could disagree — and the only way a caller found out was by being
     surprised. One value now feeds both.
     """
-    broke = Fb2(tmp_path / "born-broken", capsys,
+    broke = Facebook(tmp_path / "born-broken", capsys,
                 cfg_text(limits_extra='out_of_window_action = "sideways"\n'))
     for voice in (None, CORE, PTT):
         lead = () if voice is None else ("--dialect", voice)
@@ -435,7 +435,7 @@ def test_the_envelope_and_the_exit_code_cannot_disagree(tmp_path, capsys):
     # onboarded first, then a knob goes bad underneath the deployment: this is the
     # case that used to print a healthy-looking body and exit 1, because the print
     # and the number were two decisions made in two places.
-    f = Fb2(tmp_path / "later", capsys, cfg_text())
+    f = Facebook(tmp_path / "later", capsys, cfg_text())
     f.setup()
     _break_config(f, "max_auto_len = 40",
                   'max_auto_len = 40\nhold_container_risk = "sideways"')
@@ -450,7 +450,7 @@ def test_the_envelope_and_the_exit_code_cannot_disagree(tmp_path, capsys):
     assert c["next_action"]["verb"], (
         "a body that reports a problem without saying what to do about it is " \
         "the reason dashboards got built outside this tool")
-    assert c["rc"] == 1 and dialect.rc_for(FB2, c["rc"]) == fb.rc, (
+    assert c["rc"] == 1 and dialect.rc_for(FACEBOOK, c["rc"]) == fb.rc, (
         "the printed rc and the process rc must be the same decision viewed " \
         "through one table")
     pt = json.loads(f("--dialect", PTT, "status", json=True).out)
@@ -466,14 +466,14 @@ def test_every_verb_speaks_one_envelope_per_voice(tmp_path, capsys):
 
     `ledger` and `status-all` went through `dialect.show`, while `step` has its
     own printer and printed its round dict flat in every voice. Now the same
-    `payload_for` decides all three. fb2 still prints the domain dict verbatim
+    `payload_for` decides all three. facebook still prints the domain dict verbatim
     — that is its contract, not an asymmetry — and the two wrapping voices
     carry the same keys for every verb, so a reader can use one parser.
     """
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     f.setup()
     fb = json.loads(f("step", json=True).out)
-    assert "ok" not in fb and "command" not in fb, sorted(fb)  # shipped fb2
+    assert "ok" not in fb and "command" not in fb, sorted(fb)  # shipped facebook
     for voice, keys in ((PTT, ("command", "meta")),
                         (CORE, ("verb", "rc", "reason_code", "mapping"))):
         for verb in ("step", "ledger", "status-all"):
@@ -506,10 +506,10 @@ def test_the_pack_names_the_voice_and_the_operator_outranks_it(tmp_path,
     conf = tmp_path / "pttish.toml"
     conf.write_text(cfg_text(tables_extra='[platform]\nid = "fake"\n'),
                     encoding="utf-8")
-    f = Fb2(tmp_path / "pttish", capsys, conf.read_text(encoding="utf-8"))
+    f = Facebook(tmp_path / "pttish", capsys, conf.read_text(encoding="utf-8"))
     # consent is skipped here on purpose, and the reason is the finding: the fake
     # pack declares PTT's accent, so the shape of every answer changed when the
-    # platform changed — and this harness reads fb2 field paths, so `consent grant`
+    # platform changed — and this harness reads facebook field paths, so `consent grant`
     # handing back `{ok, command, data{hash}}` instead of `{hash}` broke it. That is
     # ⑤ working as designed, and it is exactly the breakage an operator switching
     # platforms hits, which is why the next deployment writes one line to keep the
@@ -520,18 +520,18 @@ def test_the_pack_names_the_voice_and_the_operator_outranks_it(tmp_path,
     body = json.loads(st.out)
     assert body["command"] == "status", (
         "the pack declared the accent, so the accent changed with the platform " \
-        "— and nobody in the core had to know that Facebook answers in fb2")
+        "— and nobody in the core had to know that Facebook answers in facebook")
     assert body["data"]["output"]["voice"] == PTT, body["data"]["output"]
     assert "pack" in body["data"]["output"]["chosen_by"], body["data"]["output"]
 
-    # rc 4, in PTT's language, for the same mistake fb2 answers with 1
+    # rc 4, in PTT's language, for the same mistake facebook answers with 1
     usage = f("--dialect", PTT, "not-a-verb", json=True)
     assert usage.rc == 4, (usage.out, usage.err)
-    assert f("--dialect", FB2, "not-a-verb", json=True).rc == 1, (
-        "the same core answer has to arrive as 1 for fb2 and 4 for PTT: those " \
+    assert f("--dialect", FACEBOOK, "not-a-verb", json=True).rc == 1, (
+        "the same core answer has to arrive as 1 for facebook and 4 for PTT: those " \
         "are the two numbers their respective contracts define for 'you asked " \
         "wrong'")
-    assert json.loads(f("--dialect", FB2, "status",
+    assert json.loads(f("--dialect", FACEBOOK, "status",
                        json=True).out).get("pending_drafts") is not None, \
         "a caller that asks once outranks the pack for that one call"
 
@@ -539,9 +539,9 @@ def test_the_pack_names_the_voice_and_the_operator_outranks_it(tmp_path,
     # when the platform changed underneath tooling that did not
     conf2 = tmp_path / "overridden.toml"
     conf2.write_text(cfg_text(tables_extra='[platform]\nid = "fake"\n'
-                                           '[output]\ndialect = "fb2"\n'),
+                                           '[output]\ndialect = "facebook"\n'),
                      encoding="utf-8")
-    g = Fb2(tmp_path / "overridden", capsys, conf2.read_text(encoding="utf-8"))
+    g = Facebook(tmp_path / "overridden", capsys, conf2.read_text(encoding="utf-8"))
     g.setup(scope=("board/gossiping",))
     body = json.loads(g("status", json=True).out)
     assert "ok" not in body or body.get("command") != "status", \
@@ -556,18 +556,18 @@ def test_the_pack_names_the_voice_and_the_operator_outranks_it(tmp_path,
 
     # the environment sits between the flag and the config — and consent is
     # skipped here for the same reason it was skipped above: a different voice is
-    # a different payload, and this harness reads fb2 field paths. That is ⑤ doing
+    # a different payload, and this harness reads facebook field paths. That is ⑤ doing
     # its job, and it is the single most useful thing an operator switching voice
     # needs to know before their reader starts seeing `null`s.
     monkeypatch.setenv("SOC_DIALECT", CORE)
-    h = Fb2(tmp_path / "envd", capsys, cfg_text())
+    h = Facebook(tmp_path / "envd", capsys, cfg_text())
     h.setup(consent=False)
     # no `[output]` line and no flag, so the environment wins
     e = json.loads(h("status", json=True).out)
     assert e["data"]["output"]["voice"] == CORE, e["data"]["output"]
     assert "SOC_DIALECT" in e["data"]["output"]["chosen_by"], e["data"]["output"]
     # a flag beats the environment, and a config line beats the environment too
-    assert json.loads(h("--dialect", FB2, "status",
+    assert json.loads(h("--dialect", FACEBOOK, "status",
                         json=True).out).get("pending_drafts") is not None, \
         "the flag has to beat the environment, or a wrapper script's " \
         "environment silently outranks the person typing the command"
@@ -606,12 +606,12 @@ def test_a_documented_knob_is_invisible_to_no_door(tmp_path, capsys):
     # and the live doors, in a deployment that never wrote the section down:
     # `explain` has to find the knob anyway, because the knob has a default and a
     # meaning whether or not the file mentions it
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     f.setup()
     explained = f("config", "explain", "output.dialect", json=True)
     assert explained.rc == 0, explained
     assert "output.dialect" in json.dumps(explained.json), explained.json
-    assert "fb2" in (explained.json["choices"] or []), explained.json
+    assert "facebook" in (explained.json["choices"] or []), explained.json
     shown = f("config", "show", json=True)
     assert shown.rc == 0, shown
     assert "output" in json.dumps(shown.json), (
@@ -640,15 +640,15 @@ def test_the_console_script_voice_lands_between_config_and_pack(tmp_path):
         "a script that exists to speak the neutral shape must not be outranked " \
         "by the platform pack")
     assert "console script" in st["source"], st
-    cfg.output["dialect"] = FB2
+    cfg.output["dialect"] = FACEBOOK
     st = dialect.bind(cfg, script_default=CORE)
-    assert st["voice"] == FB2 and "config" in st["source"], st
+    assert st["voice"] == FACEBOOK and "config" in st["source"], st
     cfg.output["dialect"] = ""          # put it back: the point of the next
                                         # line is that nothing was chosen
     st = dialect.bind(cfg, flag=PTT, script_default=CORE)
     assert st["voice"] == PTT and "flag" in st["source"], st
     st = dialect.bind(cfg)
-    assert st["voice"] == FB2 and "pack" in st["source"], (
+    assert st["voice"] == FACEBOOK and "pack" in st["source"], (
         "with no operator decision at all the pack's own voice answers, and " \
         "`status` reports that as the reason — a built-in default that reads " \
         "like a human decision is how ③'s `platform_source` bug started")
@@ -658,7 +658,7 @@ def test_the_distribution_ships_three_names_and_they_resolve():
     """`[project.scripts]` and the callables it points at, both, in one test.
 
     ⑤ wrote the script layer into `dialect.bind` and proved it there, and the
-    release still declared one command (`fb2 = "soc.core.cli:main"`), so the
+    release still declared one command (`facebook = "soc.core.cli:main"`), so the
     promise was true of a function and false of the thing an operator installs.
     A unit test cannot see that gap from either side: it takes the wrapper for the
     wiring. This reads the file pip reads.
@@ -686,12 +686,12 @@ def test_the_distribution_ships_three_names_and_they_resolve():
     home = Path(__file__).resolve().parents[1]
     with (home / "pyproject.toml").open("rb") as fh:
         declared = tomllib.load(fh)["project"]["scripts"]
-    assert declared == {"fb2": "soc.core.cli:main_fb2",
+    assert declared == {"facebook": "soc.core.cli:main_facebook",
                         "ptt": "soc.core.cli:main_ptt",
                         "soc": "soc.core.cli:main_soc"}, (
         "[project.scripts] is the contract an operator types: three names, "
         "three voices, one wrapper each — and every test that speaks of "
-        "`fb2`/`ptt`/`soc` as commands reads this same stanza")
+        "`facebook`/`ptt`/`soc` as commands reads this same stanza")
 
     for name, target in sorted(declared.items()):
         mod_name, sep, attr = str(target).partition(":")
@@ -735,11 +735,11 @@ def test_each_installed_name_answers_in_the_shape_it_claims(tmp_path, capsys):
     The deployment is onboarded through the plain module spelling first because
     that is what an operator does, and because `consent grant` answers in the
     voice in force — a wrapper would hand the harness an envelope where it reads
-    `hash`, which is ⑤ working correctly and the harness reading fb2 field paths.
+    `hash`, which is ⑤ working correctly and the harness reading facebook field paths.
 
     What each name promises, and what would be wrong if the wiring drifted:
 
-    * `fb2` — no envelope at all: `pending_drafts` and `config_problems` stay at
+    * `facebook` — no envelope at all: `pending_drafts` and `config_problems` stay at
       the top level for every reader that exists today, and `ok`/`command` do not
       appear where they were never.
     * `ptt` — the frozen envelope: `command`/`meta`, no `rc` in the body, and on a
@@ -752,19 +752,19 @@ def test_each_installed_name_answers_in_the_shape_it_claims(tmp_path, capsys):
     A payload that changed shape without naming the layer that changed it is the
     trap ③ wrote `platform_source` to avoid.
     """
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     f.setup()
 
-    fb = f("status", json=True, entry=cli.main_fb2)
+    fb = f("status", json=True, entry=cli.main_facebook)
     assert fb.rc == 0, fb
     body = fb.json
     assert "ok" not in body and "command" not in body, (
-        "`fb2` is the voice that re-wraps nothing: a wrapper that started "
+        "`facebook` is the voice that re-wraps nothing: a wrapper that started "
         "nesting would break the two skill files and the 30+ tests that read "
         "these paths today")
     assert body["config_problems"] == [] \
         and body["pending_drafts"] is not None, sorted(body)
-    assert body["output"]["voice"] == FB2, body["output"]
+    assert body["output"]["voice"] == FACEBOOK, body["output"]
     assert body["output"]["chosen_by"] == "the console script's own voice", \
         body["output"]
 
@@ -795,7 +795,7 @@ def test_each_installed_name_answers_in_the_shape_it_claims(tmp_path, capsys):
     # Same three names, one broken deployment: this is where the wrapping voices
     # earn their keep, because `error`/`next_action` are what a caller acts on and
     # `data` is what it still gets to keep. A `ptt` whose failure carries only a
-    # code would be strictly less useful than `fb2 doctor`, which prints the whole
+    # code would be strictly less useful than `facebook doctor`, which prints the whole
     # punch list and exits 1.
     _break_config(f, "max_auto_len = 40",
                   'max_auto_len = 40\nhold_container_risk = "sideways"')
@@ -834,16 +834,16 @@ def test_an_operator_outranks_a_script_name_and_a_script_outranks_the_pack(
     defaults landing at the top of the ladder would have made that impossible,
     which is why this is one assertion here rather than a hope.
     """
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     f.setup()
 
     # A flag typed once beats a name typed all day: the person asking is here.
-    fb = f("--dialect", FB2, "status", json=True, entry=cli.main_ptt)
+    fb = f("--dialect", FACEBOOK, "status", json=True, entry=cli.main_ptt)
     assert fb.rc == 0, fb
     body = fb.json
     assert "command" not in body \
         and body["pending_drafts"] is not None, (
-        "`--dialect fb2` against the ptt command has to give the un-wrapped "
+        "`--dialect facebook` against the ptt command has to give the un-wrapped "
         "shape, or the flag is a hint rather than an instruction")
     assert "flag" in body["output"]["chosen_by"], body["output"]
 
@@ -865,20 +865,20 @@ def test_an_operator_outranks_a_script_name_and_a_script_outranks_the_pack(
     # escape hatch for tooling written against the old shape, and it now has to
     # outrank a script name as well as a pack's — otherwise `pip install -e .`
     # would take away a control the operator already had.
-    g = Fb2(tmp_path / "pinned", capsys,
-            cfg_text(tables_extra='[output]\ndialect = "fb2"\n'))
+    g = Facebook(tmp_path / "pinned", capsys,
+            cfg_text(tables_extra='[output]\ndialect = "facebook"\n'))
     g.setup()
     for entry, name in ((cli.main_ptt, "ptt"), (cli.main_soc, "soc")):
         body = g("status", json=True, entry=entry).json
         assert "ok" not in body and body["pending_drafts"] is not None, (
-            f"`{name}` on a deployment that wrote `dialect = \"fb2\"` must keep "
+            f"`{name}` on a deployment that wrote `dialect = \"facebook\"` must keep "
             "the old shape: the override is the escape hatch, not a suggestion")
         assert "config" in body["output"]["chosen_by"], body["output"]
 
     # The pack layer is still down there doing its job, and a module run is the
     # spelling that reaches it: the fake pack declares PTT's accent, so a plain
     # `python -m soc.core status` answers in PTT's shape, naming the pack.
-    fake = Fb2(tmp_path / "pttish", capsys,
+    fake = Facebook(tmp_path / "pttish", capsys,
                cfg_text(tables_extra='[platform]\nid = "fake"\n'))
     fake.setup(scope=("board/gossiping",), consent=False)
     body = fake("status", json=True).json
@@ -888,18 +888,18 @@ def test_an_operator_outranks_a_script_name_and_a_script_outranks_the_pack(
     assert out["voice"] == PTT and "pack" in out["chosen_by"], out
     assert "console script" not in out["chosen_by"], out
     # and the same deployment, typed as a name: the script is one rung above the
-    # pack, which is what makes `fb2 status` on a PTT-ish pack a *deliberate*
+    # pack, which is what makes `facebook status` on a PTT-ish pack a *deliberate*
     # request for the shipped shape rather than an accident of the platform table
-    body = fake("status", json=True, entry=cli.main_fb2).json
+    body = fake("status", json=True, entry=cli.main_facebook).json
     assert body["pending_drafts"] is not None, \
-        "`fb2` has to beat the fake pack's ptt, or the script layer is dead code"
-    assert body["output"]["voice"] == FB2 and \
+        "`facebook` has to beat the fake pack's ptt, or the script layer is dead code"
+    assert body["output"]["voice"] == FACEBOOK and \
         body["output"]["chosen_by"] == "the console script's own voice", \
         body["output"]
 
 
 def test_each_command_exits_its_own_number_for_a_bad_verb(tmp_path, capsys):
-    """`ptt no-such-verb` was fb2's answer, in fb2's number, on fb2's stream.
+    """`ptt no-such-verb` was facebook's answer, in facebook's number, on facebook's stream.
 
     This is the bug the wiring exposed, and it is the one ⑤ already wrote about:
     the usage handler resolves the voice from layers that need no file, because
@@ -910,13 +910,13 @@ def test_each_command_exits_its_own_number_for_a_bad_verb(tmp_path, capsys):
     module spelling had been tested with the flag.
 
     Three things are asserted per name, all of which the bug got wrong at once:
-    the number (fb2 1, ptt 4, soc 4 — the table, not a habit), argparse's own
+    the number (facebook 1, ptt 4, soc 4 — the table, not a habit), argparse's own
     line on stderr (it names the bad verb and lists the verbs that exist, which
     beats any sentence this file could write), and `Traceback` being absent — the
     check that caught ⑤'s first attempt, where `rc_for("")` raised inside the
-    handler built to stop handlers raising, and fb2's 1 arrived from an
+    handler built to stop handlers raising, and facebook's 1 arrived from an
     unhandled exception anyway, so a passing assertion hid a stack trace. With
-    `--json` the stream itself is the difference: fb2 keeps stdout empty for
+    `--json` the stream itself is the difference: facebook keeps stdout empty for
     whoever pipes it, while `ptt`/`soc` put their failure envelope there, because
     prose on stdout is exactly where a caller that asked for machine-readable
     output dies.
@@ -927,8 +927,8 @@ def test_each_command_exits_its_own_number_for_a_bad_verb(tmp_path, capsys):
     the same reason every other check here does: the alternative is a subprocess
     per voice, and `_prescan` already reads the argv list `main` was handed.
     """
-    f = Fb2(tmp_path, capsys, cfg_text())
-    for entry, name, want in ((cli.main_fb2, "fb2", 1),
+    f = Facebook(tmp_path, capsys, cfg_text())
+    for entry, name, want in ((cli.main_facebook, "facebook", 1),
                               (cli.main_ptt, "ptt", 4),
                               (cli.main_soc, "soc", 4)):
         assert want == dialect.rc_for(SCRIPT_VOICE[name], result.USAGE), \
@@ -946,13 +946,13 @@ def test_each_command_exits_its_own_number_for_a_bad_verb(tmp_path, capsys):
             + r.err[:160])
         assert "Traceback" not in r.err, (
             f"{name}: the rc alone would not have caught the handler raising "\
-            "(an unhandled exception exits 1, which is the number fb2 expects); "\
+            "(an unhandled exception exits 1, which is the number facebook expects); "\
             "this is the assertion that makes the promise real\n" + r.err[-400:])
 
-    # fb2's habit: empty stdout, one line on stderr, its own number.
-    fb = f("no-such-verb", json=True, entry=cli.main_fb2)
+    # facebook's habit: empty stdout, one line on stderr, its own number.
+    fb = f("no-such-verb", json=True, entry=cli.main_facebook)
     assert fb.rc == 1 and not fb.out.strip(), fb
-    assert "argument verb" in fb.err and "fb2:" in fb.err, fb.err
+    assert "argument verb" in fb.err and "facebook:" in fb.err, fb.err
 
     for entry, name in ((cli.main_ptt, "ptt"), (cli.main_soc, "soc")):
         r = f("no-such-verb", json=True, entry=entry)
@@ -987,17 +987,17 @@ def test_an_unknown_voice_is_a_diagnostic_not_a_traceback(tmp_path, capsys):
     answer and never what gets sent, which is why it is not a guarded knob and
     why agreeing to it again should not be demanded).
     """
-    f = Fb2(tmp_path, capsys, cfg_text())
+    f = Facebook(tmp_path, capsys, cfg_text())
     f.setup()
     r = f("--dialect", "carrier-pigeon", "status", json=True)
     assert r.rc == 1, r
     assert not r.out.strip(), (
-        "fb2's habit is an empty stdout and one line of instruction on stderr; " \
+        "facebook's habit is an empty stdout and one line of instruction on stderr; " \
         "a voice that cannot be used must not invent a body nobody asked for")
     assert "carrier-pigeon" in r.err and "ptt" in r.err and "core" in r.err, \
         r.err
 
-    g = Fb2(tmp_path / "written", capsys,
+    g = Facebook(tmp_path / "written", capsys,
             cfg_text(tables_extra='[output]\ndialect = "quack"\n'))
     g.setup()
     st = g("status", json=True)
@@ -1006,7 +1006,7 @@ def test_an_unknown_voice_is_a_diagnostic_not_a_traceback(tmp_path, capsys):
                        "failure, and the deployment says so instead of " \
                        "printing the old shape while lying about why"
     out = st.json["output"]
-    assert out["voice"] == dialect.FB2 and "pack" in out["chosen_by"], out
+    assert out["voice"] == dialect.FACEBOOK and "pack" in out["chosen_by"], out
     assert "quack" in out["refused"], out
     assert len(out["rc_table"]) == len(dialect.TABLE), (
         "the screen that explains the numbers has to still explain them when the " \
@@ -1022,7 +1022,7 @@ def test_an_unknown_voice_is_a_diagnostic_not_a_traceback(tmp_path, capsys):
         "quietly stops being true")
     refused = g("config", "set", "output.dialect", "quack", json=True)
     assert refused.rc == 1, refused
-    assert "fb2" in refused.err and "core" in refused.err, refused.err
+    assert "facebook" in refused.err and "core" in refused.err, refused.err
     explained = g("config", "explain", "output.dialect", json=True)
     assert explained.rc == 0, explained
     d = explained.json
@@ -1030,7 +1030,7 @@ def test_an_unknown_voice_is_a_diagnostic_not_a_traceback(tmp_path, capsys):
         "choosing an accent cannot put anything on the wire, so it must not be " \
         "held hostage by a consent re-agreement — and it must not be described " \
         "as guarded when it isn't")
-    assert "fb2" in (d["choices"] or []) and "" in (d["choices"] or []), d
+    assert "facebook" in (d["choices"] or []) and "" in (d["choices"] or []), d
     assert "never what gets sent" in d["why"] or "never what gets" in d["why"], \
         d["why"]
     assert d["layer"] in ("default", "config.toml", "local.toml"), d
@@ -1056,9 +1056,9 @@ def test_the_real_command_line_answers_in_the_accent_it_was_given():
     # decoded as UTF-8 gives a decode error instead of an assertion — the difference
     # between a test that found something and a test that never got to look.
     env = dict(os.environ, PYTHONUTF8="1")
-    for voice, want, stdout_line in ((dialect.FB2, 1, False), (dialect.PTT, 4, True)):
+    for voice, want, stdout_line in ((dialect.FACEBOOK, 1, False), (dialect.PTT, 4, True)):
         cmd = [sys.executable, "-m", "soc.core"]
-        if voice != dialect.FB2:
+        if voice != dialect.FACEBOOK:
             cmd += ["--dialect", voice]
         p = subprocess.run(cmd + ["no-such-verb"], capture_output=True, text=True,
                            encoding="utf-8", cwd=root, env=env)
@@ -1070,13 +1070,13 @@ def test_the_real_command_line_answers_in_the_accent_it_was_given():
             "this module's own promise, in its own words: a caller that mistyped " \
             "a verb is not being sent a stack trace about it. The rc alone would " \
             "not have caught the handler raising, because an unhandled exception " \
-            "exits 1 anyway — the number fb2 expects, so the mistake hid behind a " \
+            "exits 1 anyway — the number facebook expects, so the mistake hid behind a " \
             "passing assertion")
         if stdout_line:
             assert "usage error" in p.stdout and f"exit {want}" in p.stdout, p.stdout
         else:
             assert p.stdout.strip() == "", \
-                "fb2's contract keeps stdout clean and puts the failure on stderr"
+                "facebook's contract keeps stdout clean and puts the failure on stderr"
         for flag in ("--help", "--version"):
             p = subprocess.run(cmd + [flag], capture_output=True, text=True,
                                encoding="utf-8", cwd=root, env=env)
@@ -1086,8 +1086,8 @@ def test_the_real_command_line_answers_in_the_accent_it_was_given():
         # And asked for JSON. A voice that speaks JSON has to answer in JSON even
         # for the failure argparse causes before a verb ever ran: the one place a
         # caller asked for machine-readable output is a bad place to meet prose.
-        # fb2's answer stays what its contract always was — empty stdout, a line on
-        # stderr, a number — because `fb2 ... --json | jq` parses stdout.
+        # facebook's answer stays what its contract always was — empty stdout, a line on
+        # stderr, a number — because `facebook ... --json | jq` parses stdout.
         ask = cmd + (["--json"] if voice == dialect.PTT else []) + ["no-such-verb"]
         p = subprocess.run(ask, capture_output=True, text=True, encoding="utf-8",
                            cwd=root, env=env)
@@ -1165,7 +1165,7 @@ def test_a_spent_read_allowance_answers_in_all_three_languages(tmp_path,
                                                                capsys):
     """The same round, three callers, three numbers — all of them correct.
 
-    fb2 gets its 5, the neutral voice gets the core's 5 plus the reason and the
+    facebook gets its 5, the neutral voice gets the core's 5 plus the reason and the
     structured next action, and PTT gets rc 1 with a `next_action` telling it to
     stop reading — because PTT has no code for a spent allowance and its
     contract says an instruction belongs in the error object, not in a number
@@ -1175,14 +1175,14 @@ def test_a_spent_read_allowance_answers_in_all_three_languages(tmp_path,
     """
     text = cfg_text(fetch_cap=2,
                     providers_extra='fail_read = { feed = "budget" }')
-    f = Fb2(tmp_path, capsys, text)
+    f = Facebook(tmp_path, capsys, text)
     f.setup()
 
     fb = f("step", json=True)
     assert fb.rc == 5, fb
     body = json.loads(fb.out)
     assert body["scout"]["stop_kind"] == "budget", (
-        "fb2's round payload is untouched: a reader that looks at the nested " \
+        "facebook's round payload is untouched: a reader that looks at the nested " \
         "field today still finds it")
 
     core = json.loads(f("--dialect", CORE, "step", json=True).out)
@@ -1206,7 +1206,7 @@ def test_a_spent_read_allowance_answers_in_all_three_languages(tmp_path,
 def test_a_fault_before_the_verb_prints_exactly_one_thing(tmp_path, capsys):
     """A pack that will not load must answer once, in the voice in force.
 
-    Under fb2 that habit is one line on stderr and an empty stdout — which is
+    Under facebook that habit is one line on stderr and an empty stdout — which is
     fine for a person and useless to a reader that asked for JSON and got
     nothing to parse; under a wrapping voice the failure envelope *is* the
     contract, so it goes on stdout. What must not happen in either is two
@@ -1223,7 +1223,7 @@ def test_a_fault_before_the_verb_prints_exactly_one_thing(tmp_path, capsys):
                     encoding="utf-8")
     state = home / "state"
     args = ["--config", str(conf), "--state", str(state)]
-    for dialect_flag, expects_stdout in ((FB2, False), (CORE, True)):
+    for dialect_flag, expects_stdout in ((FACEBOOK, False), (CORE, True)):
         rc = 0
         try:
             rc = cli.main(args + ["--dialect", dialect_flag, "scope", "add",
@@ -1304,11 +1304,11 @@ def test_the_document_quotes_the_same_numbers_the_table_holds():
         if all(v is not None for v in firsts):
             rows[int(cells[0])] = tuple(firsts)
     want = {core_rc: tuple(dialect.TABLE[core_rc][v]
-                           for v in (FB2, PTT, CORE))
+                           for v in (FACEBOOK, PTT, CORE))
             for core_rc in sorted(dialect.TABLE)}
     assert rows == want, (
         "the numbers in `docs/PROTOCOL.md` §3 no longer match "
-        "`soc/core/dialect.py::TABLE`; column order in both is fb2, PTT, core "
+        "`soc/core/dialect.py::TABLE`; column order in both is facebook, PTT, core "
         "— and the doc's prose says it came from this table, so one of them "
         "is now describing a contract nobody shipped")
     assert "--dialect core" in seg and "no mapping" in seg, (
@@ -1316,7 +1316,7 @@ def test_the_document_quotes_the_same_numbers_the_table_holds():
         "the column heading is decorative")
     assert "argparse" in seg, (
         "⑤'s most visible fix (a usage error used to leak rc 2, which means " \
-        "'a human must decide' in fb2's language) has to be written down where " \
+        "'a human must decide' in facebook's language) has to be written down where " \
         "a caller reads exit codes, not only in a commit message")
     assert "The rc language layer" in seg, (
         "the section has to own the three-voice design in prose, or the " \
@@ -1341,13 +1341,13 @@ def test_a_recommended_command_carries_the_voice_in_force(capsys):
     """A sentence that names a command asks the voice, at the moment it prints.
 
     Measured before this seam: a PTT deployment was told ten times to run
-    `fb2 persona use`, `fb2 scope add`, `fb2 consent grant` — an answer written
-    in ptt with an fb2 instruction stapled on the end. The sentences are mostly
+    `facebook persona use`, `facebook scope add`, `facebook consent grant` — an answer written
+    in ptt with an facebook instruction stapled on the end. The sentences are mostly
     module-level constants, and a constant that asked for the voice while the
-    module loaded would freeze fb2's name forever (the voice is not known until
+    module loaded would freeze facebook's name forever (the voice is not known until
     a config file has named it), so a sentence writes `%PROG%` and the print
     layer fills it in. Under the shipped voice the replacement is the identity:
-    an fb2 deployment reads its old commands character for character, which is
+    an facebook deployment reads its old commands character for character, which is
     what the rest of this suite's pinned strings quietly prove.
     """
     class _A:
@@ -1370,12 +1370,12 @@ def test_a_recommended_command_carries_the_voice_in_force(capsys):
         assert "ptt is patrolling" in raw, raw
         assert "run ptt doctor" in raw, raw
 
-        dialect.bind(None, flag=FB2, json_out=True)
+        dialect.bind(None, flag=FACEBOOK, json_out=True)
         dialect.show(_A(), payload)
         raw = capsys.readouterr().out
         assert "%PROG%" not in raw, raw
-        assert "fb2 consent grant" in raw, raw
-        assert "run fb2 doctor" in raw, raw
+        assert "facebook consent grant" in raw, raw
+        assert "run facebook doctor" in raw, raw
 
         # and the human line, which is the other half of the printer
         class _H:
@@ -1396,12 +1396,12 @@ def test_argparse_help_also_speaks_the_name_that_was_typed(capsys):
 
     `%PROG%` cannot be used there — argparse reads `%` as its own formatting —
     so the literals use `@PROG@` and `build_parser` fills it while it builds the
-    tree. A person who typed `ptt --help` must not be told to run `fb2 step`.
+    tree. A person who typed `ptt --help` must not be told to run `facebook step`.
     """
     import contextlib
     import io
 
-    for name in ("fb2", "ptt", "soc"):
+    for name in ("facebook", "ptt", "soc"):
         parser = cli.build_parser(name)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -1415,7 +1415,7 @@ def test_argparse_help_also_speaks_the_name_that_was_typed(capsys):
         assert "%PROG%" not in text, (name, text[:200])
         assert f"usage: {name} " in text, (name, text[:200])
         assert f"`{name} step`" in flat, (name, flat[:200])
-        for other in ("fb2", "ptt", "soc"):
+        for other in ("facebook", "ptt", "soc"):
             if other != name:
                 # The `--dialect` help legitimately names the other voices;
                 # only a command recommendation is held to the typed name.

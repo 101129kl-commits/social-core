@@ -1,8 +1,8 @@
 """One internal result language, so a platform can have its own exit dialect.
 
-Until M0.2 ⑤ the core spoke `fb2`'s exit-code language directly: a verb
+Until M0.2 ⑤ the core spoke `facebook`'s exit-code language directly: a verb
 returned an int, `flow.R` carried an int, `die()` only ever knew about one,
-and `docs/PLAN-v3.md` had to carry a dialect table (`core 3 -> fb2 1 with a
+and `docs/PLAN-v3.md` had to carry a dialect table (`core 3 -> facebook 1 with a
 backoff hint`, `core 5 -> ptt 1 with next_action`) that nothing in the code
 implemented. That arrangement fails in both directions at once: a second
 platform cannot reuse the core's numbers because the numbers already mean
@@ -35,14 +35,14 @@ being hidden before:
 
 * `human_job` — the command succeeded (rc 0) and something is *still* waiting
   for a person: a gate hold, a platform block, an idempotent `already answered`
-  reply. In `fb2` these print at rc 0 because that is what a human typing at a
+  reply. In `facebook` these print at rc 0 because that is what a human typing at a
   terminal needs; in a cross-platform orchestrator they have to be visible
   without reading six different payload shapes, and `status` already keeps
   counters for them, so the result says it out loud too.
 * `backoff_hint_s` / `retryable` — the only structured "come back later" data
   the system had was `RetryLater(delay_s)` inside the queue and a number buried
   in a provider's message string. The dialect table needs the number as a
-  field: `ptt` turns core rc 3 into its own rc 3, `fb2` into rc 1 *plus*
+  field: `ptt` turns core rc 3 into its own rc 3, `facebook` into rc 1 *plus*
   `backoff_hint_s`, and neither of them can do that by parsing prose.
 
 Nothing here knows what a Facebook, a PTT board, or an argument is: reason
@@ -143,9 +143,9 @@ REASONS = {
     # "go fix the file" is the instruction, and a caller that retried this the way
     # it retries a rate limit would be retrying a person's job forever.
     #
-    # The pair is the distinction ⑤ exists to make: fb2 has one number (1) for
+    # The pair is the distinction ⑤ exists to make: facebook has one number (1) for
     # both, so the difference was invisible to a caller; a second platform has two
-    # codes, and mapping them both to fb2's habit would make its caller retry a
+    # codes, and mapping them both to facebook's habit would make its caller retry a
     # configuration fault and give up on a typo indistinguishably.
 
     # today's allowance
@@ -179,7 +179,7 @@ class Fault(Exception):
 
 class Usage(Fault):
     """The caller asked wrong: unknown verb, unknown action, value out of
-    range. `fb2` has always exited 1 for this (and its own PROTOCOL says so);
+    range. `facebook` has always exited 1 for this (and its own PROTOCOL says so);
     a dialect whose language has a usage code uses it instead. rc 2 is
     deliberately not allowed to come from here — that number means "a human
     must decide", and a typo cannot summon one."""
@@ -273,11 +273,11 @@ def build(reason, message="", *, rc=None, retryable=None, human_job=None,
 def next_action(verb, *args, why=""):
     """A next action as data, not as a sentence an agent has to re-parse.
 
-    fb2's payloads already carry pseudo-next-actions as prose
-    (`fb2 no 7 --reason "..."` sitting in a `retry` field), which works only
+    facebook's payloads already carry pseudo-next-actions as prose
+    (`facebook no 7 --reason "..."` sitting in a `retry` field), which works only
     for a reader that wants to string-match it back apart. The dialect layer
     renders this into whichever shape its voice promised: a paste-able line
-    for fb2, an object for PTT's envelope, both fields for the neutral voice.
+    for facebook, an object for PTT's envelope, both fields for the neutral voice.
     """
     return {"verb": verb, "args": [str(a) for a in args], "why": why or ""}
 
@@ -291,7 +291,7 @@ def from_flow(obj, *, verb="", reason=""):
     module, so an import back would turn a tidy layering into a cycle, and
     because the bridge wants to keep working for any other object with the same
     four fields (M1's pack verbs, M4's skeleton). rc 0/1/2 on the old scale map
-    to 0/1/2 here only because fb2's numbers for those three were already the
+    to 0/1/2 here only because facebook's numbers for those three were already the
     core's: rc 1 covered both "wrong argument" and "deployment not ready", and
     this is where the two get separated — a caller may pass the reason, and
     without one the older, broader reading is kept and *said* (reason
@@ -333,7 +333,7 @@ def normalize(out, *, verb="", reason=""):
     """Whatever a verb returned (`int` | `flow.R`-like | `CoreResult` | None).
 
     A bare int is still how 30 verbs report today, so this is the seam that
-    lets ⑤ land verb by verb instead of all at once. An int is read as fb2's
+    lets ⑤ land verb by verb instead of all at once. An int is read as facebook's
     language — the only exit language the core has ever had — and translated to
     the matching core rc with the broadest honest reason, which the neutral
     voice then reports as `precondition`/`usage_verb`/`needs_human` rather than
@@ -358,7 +358,7 @@ def normalize(out, *, verb="", reason=""):
     if rc == 5:
         return build("read_budget_spent", verb=verb)
     if rc in (3, 4):
-        # 3/4 are not fb2 numbers; if a verb starts returning them it has
+        # 3/4 are not facebook numbers; if a verb starts returning them it has
         # already made the core's reading itself, so honour it.
         return build("network" if rc == 3 else "usage_verb", verb=verb, rc=rc)
     raise ValueError(f"unclassifiable exit code {rc!r} from verb {verb!r}")

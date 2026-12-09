@@ -8,7 +8,7 @@ repo 自己找自己：程式碼與設定裡不准有絕對路徑，什麼都寫
 Python 3.11+ 就夠跑離線檢查，不必先安裝：
 
 ```bash
-cd D:/social-core
+cd D:/spike-soc-readside/merged
 python -m soc.core doctor --json
 ```
 
@@ -17,27 +17,30 @@ python -m soc.core doctor --json
 ```bash
 python -m venv .venv
 .venv/Scripts/activate                  # Windows；Unix 用 bin/activate
-pip install -e ".[facebook]"            # 或 ".[ptt]"，兩邊可分別裝
-playwright install chromium             # 只有 Facebook 的 browser provider 需要
+pip install -e ".[facebook]"            # 或 ".[ptt]" / ".[threads]"，可分開裝
+playwright install chromium             # 只有 browser provider 需要
 python -m soc.core init
 python -m soc.core doctor
 ```
 
-`fb2` / `ptt` / `soc` 三個指令會在安裝後出現；如果 Scripts 目錄不在
-PATH，用完整路徑叫它，或把目錄加進 PATH。
+`facebook` / `ptt` / `soc` 三個指令會在安裝後出現；如果 Scripts 目錄不在
+PATH，用完整路徑叫它，或把目錄加進 PATH。Threads 的 pack 宣告
+`voice = "core"`，所以它的答案用 `soc`（或 `python -m soc.core`）讀；
+`facebook` 這個指令仍然可以操作同一個核心，只是它會用 Facebook 的合約
+印結果。
 
 ## 2. 一次性的人工設定
 
 Facebook 部署：
 
 ```bash
-fb2 scope add https://www.facebook.com/groups/<gid>/   # 你加入的 container
-fb2 persona use gentle_auntie
-fb2 goal set "被動回應親切的阿姨"
-fb2 login          # 只有 [read]/[write] 綁 browser 時才需要
-fb2 consent show   # 讀過再同意
-fb2 consent grant  # 之前都不送出
-fb2 step --json
+facebook scope add https://www.facebook.com/groups/<gid>/   # 你加入的 container
+facebook persona use gentle_auntie
+facebook goal set "被動回應親切的阿姨"
+facebook login          # 只有 [read]/[write] 綁 browser 時才需要
+facebook consent show   # 讀過再同意
+facebook consent grant  # 之前都不送出
+facebook step --json
 ```
 
 PTT 部署先從 `config/ptt.example.toml` 複製一份成
@@ -55,10 +58,59 @@ PTT 的 reader 只認 `feed`、`comments`；把 `replies` 或 `profile`
 五個尚未接線的 kind（`reply`、`post`、`mail`、`delete`、`money`）
 即使綁了也會回 `precondition:`，並明說 NOT been sent。
 
+Threads 部署把 `[platform] id` 設成 `"threads"`，read/write 都綁
+`threads`（它的合約是中立形狀，所以用 `soc` 讀結果）：
+
+```toml
+[platform]
+id = "threads"
+
+[read]
+feed = "threads"
+comments = "threads"
+replies = "threads"
+profile = "threads"
+
+[write]
+comment = "threads"
+reply = "threads"
+post = "threads"
+```
+
+```bash
+soc login                    # 開 headed 視窗，手動登入 Threads
+soc x-probe --url https://www.threads.net/@someone
+soc doctor --json
+```
+
+Threads 的 selector 是 shipped defaults，**還沒在真帳號上量過**；
+`doctor` 的 `threads selectors` 列會直接這樣寫。第一次 live run 才是
+selector 的驗收，不是架構的驗收。`soc mode` 在 Threads 上會被拒絕，
+因為 A/C 是 Facebook scraper 的瀏覽器安排，不是每個平台都有。
+
+背景簡報（任何平台都可以用）在 `config/config.toml` 的 `[briefing]`
+與 `[[briefing.source]]`：
+
+```toml
+[briefing]
+enabled = true
+refresh_every_s = 1800
+
+[[briefing.source]]
+name = "cna-politics"
+kind = "rss"
+url = "https://feeds.feedburner.com/rsscna/politics"
+```
+
+`briefing refresh` 先抓一次，`briefing show` 看模型會收到的完整 prompt
+區塊；`doctor` 會區分「還沒跑過第一輪」與「抓不到」。來源格式與失敗
+處理見 `docs/BRIEFING.md`。新機器沒有宣告來源時它是關的，不會因為
+裝了套件就對外連線。
+
 上面四到六步也可以一次做完：
 
 ```bash
-fb2 onboard --url <url> --persona <preset> --goal "..." \
+facebook onboard --url <url> --persona <preset> --goal "..." \
   --set limits.daily_comment_cap=20 --consent "我讀過上限與 container 清單" --live
 ```
 
@@ -96,7 +148,7 @@ step --json → answer <id> … → ok|no → ack --all
 
 - **cron / systemd / 工作排程**每幾分鐘跑一次 `step`。pacer 把節奏
   存在 queue DB，所以排程可以粗一點、不規則一點，不需要常駐行程。
-- **`fb2 watch`** 在同一個終端或服務裡一直跑，並持有鎖；
+- **`facebook watch`** 在同一個終端或服務裡一直跑，並持有鎖；
   另一個 `step` 會以 rc 1 拒絕。`--cycles N` 跑 N 輪就停，
   `--cycle-cap S` 限制一次最多睡幾秒（預設 900）。
 
@@ -141,10 +193,10 @@ step --json → answer <id> … → ok|no → ack --all
   unknown 不是 under：能看到的只是下限，不是總量，所以未批准送出
   照樣停住，理由會點名是哪裡不能判斷。
 
-`fb2 step` 停下時回 rc 2 並帶 `drain.soft_cap_parked`；audit 也記
+`facebook step` 停下時回 rc 2 並帶 `drain.soft_cap_parked`；audit 也記
 `soft_cap`。`doctor` 把共用紀錄與 `$SOC_SOFT_CAP` 列成兩項檢查
-（Facebook 25 項、PTT 24 項）。它不重判，只轉述 `ledger.describe`
-與 `ledger.soft_state`。
+（本樹範例：Facebook 27 項、PTT 27 項、Threads 26 項）。它不重判，
+只轉述 `ledger.describe` 與 `ledger.soft_state`。
 
 ## 7. 搬動部署
 
@@ -177,5 +229,5 @@ consent hash 把路徑**相對**於所屬資料夾記錄，所以搬 `state/` �
 python -m pytest -q
 ```
 
-今日是 260 項，不需要瀏覽器、網路或 PTT 帳號。
+今日是 338 項，不需要瀏覽器、網路或 PTT 帳號。
 測試就是契約：一條開始紅，是行為改變值得爭論，不是該放寬的 flaky test。

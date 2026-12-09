@@ -9,15 +9,15 @@ These six checks are the behaviour change:
 
 1. no consent record -> the deployment rehearses (patrols, gates, drafts,
    queues, paces) and clicks nothing;
-2. `fb2 consent grant` -> the same deployment starts sending, and the grant is
+2. `facebook consent grant` -> the same deployment starts sending, and the grant is
    written down;
 3. changing a guarded knob -> sends go back on hold until the difference is
    shown and accepted, and the difference is printed as
    `limits.daily_comment_cap: 40 -> 400`, not as "settings changed, ok?";
 4. a knob that cannot change what gets sent never holds a send (the ledger must
    not cry wolf, or people stop reading it);
-5. `fb2 consent revoke` -> back on rehearsal, with a timestamp and a note;
-6. `fb2 onboard` -> the setup answers in one call, and going live is still a
+5. `facebook consent revoke` -> back on rehearsal, with a timestamp and a note;
+6. `facebook onboard` -> the setup answers in one call, and going live is still a
    separate explicit decision.
 
 Every check talks to the tool the way an agent does — through the CLI — and
@@ -28,7 +28,7 @@ import json
 import time
 from pathlib import Path
 
-from conftest import Fb2, GROUP, cfg_text, pace_advance
+from conftest import Facebook, GROUP, cfg_text, pace_advance
 
 # Short enough to auto-send (gate.max_auto_len is 40 in the harness config).
 SENTENCES = [
@@ -57,7 +57,7 @@ def _fresh(**gate):
 def _gate(pay):
     """The gate the last round left behind, for the next round's advance.
 
-    `drain.pace_until` is already in the `fb2 step --json` payload (the drain
+    `drain.pace_until` is already in the `facebook step --json` payload (the drain
     embeds the pacer snapshot), so reading the pacer's schedule costs these
     helpers nothing they did not already pay.
     """
@@ -171,7 +171,7 @@ def _ledger(f):
 # ---------------------------------------------------------------- 1. rehearsal
 def test_a_fresh_deployment_patrols_drafts_and_queues_but_clicks_nothing(
         tmp_path, capsys):
-    f = Fb2(tmp_path, capsys, _fresh())
+    f = Facebook(tmp_path, capsys, _fresh())
     f.setup(consent=False)                # persona + scope, and NO agreement
     texts = iter(SENTENCES)
     _rounds(f, texts)
@@ -223,7 +223,7 @@ def test_a_fresh_deployment_patrols_drafts_and_queues_but_clicks_nothing(
     assert c["track_record"]["rehearsed"] >= 1, c["track_record"]
     human = f("consent", "show")
     assert "consent" in human.out.lower(), human
-    assert "fb2 consent grant" in human.out, human
+    assert "facebook consent grant" in human.out, human
     assert "nothing has gone out yet" in human.out, human
 
 
@@ -234,7 +234,7 @@ def test_granting_the_agreement_lets_the_work_go_out_and_writes_it_down(
     the gate held a first-time author for approval, and consent held the whole
     deployment. Agreeing does not approve anybody's comment; approving does not
     agree to the settings."""
-    f = Fb2(tmp_path, capsys, cfg_text())        # first-seen authors are held
+    f = Facebook(tmp_path, capsys, cfg_text())        # first-seen authors are held
     f.setup(consent=False)
     texts = iter(SENTENCES)
     _rounds(f, texts, 2)
@@ -257,7 +257,7 @@ def test_granting_the_agreement_lets_the_work_go_out_and_writes_it_down(
     assert newest["status"] == "done" and "no-send" not in (newest["result"] or ""), newest
 
     # the agreement is on record: one append-only line, with a note, a hash and
-    # the time, and `fb2 consent history` reads it back
+    # the time, and `facebook consent history` reads it back
     rows = _ledger(f)
     assert [r["event"] for r in rows] == ["consent_granted"], rows
     assert rows[0]["hash"] == g.json["hash"], rows
@@ -292,7 +292,7 @@ def test_granting_the_agreement_lets_the_work_go_out_and_writes_it_down(
 
 # ---------------------------------------------------- 3. a guarded change asks
 def test_raising_a_cap_asks_before_anything_else_goes_out(tmp_path, capsys):
-    f = Fb2(tmp_path, capsys, _fresh())
+    f = Facebook(tmp_path, capsys, _fresh())
     f.setup()
     texts = iter(SENTENCES)
     _rounds(f, texts, 3)
@@ -300,7 +300,7 @@ def test_raising_a_cap_asks_before_anything_else_goes_out(tmp_path, capsys):
     before = len(_sent(f))
     g = f("config", "set", "limits.daily_comment_cap", "400", json=True)
     assert g.rc == 0 and g.json["guarded"] is True, g
-    assert g.json["next"] == "fb2 consent grant", g
+    assert g.json["next"] == "facebook consent grant", g
 
     c = f.json("consent", "show")
     assert c["pending"] is True and c["dry_run"] is True, c
@@ -346,10 +346,10 @@ def test_raising_a_cap_asks_before_anything_else_goes_out(tmp_path, capsys):
     scope = [c for c in shown["changed"] if c["key"] == "state.scope"]
     assert scope, shown["changed"]
     assert scope[0]["added"] == ["pages/555666"], scope[0]
-    assert scope[0]["look"].startswith("fb2 scope list"), scope[0]
+    assert scope[0]["look"].startswith("facebook scope list"), scope[0]
     human2 = f("consent", "show")
     assert "added pages/555666" in human2.out, human2
-    assert "fb2 scope list" in human2.out, human2
+    assert "facebook scope list" in human2.out, human2
     assert f.status()["dry_run"] is True, \
         "a new container is a guarded change: the sends go back on hold"
     assert f("consent", "grant", "--note", "added the second page").rc == 0
@@ -365,7 +365,7 @@ def test_raising_a_cap_asks_before_anything_else_goes_out(tmp_path, capsys):
 # ------------------------------------------- 4. the knob that must not nag you
 def test_a_knob_that_cannot_change_what_gets_sent_never_holds_a_send(
         tmp_path, capsys):
-    f = Fb2(tmp_path, capsys, _fresh())
+    f = Facebook(tmp_path, capsys, _fresh())
     f.setup()
     texts = iter(SENTENCES)
     before = _until_sent(f, texts)
@@ -393,7 +393,7 @@ def test_a_knob_that_cannot_change_what_gets_sent_never_holds_a_send(
 
 # ----------------------------------------------------------------- 5. take it back
 def test_revoking_the_agreement_puts_it_back_on_rehearsal(tmp_path, capsys):
-    f = Fb2(tmp_path, capsys, _fresh())
+    f = Facebook(tmp_path, capsys, _fresh())
     f.setup()
     texts = iter(SENTENCES)
     _rounds(f, texts, 3)
@@ -445,7 +445,7 @@ def test_one_onboard_call_sets_the_answers_and_going_live_is_still_a_choice(
     # the harness gate shape, not the shipped one: the two-human-gate flow
     # (first contact waits for an approval, and consent waits for the operator)
     # is pinned by the grant scenario above, and this one is about onboard
-    f = Fb2(tmp_path, capsys, _fresh())
+    f = Facebook(tmp_path, capsys, _fresh())
     assert f("init").rc == 0
 
     r = f("onboard", "--url", GROUP, "--persona", "gentle_auntie",

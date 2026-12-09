@@ -44,7 +44,7 @@ def _relocate(key):
     led, _p, _prob = L.open_shared()
     led._db.execute("UPDATE identities SET config_path=?, db_path=?"
                     " WHERE deployment=?", ("/nowhere/config.toml",
-                                            "/nowhere/fb2.db", key))
+                                            "/nowhere/facebook.db", key))
     led._db.commit()
     led.close()
 
@@ -177,7 +177,7 @@ def test_a_record_that_is_not_a_database_costs_rc_one_and_a_person(fb, tmp_path,
 
 
 def test_the_three_voices_answer_and_only_the_record_is_wrapped(fb):
-    """One JSON document per run, and `fb2` re-wraps nothing."""
+    """One JSON document per run, and `facebook` re-wraps nothing."""
     fb_ = fb("ledger", json=True)
     assert fb_.rc == 0, fb_
     assert "ok" not in fb_.json and "command" not in fb_.json, fb_.json
@@ -224,6 +224,6 @@ class _GhostCfg:
 
         class _P:
             config = str(Path(folder) / "config.toml")
-            db = str(Path(folder) / "state" / "fb2.db")
+            db = str(Path(folder) / "state" / "facebook.db")
         self.paths = _P()
         self.identity = "ghost"

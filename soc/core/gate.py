@@ -16,7 +16,7 @@ and the old two-answer version had to make one word mean two things:
            does not even trust its own humans sets `[gate] allow_block_override =
            false`.
 
-fb2's built-in holds — a draft longer than `[gate] max_auto_len` (long AI essays
+facebook's built-in holds — a draft longer than `[gate] max_auto_len` (long AI essays
 are the bot tell), a sensitive-word hit, a confirmed notable author, an author on
 watch, a first-seen author (do not auto-talk to a stranger on first contact), a
 container flagged risk=high — stay core, and stay cancellable by a rule. That is
@@ -47,7 +47,7 @@ by `trace`, and mirrored into the log.
 One more property worth defending: `block` never discards anything. It stops a
 draft, and after `--force` exactly one draft. The event stays and can be answered
 again with new text, so no stranger's post is ever lost to a rule — which is the
-one thing fb2's gate has always been right about, and the reason the pipeline
+one thing facebook's gate has always been right about, and the reason the pipeline
 refusal path already returned "an answer with rc 2" rather than silence (M0's
 `pipeline_reject`, same shape, same rc).
 """

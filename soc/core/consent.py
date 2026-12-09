@@ -1,6 +1,6 @@
 """The consent ledger — the reason a fresh copy of this folder cannot send.
 
-Everything else in fb2 answers "what should I do about this?"; this module
+Everything else in facebook answers "what should I do about this?"; this module
 answers "did a person agree to the settings that are about to do it?".
 
 The rule is narrow on purpose and total in effect:
@@ -45,7 +45,7 @@ def _norm_path(value, paths):
     suite has a scenario for exactly that portability promise. An agreement that
     stored an absolute profile path would report a folder move as a guarded
     settings change, hold every send, and train the operator to wave
-    `fb2 consent grant` through without reading — which defeats the point of the
+    `facebook consent grant` through without reading — which defeats the point of the
     ledger. So a path inside the deployment's own folders is recorded relative to
     those folders; a directory the operator picked *outside* them stays verbatim,
     because pointing the browser profile somewhere else genuinely is a different
@@ -246,7 +246,7 @@ def _scope_words(was, now):
     """Before/after sentences for a scope change, plus the delta in words.
 
     Returns (before, after, added_keys, delta_sentence). The full rows - risk
-    flag, enabled, url - are one command away (`fb2 scope list`); this is the
+    flag, enabled, url - are one command away (`facebook scope list`); this is the
     sentence that makes a person want to run it. The delta is kept separate
     because the before/after strings get truncated for display, and "added
     pages/555666" is exactly the part that has to survive.
@@ -291,7 +291,7 @@ def track_record(cfg, st):
     Granting consent is really answering "may these settings click?", and the
     answer is obvious when the screen says what has already happened under them.
     A deployment that has never sent is a different decision from one that has
-    been sending for a month on the same settings, and `fb2 consent show` used
+    been sending for a month on the same settings, and `facebook consent show` used
     to read the same in both cases — which is how an operator ends up granting a
     deployment they cannot say anything about.
 
@@ -365,7 +365,7 @@ def _brief(value, cap=48):
 
 
 def state_of(cfg, st, snap=None):
-    """The verdict fb2 acts on, phrased so a human and an agent both read it
+    """The verdict facebook acts on, phrased so a human and an agent both read it
     the same way.
 
     Returns dry_run = True when the deployment must not click, plus the reason

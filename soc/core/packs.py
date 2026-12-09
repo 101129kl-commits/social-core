@@ -40,7 +40,7 @@ happened to work" is how a deployment ends up writing to the wrong site.
 Process binding: one identity = one login = one queue = one platform, so the id
 is bound once per config load (`bind`, called from `config.load`) and lookups
 after that are dictionary reads. That matters for tempo, not just tidiness: the
-entry-point scan costs 70-88 ms on this machine and the hot path runs `fb2 step
+entry-point scan costs 70-88 ms on this machine and the hot path runs `facebook step
 / answer / ok` as separate processes — the same cost that once dragged
 `gap_audit_cv` from 1.2 to 0.27 (see docs/PROTOCOL.md §7 and
 docs/KNOWN-FLAKINESS.md).
@@ -62,7 +62,7 @@ BUILTIN = {
 }
 
 # What a deployment talks to when its config says nothing. The legacy default,
-# recorded here and reported by `status` as source="default": fb2 v2 spoke
+# recorded here and reported by `status` as source="default": facebook v2 spoke
 # Facebook and every existing state DB holds Facebook-shaped keys.
 DEFAULT_ID = "facebook"
 
@@ -112,9 +112,28 @@ OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
                        # drive whatever interaction this platform offers a
                        # human, so the pack has to own them: the core used to
                        # import one platform's provider module to run them, and
-                       # (measured) a PTT deployment running `fb2 login` opened a
+                       # (measured) a PTT deployment running `facebook login` opened a
                        # Chromium window and logged into Facebook.)
-                       "tool_verbs")
+                       "tool_verbs",
+                       # The merge's A/C account modes are a Facebook fact, not
+                       # a core fact: the scraper owns a separate read profile
+                       # (A) or shares the core's browser (C). A pack that has
+                       # no scraper declares nothing, and `doctor` / `mode`
+                       # stop asking its operator about a choice that does not
+                       # exist on that platform.
+                       "account_modes",
+                       # The merge's mode C (MERGE-PLAN §4.3): the read loop is
+                       # one platform's crawler, so the phase that runs it is
+                       # the pack's. The alternative was measured, not feared:
+                       # wiring `collect` into the round first grew
+                       # `from soc.platforms.facebook.read.scraper...` inside
+                       # `soc/core/step.py`, which is ③'s argument one phase
+                       # later — a second platform with its own crawler would
+                       # then need an edit to the engine, not a manifest. Paid
+                       # by this hook: the core asks, the pack runs its loop on
+                       # the browser the core owns, and a pack with no crawler
+                       # simply does not answer.
+                       "collect_phase")
 
 
 OPTIONAL_STRS = ("voice",)      # which output accent the pack speaks (⑤)
@@ -700,7 +719,7 @@ def pace_classes(platform_id=None):
     One door for the answer, in the same shape as `knob_table`: whoever asks gets
     the pack resolved first, so a pack cannot be half-installed with half a
     pacing answer. `{}` is the honest result for a pack that ships no pace
-    classes — fb2's, and facebook's — and the core must read that as "the
+    classes — facebook's, and facebook's — and the core must read that as "the
     lognormal ruler is the whole rule", never as "no pacing".
 
     A mode the core has not been told about is not quietly mapped to something
@@ -805,7 +824,7 @@ def atoms_note():
     to say "the site will refuse this text", which is the difference between a
     draft that is refused up front and an attempt that is thrown away at submit
     time against a live account. A pack that declares neither hook is not broken
-    (fb2 got along on core holds plus its rules engine); it just has no third
+    (facebook got along on core holds plus its rules engine); it just has no third
     answer, and the operator should be able to see that instead of discovering it
     the first time the platform says no to us."""
     pid = active_id()
@@ -855,7 +874,7 @@ def tool_verbs():
     interaction this platform offers a human, and they print what that
     platform's own report contains. Before M2 the core imported a platform
     module to run them, which meant - measured - that a PTT deployment running
-    `fb2 login` opened a Chromium window and logged into Facebook.
+    `facebook login` opened a Chromium window and logged into Facebook.
 
     An entry is a callable taking (app, args) and returning
     (payload, lines, rc). The pack supplies the words and the exit code; the
@@ -877,12 +896,48 @@ def tool_verbs():
             if isinstance(k, str) and callable(v)}
 
 
+def collect_phase(spec):
+    """Run one mode C collect pass on the browser the core already owns.
+
+    A mode C round is `collect -> patrol -> drain`, and "collect" is one
+    platform's loop — its crawler, its row shape, its DB. So the question
+    ("run your read loop on this page, write your DB, and tell me what you
+    kept") goes to the pack, and what stays in the engine is what the engine
+    owns: which containers to ask for, how many per round, when to stop, and
+    how the answer is reported. `soc/core/step.py` imports no platform module
+    to get here, which is the whole point — the same reason `doctor_checks`
+    and `tool_verbs` exist.
+
+    `spec` is a plain dict the core builds: `ctx` and `page` (the shared
+    Playwright context and page from the core's own `BrowserSession` — never a
+    second browser), `topics` (`{name: [query, ...]}`), `state_root`, `plan`
+    (the resolved `AccountPlan`, which is where mode and identity come from),
+    `started_at`, `cadence_s`, and `engine` (the offline seam: a stub engine
+    from a test or a playtest harness, or None for the platform's real one).
+
+    The pack answers with a dict of its own bookkeeping (`db`, `out_dir`,
+    `posts`, `groups`, `rows_in`, `rows_kept`, `rows_rejected`, `refusal_rate`,
+    `reason_counts`, `run_id`) and raises when the pass failed: the round
+    records that and answers non-zero, so a collect that did not happen is
+    never read as a successful round. A pack that ships no collect phase
+    answers None — and the caller names that as a problem rather than
+    reporting a quiet zero, because a mode C deployment on a platform with no
+    crawler is a configuration mistake, and the no-substitution law does not
+    allow the engine to improvise somebody else's crawler.
+    """
+    m = active()
+    fn = getattr(m, "collect_phase", None)
+    if not callable(fn):
+        return None
+    return fn(spec)
+
+
 def doctor_checks(cfg):
     """The check rows the active pack asks the doctor to run, in the pack's words.
 
     This is the seam `soc/platforms/facebook/__init__.py` booked as "pack doctor
     checks", and it exists because the alternative had already shipped: the core
-    hard-coded `from soc.platforms.facebook.providers.browser import
+    hard-coded `from soc.platforms.facebook.browser import
     merged_selectors` inside `doctor.run()`, which meant every deployment on any
     platform got a Facebook row. A pack that declares no hook contributes no
     rows, which is the correct answer for a platform with no browser - the

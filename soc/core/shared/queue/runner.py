@@ -38,7 +38,7 @@ def next_pace_time(now, sample, floor_s=0.0, immediate=False):
     testable without a database, a provider or a clock: three lines inline in a
     loop are where a rule like this hides.
 
-    The floor only ever raises the wait — fb2's ruler stays fb2's ruler, and a
+    The floor only ever raises the wait — facebook's ruler stays facebook's ruler, and a
     pack that names no floor changes nothing at all. `immediate` drops the
     lognormal sample (a pack saying "this act does not ride the random clock",
     which is PTT's answer for a 發文) but keeps the floor: a site interval is not
@@ -67,14 +67,14 @@ class Runner:
         self.rng = rng or random.Random()
         self._now = now_fn
         # the platform pack's answer, asked per action kind: (floor_seconds,
-        # immediate). None keeps the old behaviour exactly, which is what fb2 and
+        # immediate). None keeps the old behaviour exactly, which is what facebook and
         # every pack without pace classes gets; passing a callable is the pack
         # speaking, not the queue deciding for it.
         self.pace_floor = pace_floor
         # the MACHINE (not a platform) hands this callable in: given one action it
         # returns None when the send may go without a person, or a reason string
         # when it may not. `None` keeps every existing caller exactly as it was,
-        # including both fb2 deployments and every test that never heard of a
+        # including both facebook deployments and every test that never heard of a
         # shared cap. It is asked per action because the answer depends on that
         # action's own payload: a send a person has approved outruns the machine's
         # soft cap, an AI-initiated one does not.
@@ -106,7 +106,7 @@ class Runner:
 
         if self.window and not self.window.allowed(now):
             # Two ways to be outside the window, and they are not the same
-            # decision. fb2 waits (the work is still its own to do later);
+            # decision. facebook waits (the work is still its own to do later);
             # PTT quiet hours hand it to a person, because PTT writes are
             # irreversible and "it is late" is exactly when a human should
             # choose. Either way the action is not marked as failed.
@@ -176,7 +176,7 @@ class Runner:
             # an identity-level pause is an ENVIRONMENT condition, not a
             # failure of this action. Burning a retry attempt on it means
             # "FB said slow down for four hours" deletes a draft that would
-            # otherwise have gone out by itself after `fb2 resume`. Same for a
+            # otherwise have gone out by itself after `facebook resume`. Same for a
             # security checkpoint: park the account, keep the work.
             until = max(e.until_ts, self._now() + 60.0)
             st.set_cooldown(self.identity, until, str(e))

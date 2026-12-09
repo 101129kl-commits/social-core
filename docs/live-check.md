@@ -37,9 +37,9 @@ playwright install chromium                     # 只有 browser provider 需要
 ## 2. init 與設定
 
 ```bash
-fb2 init
-fb2 config show
-fb2 doctor
+facebook init
+facebook config show
+facebook doctor
 ```
 
 - [ ] init 印出有順序的設定步驟，並說同意是其中一步。
@@ -51,7 +51,7 @@ fb2 doctor
 ## 3. 登入（由人做）
 
 ```bash
-fb2 login            # 開一個有畫面的視窗；人登入後按 Enter
+facebook login            # 開一個有畫面的視窗；人登入後按 Enter
 ```
 
 - [ ] profile 落在**這個部署的 `state/`**：`state/profiles/<identity>/`。
@@ -65,10 +65,10 @@ fb2 login            # 開一個有畫面的視窗；人登入後按 Enter
 ## 4. Scope 與 persona（由人決定 scope）
 
 ```bash
-fb2 scope add https://www.facebook.com/groups/<gid>/
-fb2 persona use gentle_auntie
-fb2 goal set "一句話說明這個 persona 在做什麼"
-fb2 scope list
+facebook scope add https://www.facebook.com/groups/<gid>/
+facebook persona use gentle_auntie
+facebook goal set "一句話說明這個 persona 在做什麼"
+facebook scope list
 ```
 
 - [ ] `scope list` 只有你想要的 container。scope 是空的時候，
@@ -81,14 +81,14 @@ fb2 scope list
 ## 5. 一輪讀取，什麼都不送出
 
 ```bash
-fb2 step --json
-fb2 trace e<最新的 id>
-fb2 find "你看到的一句話" --json
+facebook step --json
+facebook trace e<最新的 id>
+facebook find "你看到的一句話" --json
 ```
 
 - [ ] step rc 是 0（或 2，代表需要人；理由在 payload，不是 stack trace），
       輸出有 `DRY RUN` 那一行。
-- [ ] 讀取失敗時，訊息會點名 provider 與下一步（`run fb2 login`），
+- [ ] 讀取失敗時，訊息會點名 provider 與下一步（`run facebook login`），
       risk 也會列；失敗不能長得像「這個社團是空的」。
 - [ ] `find` 找得到剛看到的事件。若它宣告有 filter 沒套用，
       讀那段說明：某個來源沒有那個欄位，工具選擇說出來而不是忽略。
@@ -99,7 +99,7 @@ rc 對照：`0` 正常、`1` 設定／前提或鎖被持有、`2` 要人看、
 ## 6. 選擇器漂移：量，不要猜
 
 ```bash
-fb2 x-probe <社團網址或permalink>
+facebook x-probe <社團網址或permalink>
 ```
 
 - [ ] 印出瀏覽器最後落在哪（`page after: ...`）與每個 selector 的命中數，
@@ -134,11 +134,11 @@ timezone、locale 彼此一致。launch 設定已經關掉自動化旗標並固�
 ## 8. 真正排練幾天，然後再決定
 
 ```bash
-fb2 consent show
-fb2 status --json
-fb2 risk --json
-fb2 log --stream audit --since 24h
-fb2 db tables
+facebook consent show
+facebook status --json
+facebook risk --json
+facebook log --stream audit --since 24h
+facebook db tables
 ```
 
 排練是直到有人同意前的預設：巡邏、閘門、草稿、佇列、節奏都跑，
@@ -157,9 +157,9 @@ clicked，PTT 說 pushed，都不真的送出。
 ## 9. 同意並上線（由人做）
 
 ```bash
-fb2 consent show
-fb2 consent grant --note "上限讀過；只限 A 與 B 兩個 container"
-fb2 step --json
+facebook consent show
+facebook consent grant --note "上限讀過；只限 A 與 B 兩個 container"
+facebook step --json
 ```
 
 `consent grant` 是一個人對著印出來的設定同意；背後沒有模型也沒有
@@ -178,10 +178,10 @@ session。之後改到受 protection 的設定（上限、間隔、時段、週�
 ## 10. 上線後頭 48 小時
 
 ```bash
-fb2 status --json
-fb2 risk --json
-fb2 log --stream audit --since 6h --grep done
-fb2 pending && fb2 ack --all
+facebook status --json
+facebook risk --json
+facebook log --stream audit --since 6h --grep done
+facebook pending && facebook ack --all
 ```
 
 盯三件事就好：**cooldown**（why 在 finding 裡）、**unverified send**

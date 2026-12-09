@@ -2,14 +2,14 @@
 
 Two things were missing before this existed, and both bite a deployment that
 runs for a month: the raw payload of every event is kept forever, and the
-append-only JSONL streams are never trimmed — so `state/fb2.db` and
+append-only JSONL streams are never trimmed — so `state/facebook.db` and
 `state/audit.jsonl` grow without anybody deciding how much memory that costs.
 
 Retention is deliberately two knobs, not one:
 
   * `events_days` clears the raw provider payload of an OLD event but keeps
     the skeleton row (who, what, when, where, what we decided). Deleting the
-    row would break `fb2 trace`, and "what did we reply to last month?" is
+    row would break `facebook trace`, and "what did we reply to last month?" is
     the question operators actually ask.
   * `audit_days` decides how much of the send/work history is kept, which is
     what `gap_audit_cv` measures — the pacing evidence needs weeks, not years.
@@ -100,7 +100,7 @@ def over_budget(cfg):
 
 def prune(cfg, st, retention=None, why="scheduled"):
     """Do the sweeps. `retention` overrides cfg.retention for one call, which
-    is what `fb2 db prune --days` uses to rehearse a different policy."""
+    is what `facebook db prune --days` uses to rehearse a different policy."""
     r = dict(cfg.retention)
     if retention:
         r.update({k: v for k, v in dict(retention).items() if v is not None})
@@ -117,7 +117,7 @@ def prune(cfg, st, retention=None, why="scheduled"):
     # the bill is taken BEFORE the sweep. `payload_bytes` is how much raw
     # payload this prune is about to throw away; counted afterwards it came
     # back 0 every time — the payloads it was summing were already cleared —
-    # so `fb2 db prune` looked like it had freed nothing when it had just
+    # so `facebook db prune` looked like it had freed nothing when it had just
     # freed the biggest thing in the file.
     info = st.prunable(r)
     out = {"ran": True, "why": why, "day": day_str(tz=cfg.tz),
@@ -158,7 +158,7 @@ def prune_maybe(cfg, st, force=False):
 
 
 def preview(cfg, st, retention=None):
-    """What a prune WOULD do, for `fb2 db prune --dry-run`."""
+    """What a prune WOULD do, for `facebook db prune --dry-run`."""
     r = dict(cfg.retention)
     if retention:
         r.update({k: v for k, v in dict(retention).items() if v is not None})

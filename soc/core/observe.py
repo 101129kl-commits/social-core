@@ -2,7 +2,7 @@
 
 These replace the three build_dashboard*.py generators and their 60-second
 regen loop: the state is already a machine-readable JSON surface
-(`fb2 status --json`), and whoever deploys this renders it wherever they
+(`facebook status --json`), and whoever deploys this renders it wherever they
 like (Hermes card, pi chat, a terminal table). The acceptance metric for
 "does my pacing actually look human" (`gap_audit_cv`) is right there in
 the same payload, because a dashboard that cannot show the thing that
@@ -14,7 +14,7 @@ import re as _re
 import time
 from pathlib import Path
 
-from . import (atoms, config as cfg_mod, consent as consent_mod,
+from . import (atoms, briefing, config as cfg_mod, consent as consent_mod,
                dialect, flow, gate as gate_mod)
 from . import humanize, ledger, notables, notify, packs, persona, upkeep
 from .util import human_ts, jread
@@ -24,7 +24,7 @@ from .util import human_ts, jread
 def gate_snapshot(cfg):
     """The gate as a set of rules with owners, not as a verdict.
 
-    `fb2 pending` shows what happened to one draft; this shows the policy that
+    `facebook pending` shows what happened to one draft; this shows the policy that
     produced it, and it is the only place several questions get answered together:
     what the three tiers mean here, which checks exist (core's and this platform's),
     which of them a knob has switched off, and what the site itself refuses. It is
@@ -120,6 +120,11 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
         "read_stop_reason": st.kv_get("read_stop_reason"),
         "digest": {"hour": cfg.digest["hour"], "enabled": cfg.digest[
             "enabled"], "last_sent_day": st.kv_get("digest_last_day")},
+        # The scheduled background is reported in the same snapshot as the
+        # digest: both answer "what will the next draft be told", and an agent
+        # deciding whether to run a round needs the age of the background, not
+        # just its existence.
+        "briefing": briefing.snapshot(cfg, st),
         "config_problems": cfg.problems(),
         "version": __import__("soc.core").__version__,
     }
@@ -138,10 +143,10 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
     if writers:
         out["write_providers"] = writers.health()
     out["notable_summary"] = notables.summary(st)
-    # An agent calls `fb2 status` between actions, and `fb2 step` builds this
+    # An agent calls `facebook status` between actions, and `facebook step` builds this
     # payload every cycle: neither should pay for two full-table scans of the
     # stored payloads just to print a size. The exact reclaimable numbers belong
-    # to `fb2 db tables`, which is where the prune decision actually gets made.
+    # to `facebook db tables`, which is where the prune decision actually gets made.
     dbi = st.db_info(cfg.retention, exact=False)
     dbi["last_prune_day"] = st.kv_get("prune_last_day")
     forced, _size = upkeep.over_budget(cfg)
@@ -149,7 +154,7 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
     out["db"] = dbi
     cs = consent_mod.state_of(cfg, st)
     # the changed list stays out of status on purpose: a diff belongs to
-    # `fb2 consent show`, and pushing it into every status call is how a
+    # `facebook consent show`, and pushing it into every status call is how a
     # monitoring payload turns into noise nobody scrolls through
     out["consent"] = {k: v for k, v in cs.items() if k != "changed"}
     out["consent"]["changed"] = len(cs.get("changed") or [])
@@ -274,7 +279,7 @@ def _json(x):
 
 
 def _tail_hits(st, needle, lines=400, audit=False):
-    """The append-only streams live next to fb2.db (state/work.jsonl,
+    """The append-only streams live next to facebook.db (state/work.jsonl,
     state/audit.jsonl), so a trace can quote the exact log lines."""
     if not needle:
         return []
@@ -350,8 +355,8 @@ def log_view(cfg, event="", stream="audit", since_s=0.0, until_s=0.0,
         rows = [r for r in rows if str(grep).lower() in " ".join(
             str(v).lower() for v in r.values())]
     if ident:
-        # `fb2 log --id e41` is how a person carries an id over from
-        # `fb2 trace`/`find` output, where ids are written with a one-letter
+        # `facebook log --id e41` is how a person carries an id over from
+        # `facebook trace`/`find` output, where ids are written with a one-letter
         # prefix; the record itself stores the bare number, so peel the
         # prefix rather than requiring the operator to know that
         want = str(ident).strip()
@@ -515,11 +520,11 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
     forced, size = upkeep.over_budget(cfg)
     mb, cap = 1048576.0, float(cfg.retention.get("max_db_mb", 0) or 0)
     if forced:
-        out.append(f"state/fb2.db is over [retention] max_db_mb "
+        out.append(f"state/facebook.db is over [retention] max_db_mb "
                    f"({size / mb:.0f} MiB of {cap:.0f}): `%PROG% db prune "
                    f"--dry-run` shows what would go")
     elif cap and size > 0.8 * cap * mb:
-        out.append(f"state/fb2.db is at {size / mb:.0f} MiB of the "
+        out.append(f"state/facebook.db is at {size / mb:.0f} MiB of the "
                    f"{cap:.0f} MiB you allowed (`%PROG% db tables` says where it "
                    f"went, `%PROG% db prune --dry-run` says what would go)")
     if size > 8 * mb and all(int(cfg.retention.get(k, 0) or 0) == 0

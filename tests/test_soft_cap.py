@@ -323,7 +323,7 @@ def test_the_round_answers_for_a_person_in_all_three_voices(tmp_path, capsys,
     """A round that parks sends answers "a person is needed", in all three voices.
 
     Run three times on three deployments rather than inferred from one ✓, because
-    the exit code is a dialect mapping: fb2 gets rc 2 from the HUMAN tier, and so
+    the exit code is a dialect mapping: facebook gets rc 2 from the HUMAN tier, and so
     does PTT — the first draft of this check expected 1 for PTT, read
     `round_result`'s mention of rc 1 as a rule about PTT when it is a sentence about
     the BUDGET tier, and was red on my own misreading rather than on a bug.
@@ -332,15 +332,15 @@ def test_the_round_answers_for_a_person_in_all_three_voices(tmp_path, capsys,
     unwraps the voice, the *domain* dict is the round's own dictionary —
     `consent`, `drain`, `sync`, `pending_drafts` at the top level — with no
     `rc`, `error` or `reason_code` inside it. Those live in the envelope for
-    PTT/core and in the exit code for fb2 (the envelope-symmetry check in
+    PTT/core and in the exit code for facebook (the envelope-symmetry check in
     `test_core_result.py` pins all three verbs and all three voices). So the
     assertions below are about `drain` and `sync`, and the tier is asserted
     where it actually lives.
     """
     monkeypatch.setenv("SOC_SOFT_CAP", "0")
-    for entry, expect_rc in ((cli.main_fb2, 2), (cli.main_ptt, 2),
+    for entry, expect_rc in ((cli.main_facebook, 2), (cli.main_ptt, 2),
                              (cli.main_soc, 2)):
-        f = conftest.Fb2(tmp_path / entry.__name__, capsys,
+        f = conftest.Facebook(tmp_path / entry.__name__, capsys,
                          conftest.cfg_text(
                              gate_extra="hold_first_seen_author = false"))
         f.setup()
@@ -356,7 +356,7 @@ def test_the_round_answers_for_a_person_in_all_three_voices(tmp_path, capsys,
         delta = body["drain"]["queue_delta"] or {}
         assert delta.get("needs_human") == 1, (name, delta)
         # Below the envelope, the round's own dict carries no tier field:
-        # the wrapping voices put it outside `data`, fb2 in the exit code.
+        # the wrapping voices put it outside `data`, facebook in the exit code.
         own = [k for k in ("rc", "error", "reason_code") if k in body]
         assert not own, (
             "if this changed, the round's domain shape grew a tier field"

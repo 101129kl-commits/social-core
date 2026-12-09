@@ -1,7 +1,7 @@
 """Provider contracts (read side and write side) + the canonical row.
 
 A provider is a plain Python class registered in an entry-point group
-(`soc.core.readers` / `soc.core.writers` / `fb2.notifiers`); built-ins are shipped
+(`soc.core.readers` / `soc.core.writers` / `facebook.notifiers`); built-ins are shipped
 in this distribution. Nothing in the core knows what a Playwright page or
 a Graph id is — every provider must hand over, and accept, this module's
 neutral shapes:
@@ -50,7 +50,7 @@ class ReadUnavailable(ProviderError):
 
 
 class SelectorDrift(ProviderError):
-    """The provider's own locators match nothing: needs fb2 doctor/x-probe."""
+    """The provider's own locators match nothing: needs facebook doctor/x-probe."""
 
 
 class WriteUnsupported(ProviderError):

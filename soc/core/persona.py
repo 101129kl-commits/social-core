@@ -1,8 +1,8 @@
 """Personas (the voice the agent writes in) and the AI_2 job brief.
 
 A persona is a file (preset in data/presets/*.toml, or a custom one the
-agent writes with `fb2 persona new` into state/personas/). The active one
-is a kv row; `fb2 goal set` overrides the goal without touching the file.
+agent writes with `facebook persona new` into state/personas/). The active one
+is a kv row; `facebook goal set` overrides the goal without touching the file.
 The same schema as fb-tools v1 is kept, so the nine bundled presets load
 unchanged.
 
@@ -211,7 +211,7 @@ def write_persona(path, fields):
 
 
 def render_gen_prompt(p, event, container=None, notable_status="unknown",
-                      style_prompt="", attempt=1, style_hint=""):
+                      style_prompt="", attempt=1, style_hint="", briefing=""):
     voice = p.get("voice", {}) or {}
     stance = p.get("stance_map", {}) or {}
     ev = event or {}
@@ -257,6 +257,11 @@ def render_gen_prompt(p, event, container=None, notable_status="unknown",
         lines.append(f"- {t}")
     if style_prompt:
         lines.append(style_prompt.strip()[:600])
+    if briefing:
+        # Background the tool collected on a schedule, labelled as such by
+        # briefing.prompt_block. It goes last-but-one so the humanizer rules
+        # that forbid links/markdown still have the final word on shape.
+        lines.append(str(briefing).strip())
     lines.append(HUMANIZER_RULES.replace("{comment}", noun["comment"]))
     if attempt > 1 and style_hint:
         lines.append(f"(第 {attempt} 次嘗試) {style_hint}")

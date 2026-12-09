@@ -8,7 +8,7 @@ sizing and pruning the one database, and changing a setting while the knob
 registry checks the spelling and the type.
 
 Each check asserts something an operator would actually feel, not an internal:
-that `fb2 find` points at a command that works; that a filter it cannot apply
+that `facebook find` points at a command that works; that a filter it cannot apply
 is announced instead of silently mixing in unfiltered rows; that the SQL door
 cannot write; that a prune throws away the scraped blob but keeps the thread
 traceable; and that no tool ever rewrites the commented config file a human
@@ -83,7 +83,7 @@ def test_searching_finds_the_sentence_and_points_at_a_command_that_works(live):
     assert {"source", "id", "kind", "author", "container", "text", "url", "ts",
             "status", "follow"} <= set(hit), hit
     # every hit says what the next click should be, and that click works
-    assert hit["follow"] == f"fb2 trace e{row['id']}", hit
+    assert hit["follow"] == f"facebook trace e{row['id']}", hit
     t = live("trace", f"e{row['id']}", json=True)
     assert t.rc == 0, t
     assert t.json["found"] and t.json["event"]["id"] == row["id"], t.json
@@ -93,7 +93,7 @@ def test_searching_finds_the_sentence_and_points_at_a_command_that_works(live):
     h = live("find", word)
     assert f"e{row['id']}" in h.out, h
 
-    # reverse lookup: you have a link and want to know whether fb2 has ever
+    # reverse lookup: you have a link and want to know whether facebook has ever
     # seen it. The canonical row shape carries a url for exactly this.
     assert hit["url"], "events must carry a url — that is the read contract"
     again = live.json("find", hit["url"])
@@ -132,7 +132,7 @@ def test_a_filter_it_cannot_apply_is_said_out_loud_not_quietly_dropped(live):
     # nothing has been read yet, or it has, and this needle is simply not in it
     again = live("find", "zzzz-no-such-phrase", json=True)
     assert again.json["next"], again
-    assert any("fb2 " in x for x in again.json["next"]), again
+    assert any("facebook " in x for x in again.json["next"]), again
     assert "no" in empty.out.lower()
 
 
@@ -188,7 +188,7 @@ def test_the_agreement_lives_in_the_same_queryable_trail_as_the_sends(live):
 def test_db_tables_shows_the_cost_and_a_prune_keeps_the_thread_traceable(live):
     live.round()
     info = live.json("db", "tables")
-    assert info["path"].endswith("fb2.db"), info
+    assert info["path"].endswith("facebook.db"), info
     assert info["size_bytes"] > 0 and info["rows"] > 0, info
     assert info["tables"]["events"] >= 1, info
     assert info["events_with_raw"] >= 1, "the raw payload should still be kept"
@@ -304,7 +304,7 @@ def test_config_set_catches_the_typo_the_wrong_type_and_the_invented_key(fb):
     assert good.rc == 0, good
     assert good.json["after"] == 35, good
     assert good.json["guarded"] is True, good
-    assert good.json["next"] == "fb2 consent grant", good   # the brake, named
+    assert good.json["next"] == "facebook consent grant", good   # the brake, named
 
     # the value went into the machine-written layer, and the human file with
     # all its comments was not rewritten by anybody
@@ -365,7 +365,7 @@ def test_config_explain_answers_without_anybody_reading_the_source(live):
         assert len(x["why"]) > 20, (path, x)          # a sentence, not a label
         assert x["type"], (path, x)
         assert x["readers"].startswith("soc/"), (path, x)   # who reads it
-        assert x["set_command"] == f"fb2 config set {path} <value>", x
+        assert x["set_command"] == f"facebook config set {path} <value>", x
         assert x["layer"], (path, x)
     # a knob that is documented but not wired says so, instead of letting
     # somebody turn a dial that is attached to nothing
@@ -453,7 +453,7 @@ def test_notable_suggest_counts_and_quotes_but_leaves_the_verdict_to_you(live):
     # offers starts at `watch` — never at the verdict that forces a hold
     h = live("notable", "suggest", "--days", "900", "--min-hits", "1",
              "--include-known")
-    assert "fb2 notable upsert" in h.out, h
+    assert "facebook notable upsert" in h.out, h
     assert "--status watch" in h.out, h
     assert "your call" in h.out, h
 

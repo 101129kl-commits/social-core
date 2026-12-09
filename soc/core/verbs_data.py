@@ -19,7 +19,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import consent, doctor, knobs, observe, packs, upkeep
+from . import briefing, consent, doctor, knobs, observe, packs, upkeep
 from .config import load as load_config
 from .state import State
 from .util import die, fmt_table, human_ts, parse_ts, trunc
@@ -38,7 +38,7 @@ from .verbs_setup import _show
 def _since(spec, now=None):
     """'7d' / '36h' / '45m' / '2026-11-05' / '3 天前' -> an epoch.
 
-    `fb2 find --since 7d` and `fb2 log --since 36h` are the two flags an
+    `facebook find --since 7d` and `facebook log --since 36h` are the two flags an
     operator reaches for first, so accepting both spellings of "how far back"
     (a duration and a date, including the Chinese relative labels the scraped
     timestamps already use) is worth the few lines.
@@ -298,7 +298,7 @@ def cmd_db(app, a):
         return 0
     # `unknown <what> action` is the one family where the reason is certain
     # without reading the message: the verb exists, the sub-command does not, and
-    # that is "you asked wrong" in every platform's language (fb2 still exits 1,
+    # that is "you asked wrong" in every platform's language (facebook still exits 1,
     # because that is what its table says a bad argument is; a PTT caller gets the
     # rc 4 its own contract defines). A `die(str(e), 1)` next to a caught
     # exception keeps the broad reading instead: the failure arrives as prose, and
@@ -308,6 +308,54 @@ def cmd_db(app, a):
 
 
 # ------------------------------------------------------------------- config
+def cmd_briefing(app, a):
+    """The scheduled background: what is collected, how fresh, and the exact
+    block a drafting model will see."""
+    if a.action == "refresh":
+        out = briefing.refresh(app.cfg, app.st, force=bool(a.all))
+        lines = []
+        if not out["enabled"]:
+            lines.append("[briefing] enabled = false: nothing was fetched "
+                         "(`@PROG@ config set briefing.enabled true`)")
+        elif out["skipped"] == ["no sources configured"]:
+            lines.append("[briefing] enabled but no [[briefing.source]] is "
+                         "configured; add one in config.toml")
+        elif not out["refreshed"] and not out["errors"]:
+            lines.append("nothing was due; --all fetches every source now")
+        for name in out["refreshed"]:
+            lines.append(f"refreshed {name}")
+        for err in out["errors"]:
+            lines.append(f"FAILED {err}")
+        if out["enabled"]:
+            nxt = out.get("next_due_s")
+            lines.append(f"{out['items']} fresh item(s) in the prompt window; "
+                         + ("next source due now" if nxt == 0 else
+                            f"next due in {int(nxt or 0)}s"))
+        _show(a, out, *lines)
+        return 0 if not out["errors"] else 1
+    snap = briefing.show(app.cfg, app.st)
+    src_rows = [{"source": s["name"], "kind": s["kind"],
+                 "last ok": human_ts(s["last_ok"], app.cfg.tz)[:16]
+                 if s["last_ok"] else "never",
+                 "items": s["last_items"], "new": s["last_new"],
+                 "error": trunc(s["last_error"], 60)} for s in snap["sources"]]
+    item_rows = [{"age": f"{i['age_h']:.1f}h", "source": i["source"],
+                  "title": trunc(i["title"], 70)} for i in snap["items"]]
+    lines = [f"[briefing] enabled = {str(snap['enabled']).lower()}; refresh "
+             f"every {int(snap['refresh_every_s'])}s, ttl "
+             f"{int(snap['ttl_s'])}s, at most {snap['max_items']} item(s) / "
+             f"{snap['max_chars']} chars per prompt",
+             (f"next refresh in {int(snap['next_due_s'] or 0)}s"
+              if snap["enabled"] else
+              "collection is off: drafts are told there is no background"),
+             fmt_table(src_rows) or "(no [[briefing.source]] configured)",
+             fmt_table(item_rows) or "(no fresh item inside ttl_s)",
+             "--- the prompt block drafts receive ---",
+             snap["prompt"] or "(empty: briefing is off)"]
+    _show(a, snap, *lines)
+    return 0
+
+
 def cmd_config(app, a):
     """Read, change, and explain the settings — with the registry checking
     the spelling and the type."""
@@ -404,7 +452,7 @@ def cmd_config(app, a):
         # The file has changed, so the answer to "where does this value come
         # from now?" has to be read from the file, not from the settings this
         # process loaded before the edit. Reporting it from the stale snapshot
-        # made `fb2 config unset` claim the value still came from local.toml
+        # made `facebook config unset` claim the value still came from local.toml
         # and quote the number it had just deleted.
         fresh = cfg.reload()
         _show(a, {"unset": path,
@@ -429,7 +477,7 @@ def cmd_config(app, a):
             entry = knobs.describe(section, key)
             value = knobs.current(cfg, section, key)
             default = entry["default"]
-            # "Differs from what fb2 ships" used to mean "this key appears in a
+            # "Differs from what facebook ships" used to mean "this key appears in a
             # file", which listed `identity = personal-1` against the default
             # `personal-1` as if it were a change. A setting differs only if the
             # value in use differs; which file put it there is a separate fact,
@@ -465,7 +513,7 @@ def _all_documented():
     failure ③ found four times over and wrote a one-line anti-drift comment for:
     the section missing from a derived list is always the one being added. Two
     sections were missing here — `[platform]` (added in ③) and `[output]` (added
-    in ⑤) — so `fb2 config show`, the verb whose whole job is "every knob with its
+    in ⑤) — so `facebook config show`, the verb whose whole job is "every knob with its
     value, its default and where that value comes from", could not see which
     platform a deployment talks to or which accent it answers in. An operator who
     wanted either fact had to already know the key name and `explain` it, which is
@@ -861,6 +909,18 @@ def register(sub, common):
                                "know the invariants")
     p.add_argument("query", nargs="+")
     dp.set_defaults(func=cmd_db)
+
+    bp = sub.add_parser("briefing", parents=[common],
+                        help="the scheduled background drafts read: sources, "
+                             "freshness, items and the exact prompt block")
+    bsub = bp.add_subparsers(dest="action", required=True)
+    nsub(bsub, "show", help="sources, freshness, items and the prompt block "
+                            "a drafting model will see")
+    p = nsub(bsub, "refresh", help="fetch every due source now (one plain GET "
+                                   "each; failures are reported per source)")
+    p.add_argument("--all", action="store_true",
+                   help="ignore refresh_every_s and fetch every enabled source")
+    bp.set_defaults(func=cmd_briefing)
 
     cp = sub.add_parser("config", parents=[common], help="read, change and "
                         "explain settings through the knob registry "

@@ -6,9 +6,9 @@ In the deployed shape the supervising agent already has a channel it trusts
 
   * a notification is a row (state) — it is never lost, and an undelivered
     one comes back next round instead of vanishing;
-  * `fb2 step --json` hands the pending ones to the agent, and the agent
-    calls `fb2 ack <id...>` (or `--all`) once it has delivered them;
-  * notify providers are pluggable anyway (`fb2.notifiers`): "stdout"
+  * `facebook step --json` hands the pending ones to the agent, and the agent
+    calls `facebook ack <id...>` (or `--all`) once it has delivered them;
+  * notify providers are pluggable anyway (`facebook.notifiers`): "stdout"
     prints the NOTIFY| line for an operator watching the terminal, and a
     third-party adapter (LINE/Discord) can deliver itself and mark acked.
 

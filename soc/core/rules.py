@@ -4,7 +4,7 @@ The old project had a separate policy.toml DSL file; here the same idea
 lives in the one config file as ordered rules. First rule whose atoms all
 match wins and may short-circuit the gate, force a verdict, or require a
 notification. Rule hits are recorded on the event/draft and shown in
-`fb2 trace` — a policy override is never silent.
+`facebook trace` — a policy override is never silent.
 
 Atoms (all cheap, deterministic facts about the situation):
   sensitive_word          word from data/sensitive_words.txt in event or draft

@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""M0.1 port: fb2 (D:/fb-tools-2) -> soc (D:/social-core), behaviour unchanged.
+"""M0.1 port: facebook (D:/fb-tools-2) -> soc (D:/social-core), behaviour unchanged.
+
+Historical tool, kept for provenance. It produced the M0 layout; the current
+tree has since split every real platform into `read/`, `write/` and `process/`,
+added the `threads` pack, and removed the legacy entry-point groups from the
+registry. Do **not** run this against the merged tree: its embedded registry
+block and provider specs describe the old layout. The live layout is the one in
+`pyproject.toml`, and `tests/test_platform_layers.py` enforces it.
 
 This is deliberately a *mechanical* move: copy the engine into soc/core, move the
 Facebook-shaped providers into soc/platforms/facebook, move the test/fixture
@@ -23,7 +30,7 @@ SRC = Path("D:/fb-tools-2")
 DST = Path("D:/social-core")
 
 # ---------------------------------------------------------------- file sets
-CORE_TOP = [                      # fb2/*.py -> soc/core/*.py
+CORE_TOP = [                      # facebook/*.py -> soc/core/*.py
     "__init__.py", "__main__.py", "cli.py", "config.py", "consent.py",
     "containers.py", "doctor.py", "flow.py", "gate.py", "humanize.py",
     "knobs.py", "lock.py", "notables.py", "notify.py", "observe.py",
@@ -31,8 +38,8 @@ CORE_TOP = [                      # fb2/*.py -> soc/core/*.py
     "rules.py", "scout.py", "state.py", "step.py", "upkeep.py", "util.py",
     "verbs_data.py", "verbs_setup.py", "writers.py",
 ]
-CORE_SHARED = ["shared"]          # fb2/shared/** -> soc/core/shared/**
-PACK_FACEBOOK = [                 # fb2/providers/{browser,api} -> pack
+CORE_SHARED = ["shared"]          # facebook/shared/** -> soc/core/shared/**
+PACK_FACEBOOK = [                 # facebook/providers/{browser,api} -> pack
     "providers/browser", "providers/api",
 ]
 PACK_FAKE = [                     # fixture/row-import providers -> pack
@@ -60,19 +67,19 @@ def rel_files(dirpath: Path):
 
 def dst_path(rel_src: str) -> Path:
     """Map a repo-relative source path (under D:/fb-tools-2) to its new home."""
-    if rel_src.startswith("fb2/shared/"):
-        return DST / "soc/core" / rel_src[len("fb2/"):]
-    if rel_src.startswith("fb2/providers/browser") or \
-       rel_src.startswith("fb2/providers/api"):
-        return DST / "soc/platforms/facebook" / rel_src[len("fb2/"):]
-    if rel_src == "fb2/providers/fake.py":
+    if rel_src.startswith("facebook/shared/"):
+        return DST / "soc/core" / rel_src[len("facebook/"):]
+    if rel_src.startswith("facebook/providers/browser") or \
+       rel_src.startswith("facebook/providers/api"):
+        return DST / "soc/platforms/facebook" / rel_src[len("facebook/"):]
+    if rel_src == "facebook/providers/fake.py":
         return DST / "soc/platforms/fake/providers.py"
-    if rel_src == "fb2/providers/file_import.py":
+    if rel_src == "facebook/providers/file_import.py":
         return DST / "soc/platforms/fake/file_import.py"
-    if rel_src.startswith("fb2/providers/"):
-        return DST / "soc/core" / rel_src[len("fb2/"):]
-    if rel_src.startswith("fb2/"):
-        return DST / "soc/core" / rel_src[len("fb2/"):]
+    if rel_src.startswith("facebook/providers/"):
+        return DST / "soc/core" / rel_src[len("facebook/"):]
+    if rel_src.startswith("facebook/"):
+        return DST / "soc/core" / rel_src[len("facebook/"):]
     if rel_src.startswith("tests/"):
         return DST / rel_src
     return DST / rel_src
@@ -83,19 +90,19 @@ def copy_plan():
     """(source_repo_rel, dst) pairs for everything we port."""
     pairs = []
     for name in CORE_TOP:
-        pairs.append((f"fb2/{name}", dst_path(f"fb2/{name}")))
+        pairs.append((f"facebook/{name}", dst_path(f"facebook/{name}")))
     for d in CORE_SHARED:
-        for rf in rel_files(SRC / "fb2" / d):
-            pairs.append((f"fb2/{d}/{rf.as_posix()}",
-                          dst_path(f"fb2/{d}/{rf.as_posix()}")))
+        for rf in rel_files(SRC / "facebook" / d):
+            pairs.append((f"facebook/{d}/{rf.as_posix()}",
+                          dst_path(f"facebook/{d}/{rf.as_posix()}")))
     for d in PACK_FACEBOOK:
-        for rf in rel_files(SRC / "fb2" / d):
-            pairs.append((f"fb2/{d}/{rf.as_posix()}",
-                          dst_path(f"fb2/{d}/{rf.as_posix()}")))
+        for rf in rel_files(SRC / "facebook" / d):
+            pairs.append((f"facebook/{d}/{rf.as_posix()}",
+                          dst_path(f"facebook/{d}/{rf.as_posix()}")))
     for f in PACK_FAKE:
-        pairs.append((f"fb2/{f}", dst_path(f"fb2/{f}")))
+        pairs.append((f"facebook/{f}", dst_path(f"facebook/{f}")))
     for f in CORE_PROVIDERS:
-        pairs.append((f"fb2/{f}", dst_path(f"fb2/{f}")))
+        pairs.append((f"facebook/{f}", dst_path(f"facebook/{f}")))
     # the offline suite moves with the code: same acceptance contract, new names
     for rf in rel_files(SRC / "tests"):
         pairs.append((f"tests/{rf.as_posix()}", dst_path(f"tests/{rf.as_posix()}")))
@@ -119,8 +126,8 @@ def copy_plan():
 
 
 # ------------------------------------------------------------ import rewrites
-# core module names, used to rewrite `fb2.<mod>` dotted refs (the alternation
-# deliberately omits "db", so the filename literal `fb2.db` survives)
+# core module names, used to rewrite `facebook.<mod>` dotted refs (the alternation
+# deliberately omits "db", so the filename literal `facebook.db` survives)
 CORE_MODS = (
     "__main__|cli|config|consent|containers|doctor|flow|gate|humanize|knobs|"
     "lock|notables|notify|observe|pacer|paths|persona|readers|refusals|rules|"
@@ -129,47 +136,47 @@ CORE_MODS = (
 )
 RULES_ALL = [
     # dotted module refs first (longest/most specific)
-    (r"(?<![\w.\-])fb2\.providers\.browser\b", "soc.platforms.facebook.providers.browser"),
-    (r"(?<![\w.\-])fb2\.providers\.api\b", "soc.platforms.facebook.providers.api"),
-    (r"(?<![\w.\-])fb2\.providers\.fake\b", "soc.platforms.fake.providers"),
-    (r"(?<![\w.\-])fb2\.providers\.file_import\b", "soc.platforms.fake.file_import"),
+    (r"(?<![\w.\-])facebook\.providers\.browser\b", "soc.platforms.facebook.providers.browser"),
+    (r"(?<![\w.\-])facebook\.providers\.api\b", "soc.platforms.facebook.providers.api"),
+    (r"(?<![\w.\-])facebook\.providers\.fake\b", "soc.platforms.fake.providers"),
+    (r"(?<![\w.\-])facebook\.providers\.file_import\b", "soc.platforms.fake.file_import"),
     # NOTE: the replacement must use a group reference, not `\0` -- in a re.sub
     # replacement `\0` is an *octal escape* (a NUL byte), which is how four files
     # briefly grew a \x00 and pytest died with "cannot contain null bytes".
-    (r"(?<![\w.\-])fb2\.providers\.(base|rowmap)\b", r"soc.core.providers.\1"),
+    (r"(?<![\w.\-])facebook\.providers\.(base|rowmap)\b", r"soc.core.providers.\1"),
     # relative imports inside core that reach a provider that now lives in a pack
     (r"(?m)^(\s*)from \.providers\.browser\b", r"\1from soc.platforms.facebook.providers.browser"),
     (r"(?m)^(\s*)from \.providers\.api\b", r"\1from soc.platforms.facebook.providers.api"),
-    # `from fb2 import x` / `import fb2`
-    (r"(?m)^(\s*)from fb2 import ", r"\1from soc.core import "),
-    (r"(?m)^(\s*)import fb2\b", r"\1import soc.core as fb2"),
+    # `from facebook import x` / `import facebook`
+    (r"(?m)^(\s*)from facebook import ", r"\1from soc.core import "),
+    (r"(?m)^(\s*)import facebook\b", r"\1import soc.core as facebook"),
     # remaining dotted refs to core modules
-    (rf"(?<![\w.\-])fb2\.({CORE_MODS})\b", r"soc.core.\1"),
-    # remaining bare `fb2` used as a package (e.g. `fb2.cli:main` in metadata/doc
-    # strings, `fb2/__init__.py`-style specs) -- module-path style comes next
-    (r"(?<![\w.\-])fb2\.providers\b", "soc.core.providers"),
-    # a module name hidden in a string: `__import__("fb2")` survived every
+    (rf"(?<![\w.\-])facebook\.({CORE_MODS})\b", r"soc.core.\1"),
+    # remaining bare `facebook` used as a package (e.g. `facebook.cli:main` in metadata/doc
+    # strings, `facebook/__init__.py`-style specs) -- module-path style comes next
+    (r"(?<![\w.\-])facebook\.providers\b", "soc.core.providers"),
+    # a module name hidden in a string: `__import__("facebook")` survived every
     # dotted-name rule, so it gets its own
-    (r'__import__\("fb2"\)', '__import__("soc.core")'),
+    (r'__import__\("facebook"\)', '__import__("soc.core")'),
     # NOTE: no word boundary here on purpose. In the test the debug label is also
-    # printed as part of an f-string that begins `"\nFB2_PACING_DEBUG ..."`, and
+    # printed as part of an f-string that begins `"\nFACEBOOK_PACING_DEBUG ..."`, and
     # `\b` does not match between `n` and `F` (both word characters) -- that is how
-    # the variable got renamed while the printed hint still said FB2_.
-    (r"FB2_PACING_DEBUG", "SOC_PACING_DEBUG"),
-    (r"\$FB2_HOME\b", "$SOC_HOME"),
+    # the variable got renamed while the printed hint still said FACEBOOK_.
+    (r"FACEBOOK_PACING_DEBUG", "SOC_PACING_DEBUG"),
+    (r"\$FACEBOOK_HOME\b", "$SOC_HOME"),
     # the inherited suite asserts "config explain must name a real module, not a
     # label" by checking the path prefix; the prefix is the thing that legitimately
     # changed in this port, so the assertion follows the new tree (soc/ covers the
     # core and every pack).
-    (r'startswith\("fb2/"\)', 'startswith("soc/")'),
+    (r'startswith\("facebook/"\)', 'startswith("soc/")'),
     # path-style labels (knobs' "which module reads it", doc comments)
-    (r"fb2/providers/browser", "soc/platforms/facebook/providers/browser"),
-    (r"fb2/providers/api", "soc/platforms/facebook/providers/api"),
-    (r"fb2/providers/fake\.py", "soc/platforms/fake/providers.py"),
-    (r"fb2/providers/file_import\.py", "soc/platforms/fake/file_import.py"),
-    (r"(?<![\w.\-/])fb2/shared\b", "soc/core/shared"),
-    (r"(?<![\w.\-/])fb2/([a-z_]+\.py)", r"soc/core/\1"),
-    # the `fb2.providers.(base|rowmap)` rule above left a doubled prefix; fix it
+    (r"facebook/providers/browser", "soc/platforms/facebook/providers/browser"),
+    (r"facebook/providers/api", "soc/platforms/facebook/providers/api"),
+    (r"facebook/providers/fake\.py", "soc/platforms/fake/providers.py"),
+    (r"facebook/providers/file_import\.py", "soc/platforms/fake/file_import.py"),
+    (r"(?<![\w.\-/])facebook/shared\b", "soc/core/shared"),
+    (r"(?<![\w.\-/])facebook/([a-z_]+\.py)", r"soc/core/\1"),
+    # the `facebook.providers.(base|rowmap)` rule above left a doubled prefix; fix it
     (r"soc\.core\.providers\.soc\.core\.providers\.", "soc.core.providers."),
 ]
 # providers that moved into a pack: their cross-boundary relative imports become
@@ -213,8 +220,8 @@ REGISTRY_BLOCK = '''GROUP = {"read": "soc.readers", "write": "soc.writers",
 # The distribution this repo grew out of published these group names; a
 # third-party provider installed against the old name keeps working (a name
 # found in both spells itself once, and the new group wins).
-LEGACY_GROUPS = {"read": "fb2.readers", "write": "fb2.writers",
-                 "notify": "fb2.notifiers"}
+LEGACY_GROUPS = {"read": "facebook.readers", "write": "facebook.writers",
+                 "notify": "facebook.notifiers"}
 
 # Providers live in platform packs now: the core knows the *names* it ships
 # with, never what a Playwright page or a Graph id is.
@@ -239,9 +246,9 @@ BUILTIN = {
 
 PATHS_ROOT = '''def _repo_root():
     """The deployment is a folder: repo root = this package's great-parent.
-    SOC_HOME wins; FB2_HOME is still honoured so an existing deployment keeps
+    SOC_HOME wins; FACEBOOK_HOME is still honoured so an existing deployment keeps
     working while it moves."""
-    for var in ("SOC_HOME", "FB2_HOME"):
+    for var in ("SOC_HOME", "FACEBOOK_HOME"):
         env = os.environ.get(var)
         if env:
             return Path(env).resolve()
@@ -308,7 +315,7 @@ PATCHES = {
     ],
     "soc/core/paths.py": [(
         '''def _repo_root():
-    env = os.environ.get("FB2_HOME")
+    env = os.environ.get("FACEBOOK_HOME")
     return Path(env).resolve() if env else Path(__file__).resolve().parents[1]''',
         PATHS_ROOT.strip() + '''
 
@@ -322,17 +329,17 @@ def platform_state(state_root: Path, platform: str) -> Path:
     return p'''),
     # the module docstring still described the old depth (parents[1]) and the
     # old env var; `replace_once` keeps that honest rather than stale
-    ('''repo root = this package's parent (override with FB2_HOME, --config or
+    ('''repo root = this package's parent (override with FACEBOOK_HOME, --config or
 --state). Copying the repo to another machine therefore needs no edits.''',
      '''repo root = the folder holding the `soc` package (override with SOC_HOME,
-the legacy FB2_HOME, --config or --state). Copying the repo to another machine
+the legacy FACEBOOK_HOME, --config or --state). Copying the repo to another machine
 therefore needs no edits.''')],
     "soc/core/config.py": [(
-        "# FB2_HOME relocates runtime data; resolve() is repo-relative",
-        "# SOC_HOME (or the legacy FB2_HOME) relocates runtime data; "
+        "# FACEBOOK_HOME relocates runtime data; resolve() is repo-relative",
+        "# SOC_HOME (or the legacy FACEBOOK_HOME) relocates runtime data; "
         "resolve() is repo-relative")],
-    # knobs.py's module labels are path-style by convention (PACE = "fb2/pacer.py"),
-    # so the generic fb2/ -> soc/core/ and fb2/providers/browser -> pack rules
+    # knobs.py's module labels are path-style by convention (PACE = "facebook/pacer.py"),
+    # so the generic facebook/ -> soc/core/ and facebook/providers/browser -> pack rules
     # already produce the right label there; nothing hand-written needed.
 }
 
@@ -354,7 +361,7 @@ through work orders (the brain lives outside the tool), and send replies back
 through the paced queue. State is isolated per platform, with one small shared
 ledger for identity, consent grants and the cross-platform daily total.
 
-The first cut is a port of fb2 v2.0.0 (docs/PLAN-v3.md); PTT lands in M1.
+The first cut is a port of facebook v2.0.0 (docs/PLAN-v3.md); PTT lands in M1.
 See docs/DEFERRED-NEXT-ROUND.md for what this round deliberately left out.
 """
 
@@ -373,7 +380,7 @@ __version__ = "3.0.0.dev0"
     "soc/core/__main__.py": '''"""`python -m soc.core` — the same CLI, without installing a console script.
 
 A deployment that has not run `pip install -e .` yet (a fresh VM, a copied
-folder) still has to be able to say `doctor`. argparse's prog name stays `fb2`
+folder) still has to be able to say `doctor`. argparse's prog name stays `facebook`
 either way, so the two spellings stay interchangeable in the docs until the
 platform-scoped names land (M2).
 """
@@ -403,11 +410,11 @@ BUILTIN = {
 }
 GROUP = "soc.platforms"
 
-# M0.1 shipped the engine (port of fb2 v2.0.0). These are the milestones this
+# M0.1 shipped the engine (port of facebook v2.0.0). These are the milestones this
 # tree is being built in -- see docs/PLAN-v3.md, kept here so `import soc` and
 # the CLIs can say where the build is.
 MILESTONES = {
-    "M0.1": "port fb2 into soc/core + packs, 59 offline checks green",
+    "M0.1": "port facebook into soc/core + packs, 59 offline checks green",
     "M0.2": "seams: per-kind caps, window wrap, container_key, 3-tier gate, "
             "CoreResult + dialect, config namespaces",
     "M1": "ptt pack: ingest -> work orders -> PyPtt writer with read-back",
@@ -419,7 +426,7 @@ MILESTONES = {
 ''',
     "soc/platforms/facebook/__init__.py": '''"""Facebook pack (arrives in M2). M0.1 only parks the providers here.
 
-The provider implementations below are the ones fb2 shipped (browser + Graph
+The provider implementations below are the ones facebook shipped (browser + Graph
 API). The pack manifest (capabilities, prompt, gate atoms, person statuses,
 pace classes, presentation/verbs, doctor checks) is M2's job; until then the
 core keeps calling providers by name through soc.core.providers.
@@ -480,12 +487,12 @@ facebook = ["playwright>=1.40"]
 ptt = ["PyPtt==2.3.19"]
 test = ["pytest>=7"]
 
-# One console script per platform voice (docs/PLAN-v3.md): `fb2` keeps the
+# One console script per platform voice (docs/PLAN-v3.md): `facebook` keeps the
 # 28 verbs and rc 0/1/2/5, `ptt` keeps its 21 subcommands and rc 0/1/2/3/4,
 # `soc` reads the shared cross-platform ledger. `ptt`/`soc` appear when their
 # milestones land (M1/M3); declaring them now would break `pip install -e .`.
 [project.scripts]
-fb2 = "soc.core.cli:main"
+facebook = "soc.core.cli:main"
 
 # A pack registers one name in "soc.platforms"; a third party can also add a
 # reader/writer to an existing platform by registering in the same groups the
@@ -524,19 +531,19 @@ pythonpath = ["."]
 
 README = '''# social-core — 平台中立核心 + 三段式平台 pack（开发中）
 
-把 `D:/fb-tools-2`（fb2 v2.0.0）与 `D:/ptt-skill`（PTT skill 0.1.0）拆成
+把 `D:/fb-tools-2`（facebook v2.0.0）与 `D:/ptt-skill`（PTT skill 0.1.0）拆成
 **一个确定性核心**加 **N 個平台 pack**。每個平台只負責三件事:
 **① 抓內容 → ② 用 work order 準備回覆(大脑在工具外面)→ ③ 透過排程佇列傳回平台**。
 
 - 實作契約:`docs/PLAN-v3.md`（decision-complete;範圍外的东西在
   `docs/DEFERRED-NEXT-ROUND.md`）
-- 繼承下來的行為契約:`docs/PROTOCOL.md`（fb2 的 8 步一輪、28 動詞、rc 0/1/2/5）
+- 繼承下來的行為契約:`docs/PROTOCOL.md`（facebook 的 8 步一輪、28 動詞、rc 0/1/2/5）
 - 舊的兩顆樹(`D:/fb-tools-2`、`D:/ptt-skill`)依計畫**凍結不改**,只当參考。
 
 ## 目前進度（`python -c "import soc.platforms as p; print(p.MILESTONES['M0.1'])"`）
 | 里程碑 | 內容 | 狀態 |
 |---|---|---|
-| M0.1 | fb2 引擎搬進 `soc/core`、providers 進 packs、import/entry-points 改路徑 | 本輪 |
+| M0.1 | facebook 引擎搬進 `soc/core`、providers 進 packs、import/entry-points 改路徑 | 本輪 |
 | M0.2 | 縫隙:per-kind 額度、跨午夜視窗、`container_key()` 外化、gate 三档、`CoreResult`+dialect、config 命名空間 | 待做 |
 | M1 | PTT pack（抓取 → triage/gen → PyPtt 寫入 + 回讀驗證） | 待做 |
 | M2 | Facebook pack（providers/scope/notables/consent/persona） | 待做 |
@@ -546,9 +553,9 @@ README = '''# social-core — 平台中立核心 + 三段式平台 pack（开发
 
 ## 現在能跑什麼
 ```bash
-python -m pytest -q                 # 59 項離線檢查（fb2 的原收殘不動）
+python -m pytest -q                 # 59 項離線檢查（facebook 的原收殘不動）
 python -m soc.core doctor --json    # 免安裝、離線:缺什麼列什麼
-pip install -e .                    # 裝好後才有 `fb2` 這支指令
+pip install -e .                    # 裝好後才有 `facebook` 這支指令
 ```
 
 ## 隔離模型（已定,勿動）
@@ -566,7 +573,7 @@ def write_text(p: Path, text: str):
 
 
 def main():
-    if not (SRC / "fb2").is_dir():
+    if not (SRC / "facebook").is_dir():
         raise SystemExit(f"source tree not found: {SRC}")
     DST.mkdir(parents=True, exist_ok=True)
 
@@ -592,14 +599,14 @@ def main():
                 text = patch_registry(text)
                 text = patch_entry_points_lookup(text)
         if dst.suffix == ".toml" and dst.name == "config.toml":
-            text = rewrite(text, [(r"fb2/providers/browser",
+            text = rewrite(text, [(r"facebook/providers/browser",
                                    "soc/platforms/facebook/providers/browser")])
         write_text(dst, text)
         moved += 1
 
     for rel, text in NEW_FILES.items():
         write_text(DST / rel, text)
-    # this tree's README is the build status; the inherited fb2 READMEs become
+    # this tree's README is the build status; the inherited facebook READMEs become
     # legacy docs (their language links point at each other, keep the pair)
     write_text(DST / "README.md", README)
     for rel, out in (("README.md", "docs/legacy-fb2-README.md"),
@@ -611,7 +618,7 @@ def main():
             if out.endswith(".md") and "legacy" in out:
                 p = DST / out
                 t = p.read_text(encoding="utf-8")
-                note = ("> **歷史文件**:這是 `D:/fb-tools-2`(fb2 v2.0.0)的原始 "
+                note = ("> **歷史文件**:這是 `D:/fb-tools-2`(facebook v2.0.0)的原始 "
                         "README,原樣搬進 `docs/`,只改模組路徑。現行入口與進度見 "
                         "repo 根目錄的 `README.md`,實作契約見 `docs/PLAN-v3.md`。\n\n")
                 lines = t.split("\n")
@@ -621,14 +628,14 @@ def main():
 
     # sanity: nothing in the new tree may still mention the old package path
     leftovers = []
-    allowed = ("fb2.readers", "fb2.writers", "fb2.notifiers")  # legacy EP groups
+    allowed = ("facebook.readers", "facebook.writers", "facebook.notifiers")  # legacy EP groups
     for p in DST.rglob("*.py"):
         if any(part in SKIP_DIRS for part in p.parts) or \
            p.relative_to(DST).parts[0] == "tools":   # this script names the old paths
             continue
         t = p.read_text(encoding="utf-8")
-        for m in re.finditer(r"(?<![\w.\-])(?:fb2\.(?:" + CORE_MODS +
-                             r")\b|from fb2\b|import fb2\b)", t):
+        for m in re.finditer(r"(?<![\w.\-])(?:facebook\.(?:" + CORE_MODS +
+                             r")\b|from facebook\b|import facebook\b)", t):
             if m.group(0) in allowed:
                 continue
             leftovers.append(f"{p.relative_to(DST)}: {m.group(0)}")

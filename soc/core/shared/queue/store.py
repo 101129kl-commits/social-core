@@ -171,7 +171,7 @@ class Store:
     def cooldown_reason(self, identity):
         """WHY the identity is parked. set_cooldown keeps [until, reason];
         without this accessor the reason is written and then thrown away, and
-        `fb2 status` can only say "cooldown until <ts>" — which cannot tell a
+        `facebook status` can only say "cooldown until <ts>" — which cannot tell a
         block banner apart from a security checkpoint, and those two need
         different human actions."""
         v = self._meta_get(f"{identity}:cooldown")

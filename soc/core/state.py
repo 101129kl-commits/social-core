@@ -1,4 +1,4 @@
-"""One SQLite file for everything the tool remembers (state/fb2.db).
+"""One SQLite file for everything the tool remembers (state/facebook.db).
 
 The old tree kept state in three directories and two queue.db files, and
 `fbarmy trace`/`sync` had to open the route's DB read-only to learn what
@@ -62,6 +62,16 @@ CREATE TABLE IF NOT EXISTS notifications(
 CREATE INDEX IF NOT EXISTS idx_not_status ON notifications(status);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT,
   updated_at REAL);
+CREATE TABLE IF NOT EXISTS briefing_items(
+  id INTEGER PRIMARY KEY, source TEXT NOT NULL, item_key TEXT NOT NULL,
+  title TEXT, url TEXT, summary TEXT, published_at REAL DEFAULT 0,
+  first_seen_at REAL, last_seen_at REAL, weight REAL DEFAULT 1.0,
+  raw_json TEXT, UNIQUE(source, item_key));
+CREATE INDEX IF NOT EXISTS idx_brief_seen ON briefing_items(last_seen_at);
+CREATE TABLE IF NOT EXISTS briefing_sources(
+  name TEXT PRIMARY KEY, kind TEXT, url TEXT, last_attempt REAL DEFAULT 0,
+  last_ok REAL DEFAULT 0, last_error TEXT DEFAULT '', last_items INTEGER
+  DEFAULT 0, last_new INTEGER DEFAULT 0);
 """
 
 def _confirmed_statuses():
@@ -73,7 +83,7 @@ def _confirmed_statuses():
 
 def _notable_row_map(row):
     """One mapping from a spreadsheet/JSONL row to a notable row, used by
-    both the seed loader and `fb2 notable import`.
+    both the seed loader and `facebook notable import`.
 
     Kept as one function because the bug this replaces was two loaders with
     two ideas about the column names: the shipped seed wrote `profile_url`
@@ -565,7 +575,7 @@ class State:
 
         The caller promises "deleting a name nobody researched is an error",
         and until now it got that promise backwards: this function returned
-        None, so `fb2 notable delete` reported "no notable named X" *after*
+        None, so `facebook notable delete` reported "no notable named X" *after*
         deleting X. An operator who believed the error either gave up (the
         safety net stays on a person who is not one) or ran the delete twice
         and got a different answer for the same question.
@@ -584,7 +594,7 @@ class State:
         when either id is unknown or they are the same row.
 
         Same class of bug as delete_notable: the verb tested the return value
-        of a function that returned None, so `fb2 notable merge` always said
+        of a function that returned None, so `facebook notable merge` always said
         "both record ids must exist" and exited 1 — while the UPDATE and the
         DELETE had already run. FB gives a person several display names, so
         this is the verb that keeps the safety net from researching the same
@@ -615,7 +625,7 @@ class State:
 
         Two column spellings are accepted on purpose. The shipped
         data/notables_seed.csv uses `profile_url`/`evidence_urls`/`notes`,
-        while the canonical row shape (and `fb2 notable export`) uses
+        while the canonical row shape (and `facebook notable export`) uses
         `url`/`evidence`. Before this function existed, seed_notables read
         only the canonical names — so every one of the 25 shipped rows
         landed with EMPTY evidence, which is the whole point of having the
@@ -624,7 +634,7 @@ class State:
         came from.
 
         Returns {"total", "added", "updated", "unchanged", "bad": [...]},
-        which is what makes `fb2 notable import` auditable instead of a
+        which is what makes `facebook notable import` auditable instead of a
         silent merge.
         """
         import csv
@@ -927,10 +937,10 @@ class State:
     def author_stats(self, since_s=0.0, limit=40, hide_known=True):
         """Who shows up in what you scraped, ranked, with a quoted line.
 
-        This is where `fb2 notable suggest` gets its candidates, and it is only
+        This is where `facebook notable suggest` gets its candidates, and it is only
         allowed to count. Frequencies and quoted text are facts; "this person
         is a public figure" is a judgement that belongs to you, which is why
-        the tool ranks and quotes and `fb2 notable upsert` stays the only thing
+        the tool ranks and quotes and `facebook notable upsert` stays the only thing
         that changes the safety net.
         """
         args, clause = [], "WHERE 1=1"
@@ -962,7 +972,7 @@ class State:
 
         The skeleton row stays: id, author, url, time, container and the
         decision that was taken. Deleting the row instead would break
-        `fb2 trace`, and a deployment that cannot answer "what did we reply
+        `facebook trace`, and a deployment that cannot answer "what did we reply
         to last month" has thrown away the part operators actually ask about.
         """
         if not days or int(days) <= 0:
@@ -989,7 +999,7 @@ class State:
         return n + cur.rowcount
 
     def prunable(self, retention):
-        """What a prune WOULD do, so `fb2 db prune --dry-run` can show you the
+        """What a prune WOULD do, so `facebook db prune --dry-run` can show you the
         bill before you accept it."""
         r = dict(retention or {})
         events_days = int(r.get("events_days", 0) or 0)
@@ -1015,11 +1025,11 @@ class State:
 
         `exact=False` skips the two queries that read every stored payload (the
         raw-payload count and `prunable`'s `SUM(LENGTH(raw_json))`). An agent
-        calling `fb2 status` between every action should not pay for a census it
+        calling `facebook status` between every action should not pay for a census it
         is not looking at; measured, those two scans were a fifth of a round,
         which matters because a round's cost is what flattens the send gaps
         (tests/test_acceptance.py has the arithmetic). The exact numbers are
-        still what `fb2 db tables` and `fb2 db prune --dry-run` report, and when
+        still what `facebook db tables` and `facebook db prune --dry-run` report, and when
         they are omitted the payload says so rather than reporting zero.
         """
         out = {"path": self.path, "tables": {}, "retention": dict(retention or {}),

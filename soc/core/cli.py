@@ -1,12 +1,12 @@
-"""fb2 — one command, one database, no brain of its own.
+"""facebook — one command, one database, no brain of its own.
 
 The hot path of a day is FOUR commands, and this file is deliberately the
 only one an agent in a round has to read:
 
-    fb2 step                     # patrol + send due + hand you the jobs
-    fb2 answer 12 --verdict ...  # or --text "..." on a gen order
-    fb2 ok 7 | fb2 no 7          # approve / reject what the gate held back
-    fb2 ack                      # "I delivered the notifications"
+    facebook step                     # patrol + send due + hand you the jobs
+    facebook answer 12 --verdict ...  # or --text "..." on a gen order
+    facebook ok 7 | facebook no 7          # approve / reject what the gate held back
+    facebook ack                      # "I delivered the notifications"
 
 Setup and account hygiene (init/doctor/login/scope/persona/notable/goal/
 x-probe) live in soc/core/verbs_setup.py — same database, same flags, but out of
@@ -51,12 +51,13 @@ def cmd_step(app, a):
         app.acquire(role="step")          # a second round would double tempo
     try:
         out = app.round(scout=not a.no_scout, drain=not a.no_drain,
-                        max_actions=a.max, json_out=a.json)
+                        max_actions=a.max, json_out=a.json,
+                        briefing_on=not a.no_briefing)
     finally:
         app.release()
     # ⑤: the number is no longer picked here. `step.round_result()` reads that
     # nested field once, for the printer and for the exit code together, and the
-    # dialect table turns the core answer into 5 for fb2 or into rc 1 plus a
+    # dialect table turns the core answer into 5 for facebook or into rc 1 plus a
     # `next_action` for PTT. Renaming a scout field used to be able to turn rc 5
     # into a silent rc 0 from here; now it has to pass through one function and
     # one table, both of which are tested.
@@ -65,7 +66,7 @@ def cmd_step(app, a):
 
 def cmd_watch(app, a):
     app.watch(cycles=a.cycles, cycle_cap_s=a.cycle_cap, json_lines=a.json,
-              scout=not a.no_scout)
+              scout=not a.no_scout, briefing_on=not a.no_briefing)
     return 0
 
 
@@ -94,7 +95,7 @@ def cmd_answer(app, a):
     # ⑤: the payload is no longer assembled here. The verb hands back its result
     # and the voice in force decides the shape, which is what lets `answer`
     # speak three accents without three dialects of if-statements — and it is why
-    # the fb2 payload keeps `{ok, rc, msg, data}`: the voice adds keys, it does
+    # the facebook payload keeps `{ok, rc, msg, data}`: the voice adds keys, it does
     # not rename or re-nest what an existing reader already parses.
     _show(a, r, f"{'' if r.ok else '! '}{r.msg}{extra}")
     if not a.json:
@@ -151,7 +152,7 @@ def cmd_pending(app, a):
     _show(a, {"pending": rows},
           *(lines or ["(nothing waiting for approval)"]), res=res)
     # ⑤: `pending` always exits fine, and that is not the same claim as "nothing
-    # is waiting" — the verb exists because people owe something. fb2 needs rc 0
+    # is waiting" — the verb exists because people owe something. facebook needs rc 0
     # for a listing (a listing is not a failure), so the waiting travels as
     # `human_job` in the neutral voice rather than as an exit code, and the
     # question "is anything waiting for a human?" now has one place to be
@@ -239,6 +240,15 @@ def cmd_status(app, a):
              f"  pending drafts: {len(d['pending_drafts'])}, unacknowledged "
              f"notifications: {len(d['unacknowledged'])}",
              f"  notables: {d['notable_summary'] or '(empty)'}"]
+    b = d.get("briefing") or {}
+    if b.get("enabled"):
+        lines.append(f"  briefing: {b.get('fresh_items', 0)} fresh item(s) from "
+                     f"{len(b.get('sources') or [])} source(s); next refresh "
+                     f"in {int(b.get('next_due_s') or 0)}s"
+                     + (f"; last error: {b['last_error']}"
+                        if b.get("last_error") else ""))
+    else:
+        lines.append("  briefing: off (drafts get no live background)")
     if d.get("pacer"):
         p = d["pacer"]
         lines.append(f"  pacing: paused={p['paused']} "
@@ -551,25 +561,25 @@ def _expand_help(parser, prog):
         group.description = fill(group.description)
 
 
-def build_parser(prog="fb2"):
+def build_parser(prog="facebook"):
     """The argument tree, named after the command somebody typed.
 
     `prog` is not cosmetic: it is what every argparse usage line and error
-    prefix says, so a person who typed `ptt awnser 7` and got back `fb2:
+    prefix says, so a person who typed `ptt awnser 7` and got back `facebook:
     error: argument verb…` would reasonably conclude they were in the wrong
     tool — while a healthy `ptt status` had just answered them in PTT's shape.
     Two halves of one command's contract disagreeing is the same silently-wrong-
     direction class this repo keeps meeting (③'s containers, ⑥'s knobs, ⑦'s
     audit clock), so the name in the error line follows the name on the keyboard.
-    The module spelling passes nothing and keeps `fb2`, which is why the docs can
-    keep writing a daily round as `fb2 step` for both of those spellings.
+    The module spelling passes nothing and keeps `facebook`, which is why the docs can
+    keep writing a daily round as `facebook step` for both of those spellings.
     """
     common = argparse.ArgumentParser(add_help=False)
     g = common.add_argument_group("deployment (no absolute paths: the repo "
                                   "locates itself)")
     # SUPPRESS, not None: these flags are legal before AND after the verb, and
     # an argparse subparser writes its own defaults over whatever the parent
-    # parsed — with a plain default, `fb2 --config x step` silently fell back
+    # parsed — with a plain default, `facebook --config x step` silently fell back
     # to the repo config. main() fills the missing attributes.
     g.add_argument("--config", default=argparse.SUPPRESS,
                    help="config.toml to use (default: this repo's "
@@ -592,7 +602,7 @@ def build_parser(prog="fb2"):
     # `status` reports which of those won — because "the JSON changed shape" is
     # only puzzling when nobody can say who chose the shape.
     g.add_argument("--dialect", default=argparse.SUPPRESS, metavar="VOICE",
-                   help="output voice: `fb2` (default, the shipped accent), ptt "
+                   help="output voice: `facebook` (default, the shipped accent), ptt "
                         "(the PTT envelope), or core (neutral: the core's own "
                         "rc, unmapped, with reason_code). The rc mapping lives "
                         "in one table; `@PROG@ config explain output.dialect "
@@ -632,6 +642,11 @@ def build_parser(prog="fb2"):
       (("--no-drain", {"action": "store_true", "help": "do not send anything "
                                                       "this round"}),),
       (("--max", {"type": int, "help": "at most N sends this round"}),),
+      (("--no-briefing", {"action": "store_true", "help": "skip the scheduled "
+                                                        "background refresh "
+                                                        "(drafts still get the "
+                                                        "last collected "
+                                                        "items)"}),),
       (("--no-lock", {"action": "store_true", "help": "run anyway while "
                                                      "another round holds "
                                                      "the lock (doubles "
@@ -643,7 +658,10 @@ def build_parser(prog="fb2"):
                                                                  "asleep "
                                                                  "between "
                                                                  "rounds"}),),
-      (("--no-scout", {"action": "store_true"}),))
+      (("--no-scout", {"action": "store_true"}),),
+      (("--no-briefing", {"action": "store_true", "help": "skip the scheduled "
+                                                        "background refresh "
+                                                        "in every round"}),))
     v("tasks", cmd_tasks, "the open work orders (jobs for the outside brain)",
       (("--kind", {"choices": list(flow.ORDER_KINDS)}),),
       (("--limit", {"type": int, "default": 20}),))
@@ -722,7 +740,7 @@ def _prescan(argv):
     `--json` should get an envelope, not a sentence on stderr.
 
     Returns an empty voice when nobody asked, so the caller decides: a usage error
-    has to produce a number and falls back to fb2's, while `bind` keeps going down
+    has to produce a number and falls back to facebook's, while `bind` keeps going down
     the normal ladder (config file, script, pack) once the file is readable.
     """
     argv = list(argv or [])
@@ -752,18 +770,18 @@ def _prescan_dialect(argv, script_default=None):
     argparse can fail before any of this process knows what its config says, and
     a usage error is exactly the case where the caller most needs the number its
     own contract defines — PTT's rc 4 for a bad argument is a different
-    instruction from fb2's rc 1. So look for the only layers that are readable
+    instruction from facebook's rc 1. So look for the only layers that are readable
     without loading anything: the flag itself, then the environment, then the
     console script that was typed (`script_default`, because a script's name is
     known before a single file is read, and leaving it out made `ptt
-    no-such-verb` answer in fb2's accent with fb2's 1). Everything else (config
+    no-such-verb` answer in facebook's accent with facebook's 1). Everything else (config
     file, pack) may not even be parseable at this point, and a caller that
     mistyped a verb is not being sent a stack trace about it.
     """
     for want in (_prescan(argv)[0], str(script_default or "").strip().lower()):
         if want in dialect.known():
             return str(want)
-    return dialect.FB2
+    return dialect.FACEBOOK
 
 
 def _remembering_error(ap):
@@ -793,7 +811,7 @@ def _remembering_error(ap):
 def main(argv=None, *, script_voice=None):
     """One process, one result, one dialect decision.
 
-    `script_voice` is how a console script (`main_fb2`, `main_ptt`, `main_soc` —
+    `script_voice` is how a console script (`main_facebook`, `main_ptt`, `main_soc` —
     the three names this distribution installs) says "this script speaks this
     accent unless the operator overrode it", without the core or the pack having
     to know which script was typed. `python -m soc.core` passes none, on
@@ -806,14 +824,14 @@ def main(argv=None, *, script_voice=None):
     # `--dialect` flag and `$SOC_DIALECT` (see the SystemExit handler below, and
     # docs/PROTOCOL.md §3): the voice an answer arrives in, and the name printed
     # in a usage error, must come from the same layers or a `ptt` that answers in
-    # PTT's shape while complaining in fb2's is one contract speaking two accents.
-    prog = {dialect.FB2: "fb2", dialect.PTT: "ptt",
-            dialect.CORE: "soc"}.get(script_voice, "fb2")
+    # PTT's shape while complaining in facebook's is one contract speaking two accents.
+    prog = {dialect.FACEBOOK: "facebook", dialect.PTT: "ptt",
+            dialect.CORE: "soc"}.get(script_voice, "facebook")
     parser = build_parser(prog)
     if argv is None:
         # `_prescan_dialect(argv)` below has to see the same command line argparse
         # sees. Passing None means argparse reads `sys.argv[1:]` itself, and a
-        # prescan of an empty list then reported fb2's number for a PTT caller who
+        # prescan of an empty list then reported facebook's number for a PTT caller who
         # typed `--dialect ptt` and mistyped the verb — right shape, wrong
         # contract, and only a run through the real entry point would show it.
         argv = list(sys.argv[1:])
@@ -822,9 +840,9 @@ def main(argv=None, *, script_voice=None):
     except SystemExit as e:
         # argparse's own usage failure exits 2, and 2 is not a core answer: it
         # means "a human has to decide", which is the wrong thing to conclude
-        # from typing `fb2 awnser 7`. The verb never got to print anything, so
+        # from typing `facebook awnser 7`. The verb never got to print anything, so
         # this is the one place a number has to come from without a result — and
-        # fb2's exit table has never listed a code for a bad verb or flag at all,
+        # facebook's exit table has never listed a code for a bad verb or flag at all,
         # so 1 is what its own documentation promises.
         if e.code in (0, None):
             raise                        # -h and --version: not a failure
@@ -834,11 +852,11 @@ def main(argv=None, *, script_voice=None):
         # helper. Two calls, each with its own documented meaning, beats one tuple
         # whose first half means different things to its two callers — which is how
         # this got it wrong the first time: `rc_for("")` raised inside the handler
-        # that exists to stop handlers raising, and fb2's expected 1 came out of a
+        # that exists to stop handlers raising, and facebook's expected 1 came out of a
         # traceback rather than out of the table. What the wiring of the three
         # console scripts then caught was the same bug one layer over: the script's
         # name is *also* a layer that needs no file, so `ptt no-such-verb` printed
-        # and exited like fb2 (1, one line on stderr) while a healthy `ptt status`
+        # and exited like facebook (1, one line on stderr) while a healthy `ptt status`
         # answered in PTT's shape — two halves of one script's contract disagreeing,
         # green, exactly the class ⑤/⑥ call a silently wrong direction.
         voice = _prescan_dialect(argv, script_default=script_voice)
@@ -848,7 +866,7 @@ def main(argv=None, *, script_voice=None):
         # lists the verbs that exist. What it owed the caller and did not pay is
         # the number, so the number is the only thing added here — plus, for a voice
         # whose failures are read from stdout, that failure in the shape the rest of
-        # the run would have used. fb2 keeps its old shape exactly: empty stdout, one
+        # the run would have used. facebook keeps its old shape exactly: empty stdout, one
         # line on stderr, an exit number.
         # `parse_args` itself raised, so there is no parsed verb to name; argparse's
         # line already names the bad one, which is the part worth quoting.
@@ -856,8 +874,8 @@ def main(argv=None, *, script_voice=None):
             voice, verb="",
             message=getattr(sys.stderr, "soc_usage_message", ""),
             json_out=want_json)
-        # fb2's habit, unchanged: the failure goes to stderr and stdout stays empty,
-        # because `fb2 status --json | jq` must keep parsing nothing-but-the-answer.
+        # facebook's habit, unchanged: the failure goes to stderr and stdout stays empty,
+        # because `facebook status --json | jq` must keep parsing nothing-but-the-answer.
         print(line, file=sys.stdout if dialect.VOICES[voice]["wraps"] else sys.stderr)
         raise SystemExit(rc) from None
     # the deployment flags are SUPPRESS-defaulted (see build_parser): fill in
@@ -896,7 +914,7 @@ def main(argv=None, *, script_voice=None):
             # is not a usage error — nobody is asking anything with a command line,
             # the deployment is misconfigured — so both contracts answer with their
             # soft number, and re-running the identical command changes nothing.
-            # fb2 still prints one line on stderr, exactly as it always did; a voice
+            # facebook still prints one line on stderr, exactly as it always did; a voice
             # whose contract is an envelope on stdout finally gets that envelope, with
             # the same words inside it.
             die(str(e), 1, reason="config_type")
@@ -905,9 +923,9 @@ def main(argv=None, *, script_voice=None):
             # wrong type, a value outside its declared choices, a table in the
             # shape the loader cannot use. `config_type` says that plainly to a
             # machine reader, and the platform's own dialect then decides the
-            # number: fb2 has never had a code for "your file is wrong" beyond 1,
+            # number: facebook has never had a code for "your file is wrong" beyond 1,
             # so its caller still gets 1, and PTT's contract, which does, gets it.
-            # The one line still goes to stderr under fb2, because that is what a
+            # The one line still goes to stderr under facebook, because that is what a
             # person at a terminal reads, and the fix has to be in the line.
             die(f"cannot start: {e}", 1, reason="config_type")
         except OSError as e:
@@ -971,7 +989,7 @@ def main(argv=None, *, script_voice=None):
             return dialect.rc_for(dialect.active(), result.SOFT)
         if res.rc != result.OK and not dialect.printed():
             # Something stopped the verb before it said anything: a pack that
-            # will not load, a lock another round holds, a raised Fault. fb2's
+            # will not load, a lock another round holds, a raised Fault. facebook's
             # habit for those is one line on stderr and an empty stdout, which is
             # fine for a person at a terminal and useless to a caller that asked
             # for JSON and got nothing to parse; the wrapping voices — where a
@@ -994,7 +1012,7 @@ def main(argv=None, *, script_voice=None):
 
 # --------------------------------------------------------------- script voices
 # The distribution installs three names, and a name is a voice claim made before
-# any file is read: `fb2` speaks the shipped accent, `ptt` speaks PTT's frozen
+# any file is read: `facebook` speaks the shipped accent, `ptt` speaks PTT's frozen
 # envelope, `soc` speaks the neutral one (docs/PROTOCOL.md §3). Each wrapper is
 # three lines because the ladder itself lives in `dialect.bind`: one ladder for
 # all six layers, where six scripts each deciding for themselves is how the two
@@ -1011,18 +1029,18 @@ def main(argv=None, *, script_voice=None):
 # same way it drives `main`; the installed scripts call it with nothing.
 
 
-def main_fb2(argv=None):
-    """`fb2` — the shipped accent: the verbs this core has, rc 0/1/2/5, and
+def main_facebook(argv=None):
+    """`facebook` — the shipped accent: the verbs this core has, rc 0/1/2/5, and
     domain-shaped payloads — the count is not written here on purpose, because a
     number in prose rots the next time a verb lands and nothing tests it.
 
-    This script's voice is `fb2`, which sits below `--dialect`, `$SOC_DIALECT`
+    This script's voice is `facebook`, which sits below `--dialect`, `$SOC_DIALECT`
     and `[output] dialect`, and above the platform pack's `voice`. The module
     spelling (`python -m soc.core`) claims no voice of its own on purpose, so
     there the pack is what answers. A usage failure exits this script 1, on
     stderr, with stdout left empty for whatever pipes it.
     """
-    return main(argv, script_voice=dialect.FB2)
+    return main(argv, script_voice=dialect.FACEBOOK)
 
 
 def main_ptt(argv=None):

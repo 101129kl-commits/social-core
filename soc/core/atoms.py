@@ -5,7 +5,7 @@ registry says them apart:
 
     hold   an operator's brake.  "I am nervous about this one; ask a human."
            A `[[rule]]` with `gate = "tier"` may cancel it — that is the whole
-           point of rules, and fb2's semantics are unchanged.
+           point of rules, and facebook's semantics are unchanged.
     block  the platform's physics.  "the site will refuse this text as written."
            A rule cannot cancel it, because a rule is a preference and physics is
            not. A human can still force one send with a logged reason (or refuse
@@ -14,7 +14,7 @@ registry says them apart:
 `block` may only come from a **pack**. The core does not know any platform's hard
 rules, and pretending otherwise is how a PTT board became `page/board` in M0.2
 ③ — a wrong answer delivered confidently is worse than a refusal, because the
-refusal at least says what to do about it. So: fb2's built-in holds stay core and
+refusal at least says what to do about it. So: facebook's built-in holds stay core and
 stay `hold`; PTT's 42-Big5-byte push limit and a board's required `[類別]` prefix
 are `block`, contributed by the pack that knows them.
 
@@ -229,7 +229,7 @@ def _size(text, spec):
 
 
 def _base_kind(action_kind):
-    """fb2's verbs speak `group_comment`/`page_post`; the platform's limit is a
+    """facebook's verbs speak `group_comment`/`page_post`; the platform's limit is a
     property of the *act* (a comment, a post, a push). Resolving through
     WRITE_PURPOSE is what keeps a pack from having to enumerate the core's verb
     spellings — and `default` in the pack's table covers whatever comes next."""

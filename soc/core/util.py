@@ -143,7 +143,7 @@ def human_ts(ts, tz="Asia/Taipei"):
 def day_str(ts=None, tz=""):
     """The calendar day an instant falls in, in the zone you name.
 
-    Every "once per day" decision in fb2 goes through here. The configured
+    Every "once per day" decision in facebook goes through here. The configured
     `[tz]` and the machine's zone are not the same thing: the deployment model
     is copying the whole folder onto another box (a UTC VM is the usual case),
     and active hours plus the digest hour are already computed with the
@@ -220,19 +220,19 @@ def die(message, code=1, *, reason=""):
     Raises SystemExit, so callers must not assume it returns.
 
     Since ⑤ the *number* is not chosen here either. The `code` argument is still
-    fb2's (every one of the 35 call sites passes 1 or nothing), and it is read as
+    facebook's (every one of the 35 call sites passes 1 or nothing), and it is read as
     the legacy claim it is — "this is a soft failure / a human's problem / a spent
     allowance" — which the dialect table then turns into whatever number the voice
-    in force uses. Under fb2 that mapping is the identity for every code this
+    in force uses. Under facebook that mapping is the identity for every code this
     function has ever emitted, so 35 sites keep behaving exactly as written while a
-    PTT caller stops being told "a human must decide" (fb2's 1) about something
+    PTT caller stops being told "a human must decide" (facebook's 1) about something
     that in its own contract is rc 4, "you asked wrong". The stderr line stays
-    stderr's under fb2 — that is what a person at a terminal reads — while a voice
+    stderr's under facebook — that is what a person at a terminal reads — while a voice
     whose contract says failures arrive as one JSON envelope on stdout gets that
     envelope instead of an empty document and a guess.
 
     `reason` is the sharper claim a call site is allowed to make about *what*
-    happened, and it never changes fb2's number: rc 1 has always covered "bad
+    happened, and it never changes facebook's number: rc 1 has always covered "bad
     argument", "no such container", and "this deployment is not set up", which
     want three different responses. Naming the reason is what lets the neutral
     voice, a digest, and a future central inbox tell those apart without parsing

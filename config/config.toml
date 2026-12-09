@@ -1,4 +1,4 @@
-# fb2 — the only settings file. Secrets (tokens, channel ids) come from the
+# facebook — the only settings file. Secrets (tokens, channel ids) come from the
 # environment, never from here. Copy for a new machine; every relative path
 # resolves against this repo, so the repo can live anywhere.
 #
@@ -14,7 +14,7 @@ locale = "zh-TW"
 
 # One [[account]] row per logged-in account; `identity` above picks which
 # one this deployment writes as. kind = "browser" uses a persistent Chromium
-# profile under state/profiles/<id> (created by `fb2 login`); kind = "api"
+# profile under state/profiles/<id> (created by `facebook login`); kind = "api"
 # uses a token from the environment.
 [[account]]
 id = "personal-1"
@@ -37,7 +37,7 @@ channel = ""               # "chrome" to use installed Chrome instead of the bun
 # its ids — and from M1/M2 on it also owns the action kinds, the verbs, the gate
 # atoms and the pacing semantics.
 #
-# fb2 was born speaking Facebook, so that stays the default when this file says
+# facebook was born speaking Facebook, so that stays the default when this file says
 # nothing, and `status` prints platform.source = "default" rather than letting
 # the built-in look like a decision someone made.
 #
@@ -48,44 +48,57 @@ channel = ""               # "chrome" to use installed Chrome instead of the bun
 # selected pack can scope. Two platforms side by side want two state
 # directories (M0.3), not one shared queue with two vocabularies.
 #
-# What exists is not a secret: `fb2 status --json` prints platform.known, and
-# `fb2 config set platform id <typo>` is refused with the list instead of
+# What exists is not a secret: `facebook status --json` prints platform.known, and
+# `facebook config set platform id <typo>` is refused with the list instead of
 # falling back to whatever happened to load.
 [platform]
 id = "facebook"
 
+# Account mode (facebook pack only): how the read side and the write side share
+# the one account.
+#   A (default) = two persistent profiles: <identity> for writes,
+#                 <identity>-read for reads; the scraper owns the read browser.
+#                 One extra human login is needed for the read profile.
+#   C           = one persistent profile and one browser; the core owns it and
+#                 the reader shares the same BrowserSession in-process.
+# The mode is a guarded choice: `facebook mode A|C` writes it to local.toml
+# (never this file), resolves the new plan before writing, and `doctor` reports
+# the profiles it resolved to. A pack without the choice (ptt, threads) refuses
+# the verb instead of writing a Facebook key into its config.
+# account_mode = "A"
+
 # ⑥: a platform pack may contribute its own dials, in a section named after the
 # pack itself — the fake platform ships `[fake] min_push_gap_s` and
 # `[fake] require_board_prefix`; M1's PTT pack will ship `[ptt] ...` the same way.
-# They are ordinary knobs, not a pack-private blob: `fb2 config explain`, `set`
+# They are ordinary knobs, not a pack-private blob: `facebook config explain`, `set`
 # and `show` reach them, a written value that fails its type is named in
-# `fb2 status` (and the pack falls back to its own default rather than receiving
+# `facebook status` (and the pack falls back to its own default rather than receiving
 # an unusable one), and one the pack marks guarded re-asks consent exactly like
 # `[limits] daily_comment_cap`. The defaults belong to the pack, because the core
 # cannot know what another platform's gap should be — a number it invented would
 # be a number nobody agreed to. Writing a section for a platform you are not on is
-# reported as valid settings that do nothing here; `fb2 status` shows which pack
+# reported as valid settings that do nothing here; `facebook status` shows which pack
 # is live and `doctor` names the dials it owns.
 
 # ---------------------------------------------------------------- output voice
 # ⑤: the core answers in one language (what happened, plus a reason code from one
 # closed table), but the *shape* of an answer and the number an automated caller
-# branches on are per platform — `fb2 status` and `ptt run status` are the same
+# branches on are per platform — `facebook status` and `ptt run status` are the same
 # operation described in two contracts that do not agree about rc 3, rc 4, or rc 5.
-# `fb2` is what this tool has always printed; `ptt` is the envelope PTT's skill
+# `facebook` is what this tool has always printed; `ptt` is the envelope PTT's skill
 # files define; `core` is the neutral shape for a caller watching several platforms
 # at once (it carries `reason_code`, a structured `next_action`, and the core rc
 # without translation). Empty means "speak whatever accent the platform pack above
 # declares", **but only for `python -m soc.core`**: the three installed commands
-# (`fb2`, `ptt`, `soc`) each carry their own accent by default, sitting under this
+# (`facebook`, `ptt`, `soc`) each carry their own accent by default, sitting under this
 # line and above the pack, because typing a name is asking for that accent on
-# purpose while this line is a standing decision. That is also why `fb2 status
+# purpose while this line is a standing decision. That is also why `facebook status
 # --json` on this deployment reports `output.chosen_by` naming the pack — no script
 # name was typed and the file says nothing. The point of the pack layer remains:
 # switching `[platform] id` switches the accent with
-# it, so a PTT deployment answering in fb2's numbers would be the same leak ③
+# it, so a PTT deployment answering in facebook's numbers would be the same leak ③
 # closed for containers, one layer up. The mapping itself is one table
-# (`soc/core/dialect.py`), and `fb2 status --json` prints it.
+# (`soc/core/dialect.py`), and `facebook status --json` prints it.
 #
 # A mistyped name here does not brick the deployment: the next usable voice
 # answers, `status` reports the bad value under config_problems (and exits 1, being
@@ -97,11 +110,11 @@ id = "facebook"
 # is why it is not a guarded knob and why agreeing to the settings again is not
 # required to change it.
 [output]
-dialect = ""               # "" = follow the platform pack; else fb2|ptt|core
+dialect = ""               # "" = follow the platform pack; else facebook|ptt|core
 # 換 `[platform] id` 會連口音一起換(PTT pack 自報 `voice = "ptt"`),也就是
 # 同一個指令的 exit 數字與 payload 形状會一起變 —— 這是 ⑤ 的設計,不是副作用:
-# 平台的 contract 由 pack 說。既有工具要留舊形状就在這裡寫一行 `dialect = "fb2"`;
-# `fb2 status` 會印出現在是哪種口音、誰決定的,`fb2 config explain output.dialect`
+# 平台的 contract 由 pack 說。既有工具要留舊形状就在這裡寫一行 `dialect = "facebook"`;
+# `facebook status` 會印出現在是哪種口音、誰決定的,`facebook config explain output.dialect`
 # 說明改它只改變答案的形状,不改變會不會發東西。
 
 # ---------------------------------------------------------------- providers
@@ -125,13 +138,29 @@ profile = "browser"        # who is this person (notable research)
 # comments = "file_import"
 # replies = "file_import"
 # profile = "file_import"
+#
+# A Threads deployment binds the pack's own reader/writer by name. Threads has
+# no API and no group concept; its browser provider reads profiles/tags/posts
+# and writes posts, comments and replies. The selectors are shipped defaults
+# and are not yet measured on a live account -- `doctor` says so.
+# [platform]
+# id = "threads"
+# [read]
+# feed = "threads"
+# comments = "threads"
+# replies = "threads"
+# profile = "threads"
+# [write]
+# comment = "threads"
+# reply = "threads"
+# post = "threads"
 
 # Bind one provider per write PURPOSE, and bind only what it can serve: an
-# unbound purpose means fb2 will never do that action (and if something does
+# unbound purpose means facebook will never do that action (and if something does
 # ask, it is rc 2 with a loud message, never a silent substitution).
 # The browser writer can do: page_comment, group_comment, reply_comment,
 # group_post. It has no reaction action and no Page-post action, so those two
-# action kinds stay unbound here — `fb2 doctor` says so out loud, which is the
+# action kinds stay unbound here — `facebook doctor` says so out loud, which is the
 # point: a binding that cannot serve its purpose must be red, not surprising
 # three weeks later.
 [write]
@@ -149,7 +178,7 @@ post = "browser"           # a new post in a group (a Page post needs api)
 
 # react_mix_rate is NOT wired in v2: no v1 provider is bound for it, so the
 # tool never reacts. Set [write] react (e.g. "api") and wire it in
-# fb2/flow.py if reactions become part of the pattern again.
+# facebook/flow.py if reactions become part of the pattern again.
 
 # ---------------------------------------------------------------- write mode
 # no_send is the tool-wide rehearsal switch: it patrols, gates, drafts, queues
@@ -157,24 +186,24 @@ post = "browser"           # a new post in a group (a Page post needs api)
 # real boolean now — it used to be read as a string, so `no_send = false` still
 # meant "do not send"; the suite covers that difference.
 #
-# It is a GUARDED knob: `fb2 config set write.no_send false` puts sends on hold
+# It is a GUARDED knob: `facebook config set write.no_send false` puts sends on hold
 # until you re-consent, because what it changes is what touches Facebook.
 # no_send = false
 
 # ------------------------------------------------------ who says it may send
 # This is the operator's own brake, enforced in the core and not in a prompt:
-# there is no model and no browser session behind it. `fb2 consent grant` is a
+# there is no model and no browser session behind it. `facebook consent grant` is a
 # person agreeing to a printed list — the caps, the active window, which
 # containers it may post in, who it writes as, its goal, and which provider
 # will click. Until that record exists the deployment REHEARSES: it still
-# patrols, gates, drafts and queues (so `fb2 tasks`, `fb2 trace` and the gate
-# all behave), but nothing is clicked, and `fb2 status` says it is on a dry run
+# patrols, gates, drafts and queues (so `facebook tasks`, `facebook trace` and the gate
+# all behave), but nothing is clicked, and `facebook status` says it is on a dry run
 # and why. One command turns it into a deployment that sends.
 #
-#   fb2 consent show                 the agreement, and every difference since
-#   fb2 consent grant                agree to what is printed
-#   fb2 consent revoke               put it back on rehearsal
-#   fb2 log --stream consent         the append-only ledger: who agreed, when,
+#   facebook consent show                 the agreement, and every difference since
+#   facebook consent grant                agree to what is printed
+#   facebook consent revoke               put it back on rehearsal
+#   facebook log --stream consent         the append-only ledger: who agreed, when,
 #                                    under which hash, and what changed
 #
 # The agreement is portable on purpose: paths inside the deployment are hashed
@@ -194,20 +223,20 @@ recheck_guarded = true   # a guarded knob moving after you agreed (caps, gaps,
 # state/ is the part of the deployment you copy, back up and carry to a new
 # machine, and scraped Facebook content is not a library. Pruning is
 # deliberately conservative: an old event loses its raw payload but keeps its
-# skeleton row (who said what, in which container, when), so `fb2 find` and
-# `fb2 trace e41` still work on a three-month-old thread. Drafts are deleted
+# skeleton row (who said what, in which container, when), so `facebook find` and
+# `facebook trace e41` still work on a three-month-old thread. Drafts are deleted
 # only once settled, and audit.jsonl — the evidence your pacing claims rest on —
 # is the last thing to go.
 #
 # Nothing happens without a trace: a round runs the sweeps at most once a day,
-# writes what it removed into work.jsonl, and `fb2 db prune --dry-run` prints
-# the same numbers before you let it act. `fb2 db tables` shows what keeping it
+# writes what it removed into work.jsonl, and `facebook db prune --dry-run` prints
+# the same numbers before you let it act. `facebook db tables` shows what keeping it
 # costs today.
 [retention]
 events_days = 30      # 0 = keep every event's raw payload forever
 drafts_days = 90      # 0 = never delete a settled draft
 audit_days = 60       # trims state/audit.jsonl AND state/work.jsonl; 0 = never
-max_db_mb = 200       # past this a round prunes harder and `fb2 status` says
+max_db_mb = 200       # past this a round prunes harder and `facebook status` says
                       # so; 0 = never prune by size
 
 [providers.api]
@@ -220,6 +249,15 @@ version = "v23.0"                 # Graph API version to call
 [providers.api.secret_env]   # env var names; values never live in this file
 token = "FB_GRAPH_TOKEN"          # or FB_PAGE_TOKEN — the provider falls backapp
 app_secret = "FB_GRAPH_APP_SECRET"   # enables appsecret_proof (reduces throttling)
+
+[providers.threads]   # the threads pack's browser provider (read + write)
+# profile_dir = "state/profiles/personal-1-threads"   # default: paths.profile(identity)
+# headless = true
+# locale = "zh-TW"
+# timezone = "Asia/Taipei"
+# max_posts = 20        # feed/replies cap per read
+# scrolls = 3           # feed scrolls before parsing
+# base_url = "https://www.threads.net"
 
 [providers.file_import]
 file = "data/import/all.jsonl"      # or per purpose: feed/comments/replies/profile
@@ -274,7 +312,7 @@ react_mix_rate = 0.15      # ~15% of our actions are just a like, like a real
 #                          # person: scroller-wise, commenting on everything is
 #                          # its own tell.
 #                          # NOT wired in v2: there is no [write] react binding,
-#                          # so fb2 never reacts. Read the note under [write]
+#                          # so facebook never reacts. Read the note under [write]
 #                          # before setting expectations from this number.
 
 # Per-action-kind caps, for a platform that publishes more than one kind of
@@ -318,12 +356,12 @@ hold_first_seen_author = true
 hold_notable_author = true # (also forced at the verdict: see notables)
 hold_watch_author = true
 hold_container_risk = "high"
-# ④: when the platform itself refuses a text (a pack's `block` atom), `fb2 ok
+# ④: when the platform itself refuses a text (a pack's `block` atom), `facebook ok
 # --force` can still push it, and it is written down everywhere a human can read
 # it later. Set this to false when the site's refusal is final — which is a
 # decision about who has the last word, not a way to un-declare the rule: the rule
 # lives in the pack (`text_limits()` / `gate_atoms()`), and no knob here can create
-# or remove it. `fb2 config explain gate.allow_block_override`.
+# or remove it. `facebook config explain gate.allow_block_override`.
 allow_block_override = true
 reply_window_h = 48.0      # older than this: the conversation moved on
 research_after_seen = 3    # an author we keep meeting but know nothing about
@@ -347,9 +385,76 @@ merge_after = 4            # >= 4 queued of the same kind collapse into one
 hour = 21
 enabled = true
 
+# ---------------------------------------------------------------- briefing
+# Scheduled background for drafts: trending topics, news, and notes you
+# maintain. Collection runs at the START of a round (`step`, and therefore
+# every `watch` cycle), paced per source by refresh_every_s — no second
+# process, no background thread, one lock.
+#
+# What the model is told is deliberately narrow: titles, one-line summaries,
+# and an age ("3.2 小時前"), under a heading that says this is collected
+# background and not something the persona just saw. URLs are kept in the
+# database for `briefing show` but never put in the prompt, because a model
+# handed a link tends to paste it into a comment. If no item is fresh, the
+# prompt says so and tells the model not to invent today's news.
+#
+# A source that fails keeps its old items until ttl_s and is reported by name
+# (`briefing show`, `doctor`, and the round output); nothing is invented to
+# fill the hole. `briefing refresh --all` fetches immediately.
+[briefing]
+enabled = true
+refresh_every_s = 1800     # one GET per source per 30 min at most
+ttl_s = 21600              # an item older than 6h stops appearing in prompts
+max_items = 10             # prompt budget: items
+max_chars = 2000           # prompt budget: characters (paid on every gen order)
+timeout_s = 10.0
+keep_s = 604800            # keep stored items a week after last seen
+
+# Google News 台灣頭條 (aggregator: good for "what is everyone talking about")
+[[briefing.source]]
+name = "google-tw"
+kind = "rss"
+url = "https://news.google.com/rss?hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
+weight = 0.8
+
+# Google Trends 台灣每日熱搜 — what people are searching, not what editors chose
+[[briefing.source]]
+name = "google-trends-tw"
+kind = "rss"
+url = "https://trends.google.com/trending/rss?geo=TW"
+weight = 0.9
+
+# 中央社政治 — a primary wire source, so it outranks the aggregator
+[[briefing.source]]
+name = "cna-politics"
+kind = "rss"
+url = "https://feeds.feedburner.com/rsscna/politics"
+weight = 1.2
+
+# 公視新聞 — another primary source; drop or add feeds as you like
+[[briefing.source]]
+name = "pts-news"
+kind = "rss"
+url = "https://news.pts.org.tw/xml/newsfeed.xml"
+weight = 1.0
+
+# Local notes are a source too: a JSONL file (one {"title","summary","url"}
+# per line) or a plain-text/markdown file (first line = headline, paragraph =
+# summary). This is how a human or another tool hands over background that is
+# not a feed — "this month the community is arguing about X". Uncomment and
+# create the file:
+#
+# [[briefing.source]]
+# name = "my-notes"
+# kind = "file"
+# path = "config/briefing-notes.md"
+# format = "text"
+# weight = 1.5
+
+
 # ------------------------------------------------------------------- rules
 # Declarative policy, in this one file: no DSL, no separate binary, no
-# daemon. Atoms (fb2/config.RULE_ATOMS):
+# daemon. Atoms (facebook/config.RULE_ATOMS):
 #   sensitive_word, author_notable, author_watch, author_unknown,
 #   first_seen_author, draft_long, container_risk_high, event_old,
 #   read_budget_low, text_contains:<x>, author_contains:<x>

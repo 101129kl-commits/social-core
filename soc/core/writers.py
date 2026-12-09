@@ -94,7 +94,8 @@ class Writers:
         # plumbing must not be sprayed into opts of providers that never
         # asked for it -- a strict provider would call it an unknown key
         if name == "browser":
-            opts = {**opts, "identity_cfg": ident}
+            opts = {**opts, "identity_cfg": ident,
+                    "account_plan": getattr(self.cfg, "account_plan", {})}
         return Ctx(identity=self._identity, kind=kind, name=name, opts=opts,
                    secrets=self.cfg.secrets(name), paths=self.cfg.paths,
                    limits=self.cfg.limits, kv=self.st, tz=self.cfg.tz)

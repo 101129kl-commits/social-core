@@ -182,9 +182,9 @@ class Pacer:
     def pace_floor(self, kind):
         """`(floor_seconds, immediate)` for one action kind, the pack's answer.
 
-        fb2 ships no pace classes and the facebook pack declares no knobs, so a
+        facebook ships no pace classes and the facebook pack declares no knobs, so a
         facebook deployment gets `(0.0, False)` and paces exactly as it did
-        before any of this existed: a pack's floor is an addition to fb2's
+        before any of this existed: a pack's floor is an addition to facebook's
         lognormal ruler, never a replacement for it, and the pacing guardians
         (test_pacing_layers, test_pacing_distribution) are the evidence that
         nothing was retuned here.
@@ -216,7 +216,7 @@ class Pacer:
     def drain(self, max_actions=None):
         """Send whatever is due *now*. Never blocks: outside-window actions
         are postponed to the next open, and the round reports what it is
-        waiting for so `fb2 watch` can sleep sensibly."""
+        waiting for so `facebook watch` can sleep sensibly."""
         runner = self.build_runner()
         before = self.store.counts(self.identity)
         sent = 0

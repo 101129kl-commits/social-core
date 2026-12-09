@@ -4,7 +4,7 @@
 行為契約（動詞、退出碼、一輪的步驟）在 `docs/PROTOCOL.md`；
 明確留到下一輪的事在 `docs/DEFERRED-NEXT-ROUND.md`。
 
-來源是兩個凍結不改的舊 repo：`D:/fb-tools-2`（fb2 v2.0.0）與
+來源是兩個凍結不改的舊 repo：`D:/fb-tools-2`（facebook v2.0.0）與
 `D:/ptt-skill`（pi-ptt-skill 0.1.0）。這輪把它們拆成一個 distribution、
 一個平台中立核心，以及 N 個 platform pack。
 
@@ -19,12 +19,12 @@
 一個 distribution = soc（package）
   ├─ soc/core/              平台中立：queue / pacer / budget / window /
   │                        gate / consent / knobs / work order / observe /
-  │                        doctor / dialect / result
+  │                        briefing / doctor / dialect / result
   ├─ soc/core/shared/       pacing（額度、視窗、取樣）、queue、humanizer、audit
-  └─ soc/platforms/<id>/    每個平台一個 pack：facebook、ptt、fake
+  └─ soc/platforms/<id>/    每個平台一個 pack：facebook、ptt、threads、fake
 ```
 
-三個入口是同一份核心的三种口音：`fb2`、`ptt`、`soc`。
+三個入口是同一份核心的三種口音：`facebook`、`ptt`、`soc`。
 `python -m soc.core` 不帶自己的口音，讓 pack 的宣告有機會說話。
 
 每個平台都走同一個三段式：
@@ -32,6 +32,12 @@
 1. ingest / patrol：抓內容，轉成 canonical events；
 2. reply：核心開工作單，外面的大腦回答；
 3. publish：通過 gate、pacer、consent 後，由 writer 送回平台。
+
+三段式之外，核心還有一個**平台中立**的排程背景層（`soc/core/briefing.py`）：
+操作者在 `[briefing]` 宣告 RSS / JSON / 本機筆記，每輪開始時按
+`refresh_every_s` 抓取，`gen` 工作單的 prompt 會拿到一段標明來源與年齡的
+背景。它不屬於任何 pack、不開工作單、不自己發現來源；詳見
+`docs/BRIEFING.md`。
 
 ## 隔離模型
 
@@ -66,7 +72,7 @@ data/              presets、敏感詞表、notables 種子、fixtures
 | 健檢 | `doctor_checks(cfg)` |
 | 用語 | `nouns()`（`place` / `comment` / `post` / `send_past` / `send_gerund`） |
 | 工具動詞 | `tool_verbs()`（`login`、`x-probe` 等） |
-|  presentation | `voice`（fb2 / ptt / core） |
+|  presentation | `voice`（facebook / ptt / core） |
 
 核心提供、pack 不准自己實作：patrol 計時器、洗亂順序、讀取額度、
 視窗、dedup、style profile、prompt render、queue、pacer、gate 三档、
@@ -86,7 +92,7 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 
 - **facebook**：核心從小就在講的平台。container grammar、provider
   （browser + Graph API）、工具動詞、doctor 的 selector 檢查、prompt
-  名詞都在 pack 裡。它刻意不宣告 `pace_class` 與 `knobs`：fb2 的節奏
+  名詞都在 pack 裡。它刻意不宣告 `pace_class` 與 `knobs`：facebook 的節奏
   已經被驗收釘住，硬塞宣告會改掉實機行為。
 - **ptt**：第二個真正被註冊的平台。它帶進 board/user/other 文法、
   PTT envelope、七顆 `[ptt]` 旋鈕、Big5 byte 上限、`gate_atoms()`、
@@ -108,7 +114,7 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
    可以越過軟上限，但仍受平台自己的硬上限管。
    `$SOC_SOFT_CAP` 是環境變數而不是 `[limits]` key，因為它描述的是
    **這台機器**，寫進 N 份部署設定就會變成 N 個來源。
-4. pace class 的數字只會**抬高**等待，不會縮短fb2 的 lognormal 尺；
+4. pace class 的數字只會**抬高**等待，不會縮短facebook 的 lognormal 尺；
    `immediate` 丟掉隨機取樣但保留 site floor。
    兩張上限表取較緊者，並留下 `cap_origin` 說明哪個數字生效。
 5. 節奏測試用可注入的 `now_fn` / `sampler` / `rng`；統計宣稱搬到
@@ -125,7 +131,7 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
   `backoff_hint_s`、`retryable`、`human_job`。reason 決定 core rc；
   只有 `dialect.exit_code()` 決定行程退出碼。
 - 語音順序：`--dialect` → `$SOC_DIALECT` → `[output] dialect` →
-  指令名 → pack 的 `voice` → fb2。`fb2` 不重新包 payload；
+  指令名 → pack 的 `voice` → facebook。`facebook` 不重新包 payload；
   `ptt` 與 `core` 包 envelope。envelope 與 exit code 是同一個決定。
 - 核心推薦的指令用 `%PROG%` 佔位，由 print 那一刻展開；
   argparse 自己印的 help 要從 `build_parser(prog)` 合成。
@@ -134,16 +140,18 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 
 | 里程碑 | 內容 | 狀態 |
 |---|---|---|
-| M0.1 | fb2 搬進 `soc/core`，providers 進 packs，路徑與 entry points 改掉 | 完成 |
+| M0.1 | facebook 搬進 `soc/core`，providers 進 packs，路徑與 entry points 改掉 | 完成 |
 | M0.2 | per-kind 額度、跨午夜視窗、容器文法外化、gate 三档、CoreResult + 三口音、pack 旋鈕、可重現節奏驗收 | 完成 |
 | M1 | PTT pack：文法、口音、旋鈕、byte 上限、reader、writer + 回讀、範例部署 | 離線完成；實機寫入待 D7 |
 | M2 | Facebook pack 的事實交回 pack；consent、persona、scope 等既有能力 | 完成 |
 | M3 | 共用帳本、身份登記、同意索引、跨平台軟上限、`status-all`、`ledger`、`doctor` 的機器級檢查 | 完成 |
 | M4 | mastodon 骨架 pack，用 conformance 證明新增平台不改核心 | 完成（骨架） |
 | M5 | skill 與文件 | 已重寫為可讀文件 |
+| M6 | Facebook scraper 合併、帳號模式 A/C、Threads pack、三平台 read/write/process 分層 | 完成（瀏覽器行為待實機） |
+| M6.1 | 排程背景簡報：RSS / JSON / 本機筆記、每來源節奏、prompt 區塊、`briefing show|refresh`、`doctor` 四態 | 完成 |
 
-今日實測：260 項離線檢查全綠；Facebook 部署 25 項 doctor 檢查、
-PTT 24 項；`soc/core/` 不 import 任何平台模組。
+今日實測：338 項離線檢查全綠；本樹範例設定上 Facebook 27 項 doctor 檢查、
+PTT 27 項、Threads 26 項（含 `briefing`）；`soc/core/` 不 import 任何平台模組。
 
 ## 驗證策略
 

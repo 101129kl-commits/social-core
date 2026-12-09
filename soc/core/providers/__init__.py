@@ -4,9 +4,9 @@ Built-ins ship inside this distribution; third parties register the same
 entry-point groups in their own pyproject.toml:
 
     [project.entry-points."soc.readers"]
-    apify = "myfb2.apify:ApifyReader"
+    apify = "myfacebook.apify:ApifyReader"
     [project.entry-points."soc.writers"]
-    queueit = "myfb2.queueit:QueueitWriter"
+    queueit = "myfacebook.queueit:QueueitWriter"
 
 No core code changes. A name that resolves to nothing is a loud error
 (ProviderError) — the core never silently falls back to another provider,
@@ -23,11 +23,6 @@ from .base import (KINDS_WRITE, PURPOSES_READ, Blocked, Ctx, NeedsHuman,
 
 GROUP = {"read": "soc.readers", "write": "soc.writers",
          "notify": "soc.notifiers"}
-# The distribution this repo grew out of published these group names; a
-# third-party provider installed against the old name keeps working (a name
-# found in both spells itself once, and the new group wins).
-LEGACY_GROUPS = {"read": "fb2.readers", "write": "fb2.writers",
-                 "notify": "fb2.notifiers"}
 
 # Providers live in platform packs now: the core knows the *names* it ships
 # with, never what a Playwright page or a Graph id is.
@@ -35,13 +30,13 @@ BUILTIN = {
     "read": {
         "fake": "soc.platforms.fake.providers:FakeReader",
         "file_import": "soc.platforms.fake.file_import:FileImportReader",
-        "browser": "soc.platforms.facebook.providers.browser:BrowserReader",
-        "api": "soc.platforms.facebook.providers.api:ApiReader",
+        "browser": "soc.platforms.facebook.read.browser:BrowserReader",
+        "api": "soc.platforms.facebook.read.api:ApiReader",
     },
     "write": {
         "fake": "soc.platforms.fake.providers:FakeWriter",
-        "browser": "soc.platforms.facebook.providers.browser:BrowserWriter",
-        "api": "soc.platforms.facebook.providers.api:ApiWriter",
+        "browser": "soc.platforms.facebook.write.browser:BrowserWriter",
+        "api": "soc.platforms.facebook.write.api:ApiWriter",
     },
     "notify": {
         "json": "soc.core.notify:JsonNotifier",
@@ -71,7 +66,7 @@ def _entry_points(kind):
 
     `entry_points()` scans the metadata of every distribution installed in the
     environment: 70-88 ms per call on this machine. A round resolves readers,
-    writers and a notifier several times, and the hot path runs `fb2 step /
+    writers and a notifier several times, and the hot path runs `facebook step /
     answer / ok / ack` as separate processes, so the uncached version cost
     seconds per round and made the realised gap between two sends mostly the
     cost of the loop rather than the pacer's distribution - which is exactly
@@ -92,15 +87,11 @@ def _entry_points(kind):
         from importlib.metadata import entry_points
         eps = entry_points()
         group = GROUP[kind]
-        legacy = LEGACY_GROUPS.get(kind, "")
-        for grp in (legacy, group):        # new group last: it wins clashes
-            if not grp:
-                continue
-            found = (eps.select(group=grp) if hasattr(eps, "select")
-                     else eps.get(grp, []))
-            for ep in found or []:
-                out[ep.name] = f"{ep.module}:{ep.attr}" if not getattr(
-                    ep, "value", "") else ep.value
+        found = (eps.select(group=group) if hasattr(eps, "select")
+                 else eps.get(group, []))
+        for ep in found or []:
+            out[ep.name] = f"{ep.module}:{ep.attr}" if not getattr(
+                ep, "value", "") else ep.value
     except Exception:
         pass
     _EP_CACHE[kind] = dict(out)

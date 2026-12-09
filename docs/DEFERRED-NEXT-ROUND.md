@@ -20,7 +20,7 @@
 
 ## D2 dashboard
 
-- **為什麼留**：舊 fb2 的教訓是「看板是主介面」，人要盯畫面才知道
+- **為什麼留**：舊 facebook 的教訓是「看板是主介面」，人要盯畫面才知道
   系統在幹嘛。新設計的原則是：`status` 是表面，dashboard 只是它的一個
   renderer，**不准有自己的迴圈**。
 - **啟動**：`soc status-all` + `soc digest` 的終端輸出已不夠看
@@ -43,7 +43,7 @@
   必須可丟可重建（`soc inbox rebuild`），每輪對帳，批完就消列。
 - **驗收**：刪掉 `inbox` 後 rebuild 的內容等於當場重讀各平台 `pending`。
 
-## D4 fb2 的三項既有債
+## D4 facebook 的三項既有債
 
 舊報告的結論：**hard refusal 便宜，soft refusal 才貴**。拒答會留
 `--reason`、會被 `trace` / digest 抓到、閘門還會壓長稿；但「我是 AI」
@@ -62,7 +62,7 @@
   personas 若搬到共用層，這是一次改到所有平台的編輯，更該在結構
   穩定後做。
 - **驗收（C1）**：一段自評 `ai_auto` 但含 AI 自曝句的草稿被 `hold`，
-  留下 `rule:ai_tell` 的 `rule_hit`，`fb2 trace` 看得到是哪條規則壓的。
+  留下 `rule:ai_tell` 的 `rule_hit`，`facebook trace` 看得到是哪條規則壓的。
 - **驗收（C2）**：連續 15 筆全部 `manual/skip` 時，risk 出一條
   "verdict inflation" 並引用最常見的 reason 原文。
 
@@ -121,7 +121,7 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
 1. **信封對稱已完成**：`step` 自己有 printer，一度把輪次 dict 在 wrapping
    口音下也攤平印出，與 `ledger` / `status-all` 不同。`step --json` 現在
    也走同一個 `dialect.payload_for`；PTT 與 core 對這三個動詞都帶
-   `ok` 與各自的 `command` / `verb`、`rc` / `error`，fb2 仍照出貨契約
+   `ok` 與各自的 `command` / `verb`、`rc` / `error`，facebook 仍照出貨契約
    攤平 domain dict。`test_core_result.py` 的 envelope 對稱檢查釘住三者，
    `test_soft_cap.py` 的註解也改成講「信封之下沒有 tier 欄位」。
 2. **共用 helper 已上提**：`tests/conftest.py` 現在提供 `deployment()`
@@ -155,3 +155,16 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   同意定義，花費與覆寫留在各自部署。
 - `tests/conftest.py` 也把 `SOC_PERSONAS` 指向暫時資料夾，測試不會
   讀到操作者真正的共用 persona。
+
+## D9 briefing 的下一輪
+
+- **已完成**：RSS / Atom / JSON / 本機檔案、每來源節奏、TTL、prompt 區塊、
+  單一來源失敗隔離、`doctor` 四態、`briefing show|refresh`、
+  `step/watch --no-briefing`。
+- **仍不做**：需要登入的來源、OPML 匯入、全文抓取（只取 feed 給的摘要）、
+  語意去重（同一事件不同 URL）、依權重自動調整抓取頻率、把背景寫進事件表
+  或 dedup 記憶。
+- **啟動**：真的需要付費／登入的來源，或兩個 feed 對同一事件的標題差異
+  大到人會誤以為是兩件事時。
+- **驗收**：新增一種 kind 時，parser / config / prompt / doctor 四組都要有
+  對應案例；登入資訊只能放環境變數，不能寫進 `config.toml`。

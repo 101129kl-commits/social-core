@@ -23,7 +23,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from conftest import Fb2, cfg_text
+from conftest import Facebook, cfg_text
 from soc.core.shared.audit import AuditLog
 from soc.core.shared.pacing.lognormal import LogNormalInterval
 
@@ -80,7 +80,7 @@ def _cv(xs):
     """Coefficient of variation, in the same convention as the shipped one.
 
     `soc.core.shared.audit.intervals_cv` divides by n (population form), so the
-    number in this file and the number `fb2 status` prints are the same ruler —
+    number in this file and the number `facebook status` prints are the same ruler —
     two conventions in one seam is how a CV stops being comparable to the
     threshold that was priced against the other one.
     """
@@ -211,7 +211,7 @@ def test_nothing_leaves_before_its_time_on_the_pacer_clock(tmp_path, capsys):
     """
     FLOOR_S, MED, SIG = 60.0, 900.0, 0.7      # production-shaped, not shipped
     NEED = 6                                   # sends the scenario drives: 6
-    f = Fb2(tmp_path, capsys, cfg_text(
+    f = Facebook(tmp_path, capsys, cfg_text(
         median_gap_s=str(MED), gap_sigma=str(SIG), gap_floor_s=str(FLOOR_S),
         hourly_soft_cap="99", fetch_cap="80",
         gate_extra="hold_first_seen_author = false"))
@@ -232,9 +232,9 @@ def test_nothing_leaves_before_its_time_on_the_pacer_clock(tmp_path, capsys):
                   % 86400)
 
     def step(advance):
-        """One `fb2 step`, timestamped on the pacer clock at both ends.
+        """One `facebook step`, timestamped on the pacer clock at both ends.
 
-        `Fb2.round(advance=)` is the documented way to hand the pacer some
+        `Facebook.round(advance=)` is the documented way to hand the pacer some
         clock, but it cannot report what that clock read at the instant the
         round began — and comparing a deadline against that instant is the whole
         point of this check. Same call, one clock reading before and one after.
@@ -369,7 +369,7 @@ def test_nothing_leaves_before_its_time_on_the_pacer_clock(tmp_path, capsys):
     # watching this machine saw its sends arrive about 0.05 s apart. If a later
     # seam moves the audit stream onto the pacer's clock, this check goes red on
     # purpose, and docs/KNOWN-FLAKINESS.md has to be re-written, because the
-    # number `fb2 status` calls `gap_audit_cv` changes what it measures.
+    # number `facebook status` calls `gap_audit_cv` changes what it measures.
     #
     # The other consequence of the patched clock: the spend ledger's day key is
     # `day_str(now, [tz])` where `now` is the runner's `self._now()` — the same

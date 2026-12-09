@@ -4,7 +4,7 @@
 anything in the code implemented it. The reason the core needed it separated
 from its verbs is the sentence right above the table:
 
-    | core rc | 語意 | fb2 | ptt |
+    | core rc | 語意 | facebook | ptt |
     | 0 | 成功 | 0 | 0 |
     | 1 | 换策略 | 1 | 1 |
     | 2 | 要人決定 | 2 | 2 |
@@ -12,19 +12,19 @@ from its verbs is the sentence right above the table:
     | 4 | 用法/引數錯 | 1 | 4 |
     | 5 | 當日讀取額度用盡 | 5 | 1(附 next_action) |
 
-so one operation is "back off" to PTT and "give up and tell a human" to fb2,
+so one operation is "back off" to PTT and "give up and tell a human" to facebook,
 and "you typed it wrong" is rc 4 over there and rc 1 over here. A verb that
 picks a platform's number for itself makes the other platform's caller read the
 wrong instruction; a core that returns *its* number and lets this table do the
 translating is what lets `--dialect` exist at all.
 
-The three voices are `fb2`, `ptt` and `core`:
+The three voices are `facebook`, `ptt` and `core`:
 
-* `fb2` is the shipped accent — 28 verbs, rc 0/1/2/5, a payload only for the
+* `facebook` is the shipped accent — 28 verbs, rc 0/1/2/5, a payload only for the
   verbs that already had one. It is deliberately **not** re-wrapped: 30+ tests
   and two SKILL.md files read `status`'s and `pending`'s payloads at the top
     level, so a voice that "tidied" the shape would be a breaking change
-    dressed up as a flag. fb2's payloads are additive only, forever.
+    dressed up as a flag. facebook's payloads are additive only, forever.
 * `ptt` is PTT's frozen envelope (`{ok, command, meta, data, warning,
   next_action}` / `{ok:false, command, error{code, retryable, next_action},
   command, meta}`), quoted from `skills/ptt/scripts/lib/output.py`: optional
@@ -43,11 +43,11 @@ Two rules this module exists to enforce:
    "it succeeded", which is the one failure mode an automated caller cannot
    recover from.
 2. **A pack names its own voice; the core never guesses it.** A platform pack
-   may carry `voice = "fb2" | "ptt" | "core"`, validated at load time against
+   may carry `voice = "facebook" | "ptt" | "core"`, validated at load time against
    this module (a pack that names a voice nobody has defined is refused when it
    loads, not when a user first pipes its output). The precedence is spelled out
    in `bind`: flag, then `$SOC_DIALECT`, then `[output] dialect`, then the
-   pack's own voice, then `fb2` — and `status` says which of those five it was,
+   pack's own voice, then `facebook` — and `status` says which of those five it was,
    because a caller that cannot tell *why* the output changed shape has no way
    to debug the thing that did change shape.
 """
@@ -60,7 +60,7 @@ from . import packs, result
 from .result import BUDGET, HUMAN, OK, SOFT, TRANSIENT, USAGE
 
 CORE = "core"
-FB2 = "fb2"
+FACEBOOK = "facebook"
 PTT = "ptt"
 
 # The neutral voice has to say that it did not translate, in the body rather than
@@ -76,46 +76,46 @@ MAPPING_NONE = "none (--dialect core does not translate)"
 TABLE = {
     result.OK: {
         "meaning": "fine",
-        FB2: 0, PTT: 0, CORE: 0,
-        "fb2_note": "continue",
+        FACEBOOK: 0, PTT: 0, CORE: 0,
+        "facebook_note": "continue",
         "ptt_note": "continue",
     },
     result.SOFT: {
         "meaning": ("soft failure: the object is not what the caller assumed "
                     "(empty result, it moved, the deployment is not ready, "
                     "another round holds the lock)"),
-        FB2: 1, PTT: 1, CORE: 1,
-        "fb2_note": "fix what is missing; do not retry blindly",
+        FACEBOOK: 1, PTT: 1, CORE: 1,
+        "facebook_note": "fix what is missing; do not retry blindly",
         "ptt_note": "change strategy, or retry once",
     },
     result.HUMAN: {
         "meaning": "a human has to decide or act (gate hold, scope refusal, "
                    "credentials, 2FA, a guarded setting, the soft daily total)",
-        FB2: 2, PTT: 2, CORE: 2,
-        "fb2_note": "tell a human; stop retrying that object",
+        FACEBOOK: 2, PTT: 2, CORE: 2,
+        "facebook_note": "tell a human; stop retrying that object",
         "ptt_note": "blocked by policy or credentials — do not retry blindly",
     },
     result.TRANSIENT: {
         "meaning": "the network or the site is degraded (timeout, 5xx, rate "
                    "limit, selectors drifted)",
-        FB2: 1, PTT: 3, CORE: 3,
-        "fb2_note": ("give up this attempt, and `backoff_hint_s` in the payload "
+        FACEBOOK: 1, PTT: 3, CORE: 3,
+        "facebook_note": ("give up this attempt, and `backoff_hint_s` in the payload "
                      "says when it is worth trying again"),
         "ptt_note": "degraded: retry later, with backoff",
     },
     result.USAGE: {
         "meaning": "the caller asked wrong: unknown verb or action, a value "
                    "outside its choices, a missing argument",
-        FB2: 1, PTT: 4, CORE: 4,
-        "fb2_note": ("one line on stderr naming the right spelling — the "
+        FACEBOOK: 1, PTT: 4, CORE: 4,
+        "facebook_note": ("one line on stderr naming the right spelling — the "
                      "shipped voice has always exited 1 for a bad verb or flag, "
                      "and its exit-code table never had a code for this at all"),
         "ptt_note": "usage, bad arguments",
     },
     result.BUDGET: {
         "meaning": "today's read allowance is spent; sending is unaffected",
-        FB2: 5, PTT: 1, CORE: 5,
-        "fb2_note": "stop reading today; sends are unaffected",
+        FACEBOOK: 5, PTT: 1, CORE: 5,
+        "facebook_note": "stop reading today; sends are unaffected",
         "ptt_note": ("soft failure with a `next_action` that says so — PTT has "
                      "no code for a spent allowance, so it gets rc 1 plus the "
                      "instruction"),
@@ -125,16 +125,16 @@ TABLE = {
 # What each voice promises about its payload, so `_show` and `die` can render
 # without sprinkling `if voice == ...` through 30 verbs.
 VOICES = {
-    FB2: {
+    FACEBOOK: {
         "label": "the shipped accent: 30 verbs, rc 0/1/2/5, domain-shaped "
                  "payloads, additive keys only)",
         "wraps": False,          # payloads stay exactly as the verbs wrote them
         "rc_in_payload": True,   # the three verbs that already embed rc do keep
                                  # embedding it — with this voice's number
-        "next_action": "line",   # a paste-able command, which is what an fb2
+        "next_action": "line",   # a paste-able command, which is what an facebook
                                  # operator's terminal and its SKILL.md both use
         "warning_key": "warnings",
-        "optional_null": True,   # fb2 payloads already carry nulls (draft.note)
+        "optional_null": True,   # facebook payloads already carry nulls (draft.note)
     },
     PTT: {
         "label": "ptt (the frozen PTT skill envelope: {ok, command, meta, data, "
@@ -157,7 +157,7 @@ VOICES = {
     },
 }
 
-ORDER = (FB2, PTT, CORE)
+ORDER = (FACEBOOK, PTT, CORE)
 
 ENV_VAR = "SOC_DIALECT"
 
@@ -268,7 +268,7 @@ def envelope(res, *, voice=None, verb="", elapsed_ms=None):
             payload["rc"] = exit_code(res, voice)
             payload["msg"] = res.msg
             payload["reason_code"] = res.reason
-        if res.msg and voice != FB2:
+        if res.msg and voice != FACEBOOK:
             payload["msg"] = res.msg
         if res.data:
             payload["data"] = res.data
@@ -297,11 +297,11 @@ def envelope(res, *, voice=None, verb="", elapsed_ms=None):
         # frozen reference envelope does not show — and it is additive on
         # purpose. PTT's own contract omits optional keys rather than sending
         # nulls, and a reader that branches on `ok`/`error.code` keeps working,
-        # while a caller that switched from fb2 to PTT does not lose the facts a
-        # failed verb already had: `fb2 doctor` prints its whole report and exits
+        # while a caller that switched from facebook to PTT does not lose the facts a
+        # failed verb already had: `facebook doctor` prints its whole report and exits
         # 1, and a PTT deployment's health report that answers "what is wrong"
-        # with a code and nothing else is strictly less useful than the fb2 one
-        # it replaced. The neutral voice and fb2 both keep it, so this is also the
+        # with a code and nothing else is strictly less useful than the facebook one
+        # it replaced. The neutral voice and facebook both keep it, so this is also the
         # only way the three voices can be pointed at the same operation and still
         # describe the same event.
         out = {"ok": False, "command": res.verb, "error": err,
@@ -351,7 +351,7 @@ def payload_for(obj, *, json_out=True, verb="", res=None, elapsed_ms=None):
     its body while the process exited 1:
 
     * `obj` is what the verb has always printed — for most verbs a domain
-      payload (`status`'s dict, `pending`'s list). Under fb2 it goes out
+      payload (`status`'s dict, `pending`'s list). Under facebook it goes out
       verbatim, because 30+ tests and two skill files read those shapes today
       and a flag that only chooses a voice must not re-nest them.
     * `res` is the result the verb is about to return — the thing that knows the
@@ -386,7 +386,7 @@ def payload_for(obj, *, json_out=True, verb="", res=None, elapsed_ms=None):
                                   data=(obj if isinstance(obj, dict)
                                         else {"items": obj})),
                         voice=voice, verb=verb, elapsed_ms=elapsed_ms)
-    return obj                                # fb2: exactly what the verb wrote
+    return obj                                # facebook: exactly what the verb wrote
 
 
 def show(a, obj, *lines, res=None, indent=1):
@@ -397,7 +397,7 @@ def show(a, obj, *lines, res=None, indent=1):
     in the third saying that importing rather than copying is the point. It was,
     and then ⑤ changed what a payload means across three voices; three copies is
     how two halves of one CLI stop agreeing about what `--json` means. So there
-    is one function now, and `tests/test_core_result.py` asserts that fb2's two
+    is one function now, and `tests/test_core_result.py` asserts that facebook's two
     `_show` names are this same object — a delegating copy drifts exactly as
     slowly as an independent one, and a name that points at the same function
     cannot.
@@ -422,9 +422,9 @@ def fault_payload_for(res, *, json_out=True, elapsed_ms=None):
     """The payload for a fault that never reached a verb's own printing — a
     pack that will not load, a lock held by another round, a `die()`.
 
-    fb2's habit for those is one line on stderr and nothing on stdout, which is
+    facebook's habit for those is one line on stderr and nothing on stdout, which is
     fine for a person and useless to a caller that asked for JSON: the reader
-    gets an empty document and has to guess from an exit code. So under fb2 the
+    gets an empty document and has to guess from an exit code. So under facebook the
     habit is kept (this returns None, and `cli` writes the stderr line), while
     the wrapping voices get their normal failure envelope on stdout — where a
     PTT caller already expects it, because PTT's own contract never writes
@@ -490,7 +490,7 @@ def mark():
 
 
 # ----------------------------------------------------------------- selection
-_ACTIVE = {"voice": FB2, "source": "built-in default", "json": False,
+_ACTIVE = {"voice": FACEBOOK, "source": "built-in default", "json": False,
            "problem": ""}
 _PRINTED = {"yes": False}
 
@@ -519,7 +519,7 @@ def bind(cfg, *, flag=None, json_out=False, env=None, script_default=None):
 
     Precedence, first hit wins: `--dialect`, `$SOC_DIALECT`, `[output] dialect`
     in the layered config, the console script's own voice, the active platform
-    pack's `voice`, then `fb2`. Every layer is allowed to be wrong in exactly one
+    pack's `voice`, then `facebook`. Every layer is allowed to be wrong in exactly one
     way — naming a voice this build does not have — and all six are visible to
     `describe()`, because "the JSON changed shape and I don't know why" is the
     failure mode a flag like this would otherwise create.
@@ -558,7 +558,7 @@ def bind(cfg, *, flag=None, json_out=False, env=None, script_default=None):
             if pack_voice:
                 want, source = pack_voice, "the platform pack's own voice"
     if want is None:
-        _ACTIVE.update({"voice": FB2, "source": "built-in default",
+        _ACTIVE.update({"voice": FACEBOOK, "source": "built-in default",
                         "json": bool(json_out), "problem": ""})
         return dict(_ACTIVE)
     if want not in VOICES:
@@ -625,29 +625,29 @@ def _fallback(cfg, *, skip=(), env=None, json_out=False, script_default=None):
         if want in VOICES and want:
             return {"voice": want, "source": "the platform pack's own voice",
                     "json": bool(json_out)}
-    return {"voice": FB2, "source": "built-in default", "json": bool(json_out)}
+    return {"voice": FACEBOOK, "source": "built-in default", "json": bool(json_out)}
 
 
-PROG = {FB2: "fb2", PTT: "ptt", CORE: "soc"}
+PROG = {FACEBOOK: "facebook", PTT: "ptt", CORE: "soc"}
 
 
 def prog():
     """The name a person should type for the voice currently in force.
 
-    `soc status` under the ptt voice that tells somebody to run `fb2 consent
+    `soc status` under the ptt voice that tells somebody to run `facebook consent
     grant` is not a cosmetic slip: the deployment has a voice, the answer is
     already written in it, and then the instruction is handed back in a third
     one. `cli.main` already derives the program name from the same layers as
     the accent (see the comment there: "the voice an answer arrives in, and
     the name printed in a usage error, must come from the same layers") - this
     is that table, in the one place it can live, so a sentence about what to
-    type can ask the voice instead of quoting fb2's.
+    type can ask the voice instead of quoting facebook's.
 
-    Unbound, `active()` answers fb2 - the shipped default - so this returns
-    the same string the core used to hard-code, and an fb2 deployment sees no
+    Unbound, `active()` answers facebook - the shipped default - so this returns
+    the same string the core used to hard-code, and an facebook deployment sees no
     change at all.
     """
-    return PROG.get(active(), FB2)
+    return PROG.get(active(), FACEBOOK)
 
 
 def cmd(rest):
@@ -669,13 +669,13 @@ def expand(obj):
     A core sentence that names a command cannot ask `prog()` where it is
     written: most of those sentences are module-level constants, built while
     the module loads, long before a config file has named a voice. Ask early
-    and fb2's name is frozen into a `ptt` answer - which is the bug this
-    replaces (measured: a PTT deployment was told ten times to run `fb2 persona
-    use`, `fb2 scope add`, `fb2 consent grant`). So a sentence writes the
+    and facebook's name is frozen into a `ptt` answer - which is the bug this
+    replaces (measured: a PTT deployment was told ten times to run `facebook persona
+    use`, `facebook scope add`, `facebook consent grant`). So a sentence writes the
     placeholder and the print layer fills it in, once, for every shape it
     travels in: a line for a person, a field in a JSON payload, a stderr line
     from `die`. Under the shipped voice the replacement is the identity, so an
-    fb2 deployment reads exactly what it always read.
+    facebook deployment reads exactly what it always read.
     """
     if isinstance(obj, str):
         return obj.replace(PROG_TOKEN, prog()).replace(PROG_TOKEN_HELP, prog())
@@ -710,7 +710,7 @@ def json_mode():
 
 
 def reset():
-    _ACTIVE.update({"voice": FB2, "source": "built-in default", "json": False,
+    _ACTIVE.update({"voice": FACEBOOK, "source": "built-in default", "json": False,
                     "problem": ""})
     _PRINTED["yes"] = False
 

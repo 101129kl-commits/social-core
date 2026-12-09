@@ -1,4 +1,4 @@
-# fb2 protocol — 核心與外部大腦之間的契約
+# facebook protocol — 核心與外部大腦之間的契約
 
 版本 2.0，加上後續長出的跨平台層。最重要的規則只有一條：
 **核心裡沒有模型。** 所有判斷都從外面以「工作單的答案」進來；
@@ -12,48 +12,58 @@
 
 `step` 持有 `state/.lock`，照這個順序做完一輪：
 
-1. **巡邏 (scout)**：到期的 container 各讀一次，正規成事件，
+1. **背景 (briefing)**：到期的 `[[briefing.source]]` 各抓一次（RSS / JSON /
+   本機檔案），存進 `briefing_items`。這不是巡邏：來源由操作者宣告，
+   節奏由 `[briefing] refresh_every_s` 決定；一個來源失敗只記一筆，
+   不影響這一輪。抓完才進 scout，所以本輪開出的 gen 工作單看到的是
+   今天的背景（`--no-briefing` 可跳過）。
+2. **巡邏 (scout)**：到期的 container 各讀一次，正規成事件，
    每個新事件開一張 `triage` 工作單。每個 container 有自己的
    lognormal 計時器，抓取之間有抖動，還要通過活躍時段視窗。
-2. **對帳**：有事件但沒有工作單的補開。巡邏中途死掉或匯入的列
+3. **對帳**：有事件但沒有工作單的補開。巡邏中途死掉或匯入的列
    不能在這裡無聲地永遠沒人讀。
-3. **過期**：超過 `[gate] reply_window_h` 的事件連同工作單一起關掉。
-4. **排水 (drain)**：pacer 送出到期的動作。沒有東西到期就**回傳**
+4. **過期**：超過 `[gate] reply_window_h` 的事件連同工作單一起關掉。
+5. **排水 (drain)**：pacer 送出到期的動作。沒有東西到期就**回傳**
    `waiting_for`，不在輪裡睡覺。
-5. **同步**：佇列結果折回草稿與事件。只有**成功的送出**才寫入 dedup 記憶。
-6. **風險與每日摘要**：risk 只列 findings，不會自己改上限或 resume。
+6. **同步**：佇列結果折回草稿與事件。只有**成功的送出**才寫入 dedup 記憶。
+7. **風險與每日摘要**：risk 只列 findings，不會自己改上限或 resume。
    摘要一天一次，附在輪次的 `digest` 欄位；`digest` 動詞只是再印一次，
    它不是工作單，等工作單的 agent 永遠不會轉達它。
-7. **通知**：印出或交給 notifier，在有人 `ack` 之前一直是 pending。
-8. **工作單**：這一輪的 payload 就是還沒回答的單子。
+8. **通知**：印出或交給 notifier，在有人 `ack` 之前一直是 pending。
+9. **工作單**：這一輪的 payload 就是還沒回答的單子。
+
+背景的完整契約（來源格式、prompt 規則、失敗處理）在
+`docs/BRIEFING.md`；`briefing show` 印出的就是模型會看到的那一段。
 
 `watch` 是同一輪的迴圈。沒有 daemon、沒有第二個排程器：pacer 的狀態
 住在 queue 的 DB 裡，新的行程接手會沿用同一個節奏。
 
 ## 2. 動詞
 
-目前有 **30 個頂層動詞**（`--help` 可查）。原本 fb2 的 28 個保留原義，
-後來增加 `status-all` 與 `ledger`，所以契約文件不能再寫「28 個」。
-`scope`、`persona`、`goal`、`notable`、`db`、`config`、`consent` 下面還有子命令。
+目前有 **32 個頂層動詞**（`--help` 可查）。原本 facebook 的 28 個保留原義，
+後來增加 `status-all`、`ledger`、`briefing` 與 `mode`，所以契約文件不能
+再寫「28 個」。`scope`、`persona`、`goal`、`notable`、`db`、`config`、
+`consent`、`briefing` 下面還有子命令。
 
 每天會用到的熱路徑只有五個：
 
 | 動詞 | 用途 |
 |---|---|
-| `step [--json] [--no-scout] [--no-drain] [--max N] [--no-lock]` | 跑一輪 |
+| `step [--json] [--no-scout] [--no-drain] [--no-briefing] [--max N] [--no-lock]` | 跑一輪 |
 | `tasks [--kind K] [--limit N]` | 列出還開著的工作單 |
 | `answer <id> ...` | 外部大腦唯一寫回核心的方式 |
 | `pending` / `ok <draft>` / `no <draft> --reason ...` | 核准與拒絕 |
 | `ack [ids…] [--all]` | 確認通知已轉達 |
 
-觀察用 `status`、`trace`、`risk`、`digest`、`pause`、`resume`。
+觀察用 `status`、`trace`、`risk`、`digest`、`briefing show`、`pause`、`resume`。
 設定用 `init`、`doctor`、`login`、`x-probe`、`scope`、`persona`、`goal`、
 `notable`、`config`、`consent`、`onboard`。
 冷動詞（輪與輪之間才用）有 `find`、`log`、`db`、`config`、`consent`、
-`status-all`、`ledger`。如果 agent 每輪都在摸冷動詞，抽象就設計錯了。
+`briefing refresh`、`status-all`、`ledger`。如果 agent 每輪都在摸冷動詞，
+抽象就設計錯了。
 
 所有動詞都接受 `--json`，以及部署旗標 `--config` / `--state` / `--data` /
-`--no-send` 與語音旗標 `--dialect fb2|ptt|core`。各動詞自己的旗標以
+`--no-send` 與語音旗標 `--dialect facebook|ptt|core`。各動詞自己的旗標以
 `<動詞> --help` 為準；本文件釘住的是語意，不是兩打 flag 的清單。
 `step --watch --cycles N` 會在 N 輪後停，`--cycle-cap S` 限制一次等待
 最長幾秒（預設 900），避免停住的 watch 睡掉一整天。
@@ -75,6 +85,11 @@ pack 的 id（例如 `[ptt] min_push_gap_s`）。它用同一套 `explain` / `se
 `[limits]: daily_comment_cap = 'lots' is not a whole number`。原因是
 `ConfigError`（不是 `SystemExit`），由 CLI 依語音渲染；呼叫端拿到的是
 可解析的 envelope，也不會把設定錯誤當成限流一直重試。
+
+`[[briefing.source]]` 是 array of tables，`config explain` 看得到、但
+`config set` 會拒絕：一個逗號分隔的字串表達不了一個來源的 name / kind /
+url / weight，硬寫只會產生一個「看起來設好了、其實什麼都沒抓」的來源。
+來源清單是 `config.toml` 裡手寫的宣告，不是工具自己發現的。
 
 ### 2b. 同意：誰說可以送出
 
@@ -110,11 +125,11 @@ persona、goal、`no_send`、consent policy。摘要小時、通知合併、保�
 
 核心只回答一件事：**發生了什麼**。數字由 `soc/core/dialect.py::TABLE`
 這張表決定，因為各平台自己的契約對數字的定義不一致。
-`fb2 status --json` 會把這張表印在 `output.rc_table`；
+`facebook status --json` 會把這張表印在 `output.rc_table`；
 `tests/test_core_result.py` 直接拿文件裡的表格跟程式比對。
 少了任何一列或任何一種語音，程式要拋錯，不能回答 0。
 
-| core rc | 意義 | fb2 | PTT | core | 呼叫端該做什麼 |
+| core rc | 意義 | facebook | PTT | core | 呼叫端該做什麼 |
 |---:|---|---:|---:|---:|---|
 | 0 | 成功；`answer` 對已答過的單子是 idempotent，回同一份資料，不會再產生草稿 | 0 | 0 | 0 | 繼續 |
 | 1 | 軟失敗：設定／前提不合，或鎖被另一輪持有 | 1 | 1 | 1 | 修正它；不要盲目重試 |
@@ -126,7 +141,7 @@ persona、goal、`no_send`、consent policy。摘要小時、通知合併、保�
 `--dialect core` 表示**不做映射**（no mapping）：核心的 rc 就是行程的
 退出碼，payload 的 `mapping` 會寫明這一點。`--dialect` 打錯字直接拒絕；
 寫在 config 或環境裡的錯值會降階到下一個可用語音，並在四個地方報告。
-fb2 的 0/1/2/5 是舊契約，identity 列與 rc 3、4 的映射讓既有 skill、
+facebook 的 0/1/2/5 是舊契約，identity 列與 rc 3、4 的映射讓既有 skill、
 測試、cron 全部繼續可用。
 
 ### The rc language layer（三種口音，同一個答案）
@@ -137,7 +152,7 @@ fb2 的 0/1/2/5 是舊契約，identity 列與 rc 3、4 的映射讓既有 skill
 呼叫點不能自己改數字，不一致會 `ValueError` 把兩邊唸出來。
 只有 `dialect.exit_code()` 依語音選行程退出碼。
 
-三種語音：fb2 直接印動詞原本的 payload，不重新包（重新包會弄死
+三種語音：facebook 直接印動詞原本的 payload，不重新包（重新包會弄死
 `json["pending_drafts"]` 的既有讀者）；PTT 用
 `{ok, command, meta, data, warning, next_action}` 的 envelope，rc 只當
 退出碼、不放進內容；core 是中立形狀，有 `reason_code`、未映射的 rc
@@ -145,7 +160,7 @@ fb2 的 0/1/2/5 是舊契約，identity 列與 rc 3、4 的映射讓既有 skill
 更少的事實。
 
 誰決定語音，順序是：`--dialect` → `$SOC_DIALECT` → `[output] dialect`
-→ 指令名（`fb2` / `ptt` / `soc`）→ pack 的 `voice` → fb2。`python -m
+→ 指令名（`facebook` / `ptt` / `soc`）→ pack 的 `voice` → facebook。`python -m
 soc.core` 刻意不帶自己的語音，所以 pack 的宣告才有事做。
 `status.output.chosen_by` 會明說是誰贏的。
 
@@ -154,16 +169,16 @@ soc.core` 刻意不帶自己的語音，所以 pack 的宣告才有事做。
 都回 verdict，同一個值同時產生印出的文件與行程數字；其他動詞要嘛印完
 成功，要嘛經 `die()` 依當下語音失敗。
 
-**用法錯誤不再戴人的碼。** argparse 自己會用 rc 2，而 2 在 fb2 的意思是
+**用法錯誤不再戴人的碼。** argparse 自己會用 rc 2，而 2 在 facebook 的意思是
 「要人決定」：照文件寫的呼叫端會為了錯字找人，非 0 就重試的呼叫端會把
-錯字重試到永遠。現在壞動詞／壞旗標在 fb2 是 1、PTT 是 4，用
+錯字重試到永遠。現在壞動詞／壞旗標在 facebook 是 1、PTT 是 4，用
 `usage_verb` / `usage_parse` / `usage_argument` 區分；`-h`、`--version`
 仍是 rc 0。argparse 在語音階梯讀到設定之前就退出，所以 `main` 只用
 旗標、環境與指令名這幾層決定抱怨的數字與格式。
 
 核心推薦你打什麼指令時，句子裡寫 `%PROG%` 或 `@PROG@`，由
 `dialect.expand()` 在**列印那一刻**填入目前語音的程式名；字串常數在模組
-載入時還不知道語音，提早填入就會把 `fb2` 凍進 PTT 的答覆。
+載入時還不知道語音，提早填入就會把 `facebook` 凍進 PTT 的答覆。
 argparse 自己印的 `--help` 吃不到 `%`（那是它自己的格式化字元），
 所以 help literal 用 `@PROG@`，由 `build_parser(prog)` 在建立 parser
 後遞迴填入。`step` 自己有 printer，也要先 expand 再印。
@@ -180,8 +195,10 @@ UI 失敗超過 `[work] max_send_attempts` 之後，對象變成 `dropped`，
 會往上爬一階指示，而不是重送同一句。
 
 payload 帶 `order_id`、`order_kind`、`answer_with`；`gen` 另有當場
-render 出來的 `prompt`、`persona`、`goal`、`notable_status`。prompt 每次
-讀取都重新 render，所以批量回答中途改 persona 或 goal，下一題就會看到。
+render 出來的 `prompt`、`persona`、`goal`、`notable_status`，以及
+`briefing`（排程蒐集的背景區塊原文）與 `briefing_items`（來源、標題、
+年齡；不含 URL）。prompt 每次讀取都重新 render，所以批量回答中途改
+persona、goal 或背景，下一題就會看到。
 
 prompt 會大聲說出平台的名詞：「你看到一則 {post}（來自 {place}）」、
 「只輸出 {comment} 本身」。這些字由 `packs.nouns()` 回答，也就是由
@@ -353,12 +370,12 @@ provider 健康、gaps CV、設定問題、現在的 pack、`output` 區塊（�
 findings，不行動。`digest` 是今天的摘要。dashboard 只是 `status` 的
 renderer，不准有自己的迴圈。
 
-`doctor` 在 Facebook 部署跑 25 項、PTT 部署 24 項（差的那項是
-`browser selectors`，由 pack 自己決定要不要問）。最新兩項問的是
-**這台機器**：共用帳本與 `$SOC_SOFT_CAP`；它們只轉述 `ledger.describe`
-與 `ledger.soft_state`，不自己重判。「不存在」與「讀不到」是兩個
-句子；過期是 note 不是 problem，所以 doctor 與 `soc ledger` 對同一列
-的 rc 說法一致。
+`doctor` 的列數依部署而定（本樹的範例設定：Facebook 27、PTT 27、
+Threads 26；`browser selectors` 由 pack 自己決定要不要問，`briefing`
+每個部署一列）。最新兩項問的是**這台機器**：共用帳本與 `$SOC_SOFT_CAP`；
+它們只轉述 `ledger.describe` 與 `ledger.soft_state`，不自己重判。
+「不存在」與「讀不到」是兩個句子；過期是 note 不是 problem，所以
+doctor 與 `soc ledger` 對同一列的 rc 說法一致。
 
 ## 11. 選擇器與漂移
 
@@ -393,11 +410,17 @@ shared）。**共用的是定義，不是選擇**：`persona use` 的激活與
 改到 B 部署的 brief。這是同一條老規矩——共用身份與定義，
 花費與覆寫留在各自部署。
 
-第三個平台（`mastodon`）是 M4 的骨架：它只宣告容器文法、prompt 名詞、
-可綁定的 purpose 與 voice，沒有 reader / writer / 帳號。`tests/
-test_mastodon_pack.py` 檢查它走既有 registry、核心沒有它的 import、
-且一台骨架部署能用 fixture providers 離線巡邏。新增平台的驗收是
-「只新增檔案」，不是「從此開始宣稱它能上線」。
+`mastodon` 是 M4 的骨架：它只宣告容器文法、prompt 名詞、可綁定的
+purpose 與 voice，沒有 reader / writer / 帳號。`tests/test_mastodon_pack.py`
+檢查它走既有 registry、核心沒有它的 import，且一台骨架部署能用 fixture
+providers 離線巡邏。
+
+第三個**真**平台是 `threads`：它有自己的 persistent profile、session
+registry，以及 `read/`、`write/`、`process/` 三層。它的 selector 是 shipped
+defaults，還沒在真帳號上量過，`doctor` 會直接寫 "not yet measured"。
+新增平台的驗收因此分成兩段：骨架階段只證明 registry 與文法；要成為真平台，
+三層都要有，`tests/test_platform_layers.py` 會把缺層或把 provider 放錯層的
+pack 擋下來（守則見 `docs/PLATFORM-LAYERS.md`）。
 
 `$SOC_SOFT_CAP` 是另一個**機器級**數字，所以是環境變數而不是
 `[limits]` key：寫進 N 份部署設定就是 N 個來源。缺少代表沒有限制；
@@ -406,7 +429,7 @@ test_mastodon_pack.py` 檢查它走既有 registry、核心沒有它的 import�
 所有部署的送出，各平台自己的硬上限仍然疊在上面。
 
 `doctor` 預設離線，只有 `--online` 會開 Chromium。一個部署一個
-identity；兩個帳號是兩個 `FB2_HOME`，不是同一個 queue 的兩列。
+identity；兩個帳號是兩個 `FACEBOOK_HOME`，不是同一個 queue 的兩列。
 
 ## 13. 測試守住什麼
 
@@ -442,7 +465,7 @@ identity；兩個帳號是兩個 `FB2_HOME`，不是同一個 queue 的兩列。
 16. 一個結果語言、三種口音：封閉 reason 表決定 core rc；對照表逐列
     比對文件與程式；語音階梯六層；三個指令的壞動詞各回 1/4/4 且
     沒有 traceback；`--json` 下 wrapping 語音有可解析的失敗 envelope，
-    fb2 仍保持空 stdout。
+    facebook 仍保持空 stdout。
 17. 平台的旋鈕只由 pack 宣告：section、預設、reader 路徑都在載入時
     驗證；`fake` 與 `ptt` 的旋鈕在 status / explain / show / doctor /
     consent 都看得見。

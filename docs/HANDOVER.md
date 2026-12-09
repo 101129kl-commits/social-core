@@ -11,7 +11,7 @@
 agent，答案回來再走管線。送出前要過四道：gate → pacer → consent →
 status / trace。
 
-一個 repo、三個指令名：`fb2`（Facebook 口音）、`ptt`（PTT envelope）、
+一個 repo、三個指令名：`facebook`（Facebook 口音）、`ptt`（PTT envelope）、
 `soc`（中立形狀）。平台自己的事實由 `soc/platforms/<平台>/` 的 pack
 交回來；核心不准寫死任何一家。
 
@@ -25,19 +25,23 @@ status / trace。
 | M3 | 完成，含 `doctor` 的機器級檢查與共享軟上限執行 |
 | M4 | 完成：`soc/platforms/mastodon/` 骨架，新增平台不改核心 |
 | M5 | 文件已重寫 |
+| M6 | 完成：Facebook scraper 合併、A/C 模式、Threads pack、三平台 read/write/process 分層 |
+| M6.1 | 完成：排程背景簡報（`briefing`）：RSS / JSON / 本機筆記、每來源節奏、prompt 區塊、`briefing show|refresh`、`doctor` 四態 |
 
-今日實測（可直接重跑）：**260 passed / 0 failed / 0 skipped**；
-`doctor` 在 Facebook 部署 25 項、PTT 部署 24 項；
+今日實測（可直接重跑）：**338 passed / 0 failed / 0 skipped**；
+`doctor` 在本樹的範例設定上是 Facebook 27 項、PTT 27 項、Threads 26 項
+（含 `briefing` 一列；數字隨 scope、persona、provider 增減）。
 剛 checkout 的樹上有 5 項紅（persona、browser ×2、scope、consent），
-那是「尚未部署」，不是壞了。
+那是「尚未部署」，不是壞了。Threads 的 selector 尚未在真帳號上量過，
+`doctor` 會誠實地寫 "not yet measured"。
 
-遠端：`https://github.com/101129kl-commits/social-core`（private，`master`）。
-工作樹目前乾淨；HEAD 與遠端同步。
+這個合併樹（`D:/spike-soc-readside/merged`）目前**不是 git repo**；
+原始碼的遠端是 `https://github.com/101129kl-commits/social-core`（private）。
 
 ## 2. 開工先跑這三條
 
 ```bash
-cd D:/social-core
+cd D:/spike-soc-readside/merged
 PYTHONUTF8=1 python -m pytest -q -p no:cacheprovider tests/
 python -m compileall -q soc tests tools
 python -m soc.core doctor --json
@@ -77,13 +81,13 @@ commit 訊息寫在 `state/commitmsg.txt`，用
 
 ```text
 soc/core/             核心（round、gate、pacer、consent、ledger、knobs、
-                      dialect、doctor、observe、result、writers 等）
+                      dialect、doctor、observe、briefing、result、writers 等）
 soc/core/shared/      pacing、queue、humanizer、audit
-soc/platforms/        facebook / ptt / fake 三個 pack
+soc/platforms/        facebook / ptt / threads / fake 等 pack
 config/               config.toml、ptt.example.toml
 docs/                 契約、接手、部署、實機清單、API 盤點、歷史
 skill/SKILL.md        給外部 agent 的每日守則
-tests/                離線驗收；conftest.py 有 Fb2 driver 與 cfg_text()
+tests/                離線驗收；conftest.py 有 Facebook driver 與 cfg_text()
 tools/                m0_port.py、pacing_bounds_sim.py
 ```
 
@@ -107,7 +111,7 @@ tools/                m0_port.py、pacing_bounds_sim.py
 讀不到的東西不准答 0 或答 OK。
 
 Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
-硬塞宣告會改掉 fb2 的實機節奏，那是第 3 節第 1 條不准的事。
+硬塞宣告會改掉 facebook 的實機節奏，那是第 3 節第 1 條不准的事。
 
 ## 6. 三張債簿
 
@@ -125,7 +129,7 @@ Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
 | 變數 | 用途 |
 |---|---|
 | `SOC_HOME` | 一台機器放各部署的地方 |
-| `SOC_DIALECT` | `fb2` / `ptt` / `core`；寫錯降階並說明 |
+| `SOC_DIALECT` | `facebook` / `ptt` / `core`；寫錯降階並說明 |
 | `SOC_SOFT_CAP` | 機器級共用當日總量；只寫在環境，不進 `[limits]` |
 | `SOC_PLATFORM` | 選 pack |
 | `SOC_LEDGER` | 共用帳本路徑；測試用它隔開真帳本 |
@@ -141,7 +145,10 @@ Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
 
 1. **D7 的 PTT 實機寫入**：需要帳號與人從同一出口 IP 手動過 2FA；
    這是目前唯一被外部條件卡住的里程碑，不是程式缺口。
-2. 其餘 D1–D6 仍照 `docs/DEFERRED-NEXT-ROUND.md` 的啟動條件，
+2. **D9 的 briefing 下一輪**：登入型來源、OPML、全文抓取、語意去重都還
+   沒做；現在的邊界是「一次 GET、feed 給的摘要、操作者宣告的來源」。
+   啟動條件與驗收寫在 `docs/DEFERRED-NEXT-ROUND.md`。
+3. 其餘 D1–D6 仍照 `docs/DEFERRED-NEXT-ROUND.md` 的啟動條件，
    沒有新的「現在就該做」項目。
 
 ## 9. 實機還卡什麼（D7）

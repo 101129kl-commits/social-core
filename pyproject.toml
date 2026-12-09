@@ -19,18 +19,19 @@ dependencies = [
 # `doctor` still runs offline before any of this is installed.
 [project.optional-dependencies]
 facebook = ["playwright>=1.40"]
+threads = ["playwright>=1.40"]
 ptt = ["PyPtt==2.3.19"]
 test = ["pytest>=7"]
 
 # One console script per platform voice (docs/PLAN-v3.md, docs/PROTOCOL.md §3):
-# `fb2` keeps the 28 verbs and rc 0/1/2/5, `ptt` speaks PTT's envelope and its
+# `facebook` keeps the 28 verbs and rc 0/1/2/5, `ptt` speaks PTT's envelope and its
 # 0/1/2/3/4, `soc` speaks the neutral shape. Each is a thin wrapper that hands
 # its own voice to the same precedence ladder in `dialect.bind` — below
 # `--dialect`, `$SOC_DIALECT` and `[output] dialect`, above the platform pack —
 # so a PTT deployment's callers can be written against their own contract before
 # the pack exists, and `python -m soc.core` still answers in the pack's voice.
 [project.scripts]
-fb2 = "soc.core.cli:main_fb2"
+facebook = "soc.core.cli:main_facebook"
 ptt = "soc.core.cli:main_ptt"
 soc = "soc.core.cli:main_soc"
 
@@ -42,21 +43,28 @@ soc = "soc.core.cli:main_soc"
 facebook = "soc.platforms.facebook:Pack"
 fake = "soc.platforms.fake:Pack"
 ptt = "soc.platforms.ptt:Pack"
+threads = "soc.platforms.threads:Pack"
 mastodon = "soc.platforms.mastodon:Pack"
 
 [project.entry-points."soc.readers"]
 fake = "soc.platforms.fake.providers:FakeReader"
 file_import = "soc.platforms.fake.file_import:FileImportReader"
-browser = "soc.platforms.facebook.providers.browser:BrowserReader"
-api = "soc.platforms.facebook.providers.api:ApiReader"
-ptt_file = "soc.platforms.ptt.providers.file_import:PttFileReader"
-ptt = "soc.platforms.ptt.providers.live:PttReader"
+browser = "soc.platforms.facebook.read.browser:BrowserReader"
+api = "soc.platforms.facebook.read.api:ApiReader"
+ptt_file = "soc.platforms.ptt.read.file_import:PttFileReader"
+ptt = "soc.platforms.ptt.read.live:PttReader"
+threads = "soc.platforms.threads.read.browser:ThreadsReader"
+# Contract v1: patrol reads the scraper's own scraper.db instead of a browser
+# (mode C's collect → patrol → drain). Needs a regenerated egg-info to be
+# visible in-process; the suite registers it by monkeypatching BUILTIN.
+db_facebook = "soc.platforms.facebook.read.scraper.db_reader:DbReader"
 
 [project.entry-points."soc.writers"]
 fake = "soc.platforms.fake.providers:FakeWriter"
-browser = "soc.platforms.facebook.providers.browser:BrowserWriter"
-api = "soc.platforms.facebook.providers.api:ApiWriter"
-ptt = "soc.platforms.ptt.providers.publish:PttWriter"
+browser = "soc.platforms.facebook.write.browser:BrowserWriter"
+api = "soc.platforms.facebook.write.api:ApiWriter"
+ptt = "soc.platforms.ptt.write.publish:PttWriter"
+threads = "soc.platforms.threads.write.browser:ThreadsWriter"
 
 [project.entry-points."soc.notifiers"]
 json = "soc.core.notify:JsonNotifier"

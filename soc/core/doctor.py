@@ -1,4 +1,4 @@
-"""`fb2 doctor` — every precondition checked before a real account is
+"""`facebook doctor` — every precondition checked before a real account is
 bothered, plus the selector-liveness check that replaces the old ritual of
 re-probing and hand-editing selectors.toml.
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import time
 
-from . import atoms, dialect, packs, providers
+from . import account_mode, atoms, briefing, dialect, packs, providers
 from .lock import holder
 
 
@@ -109,7 +109,7 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
     # would read like two faults where there is one), and a platform whose pack
     # never declared an accent at all — that is a pack that has a contract for
     # exit codes and payload shape and has not said so, which is how M1's PTT
-    # pack could end up answering in fb2's numbers while both sides believe they
+    # pack could end up answering in facebook's numbers while both sides believe they
     # are speaking their own.
     od = dialect.describe(cfg)
     owarn = []
@@ -118,10 +118,10 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
                                    "`config keys`)")
     if not od["pack_voice"] and od["chosen_by"] == "built-in default":
         owarn.append(
-            "nobody declared an accent for this platform, so fb2's is being "
+            "nobody declared an accent for this platform, so facebook's is being "
             "used as the built-in default. A pack that has its own contract for "
             "exit codes and payload shape has to say so in its manifest "
-            "(`voice = \"ptt\"`), or its callers read fb2's rc table while "
+            "(`voice = \"ptt\"`), or its callers read facebook's rc table while "
             "believing they got their own — and a caller that branches on rc 3 "
             "or rc 4 will do the wrong thing here all day, quietly")
     check("output voice", od["voice"] in dialect.known(),
@@ -141,7 +141,7 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
     # from `pending`, exactly like a hold that did not match, which is the same
     # class of bug this repo keeps meeting (the cap table, the config-problem
     # lists, the consent snapshot). Two: whether this platform can answer `block`
-    # at all. The second is a warning and not a failure, deliberately: fb2 spent a
+    # at all. The second is a warning and not a failure, deliberately: facebook spent a
     # year on core holds plus its own rules and is not broken, it simply has no
     # third answer, and will meet the platform's real rules one thrown-away
     # attempt at a time against a live account instead of in a JSON payload. That
@@ -235,6 +235,18 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
         check(row["name"], row["ok"], row["detail"], row["problems"],
               row["warnings"], row["notes"])
 
+    # ---- the scheduled background ------------------------------------------
+    # Core, not a pack: every platform's drafts read the same collected
+    # background. Off is honest and green; enabled-but-empty is red only once
+    # something was actually attempted, because a fresh deployment has not had
+    # its first round yet and calling that a fault teaches people to ignore red.
+    try:
+        row = briefing.doctor_row(cfg, st)
+        check(row["name"], row["ok"], row["detail"], row["problems"],
+              row["warnings"], row["notes"])
+    except Exception as e:
+        check("briefing", False, f"cannot read: {e}", [str(e)])
+
     # ---- provider bindings + capabilities ---------------------------------
     readers = readers or None
     if readers is None:
@@ -270,6 +282,46 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
             check(f"secrets:{name}", False,
                   f"env vars not set: {missing}",
                   [f"secret(s) {missing} not set for provider {name}"])
+
+    # ---- account mode (A | C) ----------------------------------------------
+    # The one row the merge adds: which browser identity the read side may
+    # touch. A deployment that asked for C must not silently become a second
+    # identity, so the row states the mode, who owns the browser, and the
+    # profile paths the decision resolved to.
+    #
+    # Only the pack that has the choice is asked about it: A/C describes the
+    # Facebook scraper (a separate read profile or a shared browser), and a
+    # Threads/PTT deployment has no such fork. Asking anyway would print a
+    # true sentence about a machine that is not standing on that platform.
+    hook = getattr(packs.active(), "account_modes", None)
+    modes = tuple(hook()) if callable(hook) else ()
+    plan = dict(getattr(cfg, "account_plan", None) or {})
+    if plan and modes:
+        read_p = Path(plan.get("read_profile") or "")
+        write_p = Path(plan.get("write_profile") or "")
+        mode_notes = []
+        if plan.get("mode") == "A":
+            # One owner for the profile question, so this row, `login --check`
+            # and the reader's `health().profile_ok` cannot disagree about one
+            # profile. It used to be `read_p.exists()`, which called a profile
+            # "there" the moment somebody made a directory, and stayed silent
+            # when all it held was a copied state file — the exact thing Task
+            # A1 exists to refuse. `read_profile_state()` says which of those
+            # the filesystem shows, and the note repeats that answer rather than
+            # inventing a third one.
+            read_st = account_mode.read_profile_state(plan)
+            if not read_st["logged_in"]:
+                mode_notes.append(
+                    f"read profile {read_st['profile']} is not a logged-in "
+                    f"persistent context: {read_st['why']}; one-time human "
+                    f"login needed (task A1 in MERGE-PLAN.md)")
+            if read_p == write_p:
+                problems.append("mode A resolved read == write")
+        check("account mode", plan.get("mode") in ("A", "C"),
+              f"{plan.get('mode')} ({plan.get('source')}): "
+              f"{plan.get('browser_owner')} owns the browser"
+              + ("; shared session" if plan.get("shared_browser") else ""),
+              [], [], mode_notes)
 
     # ---- scope -------------------------------------------------------------
     scope = st.containers(enabled_only=False)

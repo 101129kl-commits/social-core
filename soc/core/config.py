@@ -13,9 +13,11 @@ Design rules this module enforces:
 
 import json
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .paths import Paths, discover
 from .shared.pacing.config import Limits
@@ -32,8 +34,8 @@ DEFAULT_SCOUT = {"patrol_median_s": 1800.0, "gap_sigma": 0.7, "floor_s": 300.0,
                  "ignore_authors": [], "replies": True}
 
 # M0.2 ⑤: the voice the output speaks. Empty means "follow the active platform
-# pack's own voice", which for Facebook is fb2's — so an unset value keeps every
-# payload shape and every rc exactly as fb2 v2 shipped them. Setting it asks for
+# pack's own voice", which for Facebook is facebook's — so an unset value keeps every
+# payload shape and every rc exactly as facebook v2 shipped them. Setting it asks for
 # PTT's envelope or the neutral core voice without changing what any verb does:
 # this knob changes the *shape* of an answer and the number a caller branches on,
 # never what gets sent, which is why it is not a guarded knob (`consent` re-asks
@@ -60,19 +62,32 @@ DEFAULT_WORK = {"max_send_attempts": 2, "stale_claim_h": 4.0,
 # whatever this config says, now and later".
 DEFAULT_CONSENT = {"require": True, "recheck_guarded": True}
 # How long scraped content is kept. The skeleton row of an event (who, what,
-# when, where) stays forever so `fb2 trace` still works; only the raw payload
+# when, where) stays forever so `facebook trace` still works; only the raw payload
 # ages out. 0 everywhere = keep forever (a growing state/ is then your
-# problem, and `fb2 status` will tell you its size).
+# problem, and `facebook status` will tell you its size).
 DEFAULT_RETENTION = {"events_days": 30, "drafts_days": 90, "audit_days": 60,
                      "max_db_mb": 200.0}
+
+# Scheduled background briefings (soc/core/briefing.py). Off by default: this
+# fetches operator-configured URLs, and a fresh deployment should not start
+# making outbound requests because it happened to install the package. The
+# shipped config/config.toml turns it on for this deployment with commented
+# example sources; a test deployment gets exactly what it wrote.
+DEFAULT_BRIEFING = {"enabled": False, "refresh_every_s": 1800.0,
+                    "ttl_s": 21600.0, "max_items": 12, "max_chars": 2400,
+                    "timeout_s": 10.0, "keep_s": 604800.0}
+
+BRIEFING_SOURCE_KEYS = ("name", "kind", "url", "path", "weight", "enabled",
+                        "items_path", "title_path", "url_path", "summary_path",
+                        "published_path", "score_path", "format")
 
 # Which atoms a `[[rule]] when` list may name was a constant here. It is not any
 # more (M0.2 ④): the registry in soc/core/atoms.py is the table that knows, and it
 # has to be the table, because a pack must be able to add its platform's own atoms
 # (`ptt.big5_over_limit`) to the list a rule may name — a constant sitting in the
 # config module could never have known what a pack would ship. Ask
-# `soc.core.atoms.known_ids()`, or read them out of `fb2 status --json` ->
-# gate.atoms, or `fb2 doctor` -> the `gate atoms` line.
+# `soc.core.atoms.known_ids()`, or read them out of `facebook status --json` ->
+# gate.atoms, or `facebook doctor` -> the `gate atoms` line.
 
 
 def load_dotenv(path=None):
@@ -126,7 +141,7 @@ def _merge(default, given):
 def _read_toml(path):
     """One layer of config, or {} if it does not exist.
 
-    A malformed local.toml is not papered over: `fb2 config set` wrote it, so
+    A malformed local.toml is not papered over: `facebook config set` wrote it, so
     the honest message says the machine-owned file is broken and that deleting
     it is safe (which it is, since config.toml still carries every setting).
     """
@@ -158,6 +173,124 @@ def _deep_merge(base, over):
     return out
 
 
+def _briefing_number(name, value, *, integer=False, minimum=0.0):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigError(f"[briefing] {name} wants a number, got {value!r}")
+    if integer:
+        if float(value) != int(value):
+            raise ConfigError(f"[briefing] {name} wants a whole number, "
+                              f"got {value!r}")
+        value = int(value)
+    else:
+        value = float(value)
+    if value < minimum:
+        raise ConfigError(f"[briefing] {name} must be {minimum:g} or more, "
+                          f"got {value!r}")
+    return value
+
+
+def _briefing_source(raw, index):
+    """One `[[briefing.source]]` row, typed and refused before it can look OK.
+
+    The failure worth preventing is a source that loads, looks configured in
+    `config show`, and silently contributes nothing: a typo in `kind`, a URL
+    missing its scheme, a duplicate name whose rows overwrite each other.
+    """
+    if not isinstance(raw, dict):
+        raise ConfigError(f"[[briefing.source]] #{index + 1} must be a table")
+    unknown = sorted(set(raw) - set(BRIEFING_SOURCE_KEYS))
+    if unknown:
+        raise ConfigError(
+            f"[[briefing.source]] #{index + 1} has unknown key(s) {unknown} "
+            f"(known: {', '.join(BRIEFING_SOURCE_KEYS)})")
+    name = str(raw.get("name") or "").strip()
+    if not name:
+        raise ConfigError(f"[[briefing.source]] #{index + 1} needs a name")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+        raise ConfigError(
+            f"[[briefing.source]] name {name!r}: use letters, digits, dot, "
+            f"dash or underscore (it is the id printed in prompts and status)")
+    kind = str(raw.get("kind") or "rss").strip().lower()
+    if kind not in ("rss", "json", "file"):
+        raise ConfigError(
+            f"[[briefing.source]] {name}: kind {kind!r} is not one of "
+            f"rss, json, file")
+    url = str(raw.get("url") or "").strip()
+    path = str(raw.get("path") or "").strip()
+    if kind in ("rss", "json"):
+        if not url:
+            raise ConfigError(f"[[briefing.source]] {name}: {kind} needs `url`")
+        if urlsplit(url).scheme not in ("http", "https"):
+            raise ConfigError(
+                f"[[briefing.source]] {name}: url {url!r} is not http(s); "
+                f"local notes use kind = \"file\" and `path`")
+    elif not path:
+        raise ConfigError(f"[[briefing.source]] {name}: file needs `path`")
+    weight = _briefing_number("weight", raw.get("weight", 1.0))
+    fmt = str(raw.get("format") or "").strip().lower()
+    if fmt and fmt not in ("jsonl", "text"):
+        raise ConfigError(
+            f"[[briefing.source]] {name}: format {fmt!r} is not jsonl or text")
+    return {
+        "name": name, "kind": kind, "url": url, "path": path,
+        "weight": weight, "enabled": _toml_bool(raw.get("enabled", True)),
+        "items_path": str(raw.get("items_path") or "items"),
+        "title_path": str(raw.get("title_path") or "title"),
+        "url_path": str(raw.get("url_path") or "url"),
+        "summary_path": str(raw.get("summary_path") or "summary"),
+        "published_path": str(raw.get("published_path") or "published"),
+        "score_path": str(raw.get("score_path") or "score"),
+        "format": fmt,
+    }
+
+
+def _briefing_settings(raw):
+    """`[briefing]` -> typed dials, refusing a typo or a string-of-a-number.
+
+    `_merge` is enough for sections whose values are read forgivingly; this
+    one schedules outbound requests, so a `"1800"` that reached the pacer as
+    text would turn "every 30 minutes" into "every round" without saying so.
+    """
+    if raw is not None and not isinstance(raw, dict):
+        raise ConfigError("[briefing] must be a table, not a scalar")
+    raw = dict(raw or {})
+    known = set(DEFAULT_BRIEFING) | {"source"}
+    unknown = sorted(set(raw) - known)
+    if unknown:
+        raise ConfigError(f"[briefing]: unknown key(s) {unknown} "
+                          f"(known: {sorted(known)})")
+    out = dict(DEFAULT_BRIEFING)
+    out["enabled"] = _toml_bool(raw.get("enabled", out["enabled"]))
+    # (key, integer, minimum): a timeout of 0 is not "no timeout", it is a
+    # socket that fails before the server answers, so it is refused here
+    # instead of being reported as a broken source every round.
+    for key, integer, minimum in (
+            ("refresh_every_s", False, 0.0), ("ttl_s", False, 0.0),
+            ("max_items", True, 0.0), ("max_chars", True, 0.0),
+            ("timeout_s", False, 1.0), ("keep_s", False, 0.0)):
+        out[key] = _briefing_number(key, raw.get(key, out[key]),
+                                    integer=integer, minimum=minimum)
+    return out
+
+
+def _briefing_sources(raw):
+    """`[[briefing.source]]` rows, each checked, names unique."""
+    rows = (raw or {}).get("source") or []
+    if isinstance(rows, dict):              # a lone table is one source
+        rows = [rows]
+    out, seen = [], set()
+    for i, row in enumerate(rows):
+        src = _briefing_source(row, i)
+        if src["name"] in seen:
+            raise ConfigError(
+                f"[[briefing.source]] name {src['name']!r} is used twice; the "
+                f"name is the row's id in the state db, so the second would "
+                f"overwrite the first")
+        seen.add(src["name"])
+        out.append(src)
+    return out
+
+
 @dataclass
 class Rule:
     """A `[[rule]]` row: conditions, and what to do when they all match."""
@@ -175,7 +308,7 @@ class Rule:
 
 
 # The rule vocabulary, normalised once, at load. `approval` is the word a person
-# reaches for first — it is what `fb2 pending` calls the state a held draft is in
+# reaches for first — it is what `facebook pending` calls the state a held draft is in
 # — and the shipped config.toml has always used it, while the gate recognised only
 # the string "hold" and treated everything else as tier. So
 # `then = { gate = "approval" }` meant auto-send (M0.2 ④ found this while writing a
@@ -214,6 +347,12 @@ class Config:
     # built-in default that looks like an operator's decision is how a
     # deployment ends up on a platform nobody chose.
     platform_source: str = "default"
+    # Facebook account mode (A|C) and its resolved plan. The mode is read
+    # from `[platform] account_mode`; the plan turns it into profile paths.
+    # A = the scraper owns a separate read profile; C = the core owns one
+    # browser and the reader shares it. See soc/core/account_mode.py.
+    account_mode: str = "A"
+    account_plan: dict = field(default_factory=dict)
     # M0.2 ⑤: which output voice to speak ("" = follow the platform pack). The
     # provenance is deliberately not stored on Config: `dialect.bind()` records
     # who chose it (the flag, the environment, this file, or the pack) and
@@ -233,6 +372,12 @@ class Config:
     work: dict = field(default_factory=DEFAULT_WORK.copy)
     consent: dict = field(default_factory=DEFAULT_CONSENT.copy)
     retention: dict = field(default_factory=DEFAULT_RETENTION.copy)
+    # Scheduled background briefings (soc/core/briefing.py): the dials, plus
+    # the operator's `[[briefing.source]]` rows already typed and checked. Both
+    # are plain data so `briefing show` can print exactly what will be fetched
+    # without re-reading the file.
+    briefing: dict = field(default_factory=DEFAULT_BRIEFING.copy)
+    briefing_sources: list = field(default_factory=list)
     rules: list = field(default_factory=list)
 
     # ------------------------------------------------------------- bindings
@@ -250,7 +395,7 @@ class Config:
 
     # ------------------------------------------------- the machine-written layer
     def update_local(self, section, key, value):
-        """`fb2 config set` writes here: config.toml stays the commented,
+        """`facebook config set` writes here: config.toml stays the commented,
         human-owned file (see update_local's docstring)."""
         return update_local(self, section, key, value)
 
@@ -258,7 +403,7 @@ class Config:
         return unset_local(self, section, key)
 
     def reload(self):
-        """Re-read the layers (used by `fb2 onboard`, which writes several
+        """Re-read the layers (used by `facebook onboard`, which writes several
         keys and then has to report and hash the result, not the stale
         snapshot it started with)."""
         return load(self.paths.config, state=self.paths.state,
@@ -299,7 +444,7 @@ class Config:
             given = cfg.get("profile_dir")
             if not given:
                 # the default lives under the STATE dir, because --state /
-                # SOC_HOME (or the legacy FB2_HOME) relocates runtime data; resolve() is repo-relative
+                # SOC_HOME (or the legacy FACEBOOK_HOME) relocates runtime data; resolve() is repo-relative
                 # and would keep a moved deployment pointing back at the repo
                 # (a login in one folder, a browser profile in another)
                 cfg["user_data_dir"] = str(self.paths.profile(ident))
@@ -339,7 +484,7 @@ class Config:
         "does changing this need your consent", and three commands read the
         same answer instead of each keeping their own idea of the file.
 
-        Memoized per instance, because `fb2 status` and `fb2 risk` ask this on
+        Memoized per instance, because `facebook status` and `facebook risk` ask this on
         every round and the walk (every documented key, plus a near-miss
         similarity search for anything unrecognised) is pure: a Config is a
         snapshot of the two layers as they were at load, `update_local` writes
@@ -474,7 +619,7 @@ def load(config=None, state=None, data=None, env=True):
     c.platform = _said or "facebook"
     c.platform_source = "config" if _said else "default"
     # The output voice, with the same two spellings and the same rule about
-    # silence: an unset value is not "fb2 by decision", it is "ask the pack", and
+    # silence: an unset value is not "facebook by decision", it is "ask the pack", and
     # `dialect.bind()` reports which of the five layers actually spoke. Reading
     # `[output] dialect` here rather than at print time matters: a typo in a voice
     # name has to become a config problem (`status`, `doctor`, `config set`
@@ -492,6 +637,19 @@ def load(config=None, state=None, data=None, env=True):
                     for i, a in enumerate(raw.get("account", []))
                     if isinstance(a, dict)}
     c.identities.setdefault(c.identity, {"id": c.identity, "kind": "browser"})
+    # -- Facebook account mode: A (split read profile) or C (one browser).
+    # One key, one source: the scraper reads the same [platform] table, and
+    # its params.yaml deliberately has no account-mode key. `resolve_for`
+    # reads the per-account overrides, so this file keeps no second copy of
+    # the path rules.
+    from .account_mode import ModeError, resolve_for as _account_plan
+    try:
+        _plan = _account_plan(
+            c, (_plat.get("account_mode") if isinstance(_plat, dict) else None))
+    except ModeError as e:
+        raise ConfigError(f"[platform] account_mode: {e}") from e
+    c.account_mode = _plan.mode
+    c.account_plan = _plan.as_dict()
     # The names a platform may bind are now its pack's answer, not a constant
     # in this file (see soc/core/packs.py::bind_names for why the law moved).
     from . import packs as _packs        # late: the registry reads entry points,
@@ -544,6 +702,8 @@ def load(config=None, state=None, data=None, env=True):
     c.work = _merge(DEFAULT_WORK, raw.get("work"))
     c.consent = _merge(DEFAULT_CONSENT, raw.get("consent"))
     c.retention = _merge(DEFAULT_RETENTION, raw.get("retention"))
+    c.briefing = _briefing_settings(raw.get("briefing"))
+    c.briefing_sources = _briefing_sources(raw.get("briefing"))
     for r in raw.get("rule", []):
         when = r.get("when") or []
         if isinstance(when, str):
@@ -568,7 +728,7 @@ def load(config=None, state=None, data=None, env=True):
 # are the documentation. tomllib is read-only, so a verb that wanted to edit
 # it would have to write TOML by hand and would flatten the explanations that
 # make it worth reading. So machine writes go to local.toml beside it, and
-# `fb2 config show` says which layer each effective value came from.
+# `facebook config show` says which layer each effective value came from.
 
 
 def local_header():

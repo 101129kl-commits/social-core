@@ -1,35 +1,37 @@
-"""`fb2 step` — one round, and `fb2 watch` — the loop that keeps running it.
+"""`facebook step` — one round, and `facebook watch` — the loop that keeps running it.
 
 The whole daily protocol is ONE command per round, because every extra step
 is one more way for a long-running agent to lose the plot (the old
 PROTOCOL.md had a numbered "round ritual" precisely because the tool needed
 six). A round is:
 
-    consent check -> patrol -> drain the one queue -> sync outcomes
-           -> risk findings -> daily digest (once) -> upkeep (once) -> emit
-           notifications -> collect jobs
+    consent check -> background briefing -> patrol -> drain the one queue
+           -> sync outcomes -> risk findings -> daily digest (once) -> upkeep
+           (once) -> emit notifications -> collect jobs
 
 and it ends by printing the work orders the outside brain has to answer,
 plus the drafts waiting for the operator. It never sleeps mid-round and
 never generates anything itself.
 
-Consent is re-read every round rather than once at startup, because `fb2
+Consent is re-read every round rather than once at startup, because `facebook
 watch` may run for hours while a person changes their mind: a grant or a
 revocation takes effect on the next round, and a change to what was agreed to
 re-arms the dry run on its own.
 
-`fb2 watch` is the same code path in a loop for people who prefer a daemon;
-it holds the lock the whole time, so `fb2 step` refuses to run alongside it
+`facebook watch` is the same code path in a loop for people who prefer a daemon;
+it holds the lock the whole time, so `facebook step` refuses to run alongside it
 (exit 1) instead of quietly doubling the tempo.
 """
 
 import time
 
-from . import consent, dialect, flow, ledger, notify, observe, packs
+from . import account_mode
+from . import briefing, consent, dialect, flow, ledger, notify, observe, packs
 from . import result, upkeep, writers as writers_mod
 from .config import load as load_config
 from .lock import LockHeld, acquire, release
 from .pacer import Pacer
+from .providers.base import NeedsHuman, ProviderError, ReadUnavailable
 from .readers import Readers
 from .scout import Scout
 from .shared.queue.store import Store
@@ -38,11 +40,56 @@ from .util import die
 
 DAY_CAP_S = 6 * 3600.0
 
+# ---- mode C round guards (MERGE-PLAN §4.3 step 3) --------------------------
+# `collect` shares the round with `drain`, and sends own the tempo: the
+# engine's own caps (max_scrolls x min_delay plus max_posts enrichments,
+# ~1-4 min per topic at the shipped defaults) bound ONE topic, but nothing
+# in the engine bounds the NUMBER of topics a round may ask for. These two
+# numbers live here rather than inside the CRLF engine file so the engine
+# stays what the standalone (mode A) run drives: at most COLLECT_MAX_TOPICS
+# containers per round, and the rest are listed under `deferred` and pick up
+# the next round — a scope of forty groups cannot starve the send queue.
+# COLLECT_MAX_S is the wall marker written into the round output; a phase
+# that passed it stays visible (and `watch`'s next_sleep keeps the cadence).
+COLLECT_MAX_TOPICS = 3
+COLLECT_MAX_S = 900.0
+
+#: The output keys `_collect_phase` publishes; a failure record carries the
+#: same shape so consumers never branch on which kind of dict they got.
+COLLECT_KEYS = ("mode", "reader", "db", "out_dir", "topics", "deferred",
+                "posts", "groups", "rows_in", "rows_kept", "rows_rejected",
+                "refusal_rate", "reason_counts", "run_id", "stopped",
+                "duration_s", "wall_budget_s", "error", "error_kind",
+                "skipped")
+
+
+def _collect_record(**kw):
+    """One `collect` output dict: the same keys on every path (phase ran,
+    phase failed, phase skipped), so `round_result` and `_print_round` read
+    one shape."""
+    rec = {k: "" for k in ("mode", "reader", "db", "out_dir")}
+    rec.update({"topics": [], "deferred": [], "posts": 0, "groups": 0,
+                "rows_in": 0, "rows_kept": 0, "rows_rejected": 0,
+                "refusal_rate": 0.0, "reason_counts": {}, "run_id": 0,
+                "stopped": "", "duration_s": 0.0, "skipped": [],
+                "wall_budget_s": COLLECT_MAX_S, "error": "",
+                "error_kind": ""})
+    rec.update(kw)
+    return rec
+
 
 class App:
     """One object holding config + state + providers + queue, built the same
     way for every verb, so `step`, `answer`, `status` and `watch` cannot
     disagree about what "the current configuration" means."""
+
+    #: Offline seam for the mode C collect phase: set (on the class or the
+    #: instance) to a scraper engine object to drive `collect()` without
+    #: Chromium — tests and playtest harnesses do exactly this. None means
+    #: the real FacebookEngine. Class-level on purpose: a deployment built
+    #: inside `cli.main` has no instance a test could reach, and mode A never
+    #: reads it at all.
+    collect_engine = None
 
     def __init__(self, config=None, state=None, data=None, sleep_fn=time.sleep,
                  no_send=None):
@@ -62,6 +109,30 @@ class App:
                            sleep_fn=sleep_fn)
         self.readers = Readers(self.cfg, self.st, sleep_fn=sleep_fn)
         self.scout = Scout(self.cfg, self.st, self.readers, sleep_fn=sleep_fn)
+        # ---- mode C (MERGE-PLAN §4.3): the resolved plan decides whether a
+        # round grows a `collect` phase in front of `patrol`. Everything here
+        # is gated on `account_mode == "C"` further down, so a mode-A App is
+        # byte-for-byte the App it was: the plan is resolved for reporting,
+        # and a resolution failure must not stop a deployment from opening
+        # (doctor already turns it red).
+        self.account_plan = None
+        try:
+            self.account_plan = account_mode.resolve_for(
+                self.cfg, self.cfg.account_mode)
+        except Exception:
+            pass
+        # Mode C's patrol must read what collect just wrote, and the tree
+        # already has one mechanism for "which provider answers read.feed":
+        # the config `[read]` table (`Readers.read` re-reads it every call).
+        # The plan resolves that binding — `browser` (mode C's default) becomes
+        # `db_facebook` for this process — instead of forking the reader
+        # registry or teaching Scout a mode. A binding the operator set to
+        # anything else (`fake` in the harness, `db_facebook` written by hand)
+        # is left exactly where they put it: the no-silent-substitution rule
+        # cuts both ways.
+        if self.cfg.account_mode == "C" and \
+                self.cfg.read.get("feed") == "browser":
+            self.cfg.read["feed"] = "db_facebook"
         self._notifier = None
         self._lock = None
         # Registration in the shared ledger is a courtesy to the OTHER deployments
@@ -99,7 +170,7 @@ class App:
 
     # ----------------------------------------------------------------- round
     def round(self, scout=True, drain=True, max_actions=None, json_out=False,
-              quiet=False, no_print=False, risk=True):
+              quiet=False, no_print=False, risk=True, briefing_on=True):
         out = {}
         # ---- consent first: it decides whether this round may click at all.
         # Re-read every round, because a grant (or a cap change) while `watch`
@@ -114,6 +185,34 @@ class App:
         if cs["dry_run"]:
             reasons.append(cs["why"])
         out["dry_run"], out["dry_run_reasons"] = bool(reasons), reasons
+        # ---- background before the patrol: a gen order opened this round is
+        # answered with today's background, not yesterday's. Paced by
+        # [briefing] refresh_every_s, so a watch loop refreshes on schedule
+        # without a second process, and a failing source is a line in the
+        # round, never a failed round.
+        out["briefing"] = (briefing.refresh_if_due(self.cfg, self.st)
+                           if briefing_on else
+                           {"skipped": ["--no-briefing"]})
+        # ---- mode C only, and only HERE (MERGE-PLAN §4.3 step 3): the round
+        # becomes collect -> patrol -> drain. `collect` runs the scraper's
+        # read loop in-process on the core's own browser session and writes
+        # `scraper.db`; the patrol below reads that DB through the
+        # `db_facebook` binding resolved from the plan (see App.__init__).
+        # A mode-A round never enters this branch and grows no new key: same
+        # round, same output keys, same exit-code contract. A collect that
+        # raises is RECORDED, never propagated — `watch` must survive it the
+        # way it survives a bad row, and `round_result` turns the recorded
+        # error into a non-zero round, so "collect failed" can never read as
+        # success. `drain` keeps its place: collect is capped (COLLECT_MAX_*)
+        # and spends no action budget, so it cannot starve the sends.
+        if self.cfg.account_mode == "C":
+            try:
+                out["collect"] = self._collect_phase()
+            except Exception as e:
+                out["collect"] = _collect_record(
+                    mode=self.cfg.account_mode,
+                    reader=self.cfg.read.get("feed", ""),
+                    error=str(e)[:400], error_kind=type(e).__name__)
         out["scout"] = (self.scout.patrol() if scout else
                         {"skipped": [{"why": "scout skipped for this round"}]})
         # an event with no job is a hole, not a detail: the patrol that found
@@ -147,6 +246,111 @@ class App:
             _print_round(out, json_out=json_out, quiet=quiet)
         return out
 
+    # ------------------------------------------------------- mode C collect
+    def _collect_targets(self):
+        """What to collect: the containers this deployment patrols.
+
+        One search per container per round (the container's own URL is the
+        query the merged engine types into Facebook's search page; whether
+        that returns the group feed or a ranked result page is a live-browser
+        question, not a wiring one). Scope order is stable; `deferred` tails
+        into the next round.
+        """
+        topics = {}
+        for c in self.st.containers(enabled_only=True):
+            q = str(c.get("url") or "").strip()
+            if q:
+                topics.setdefault(str(c.get("key") or q), []).append(q)
+        return topics
+
+    def _collect_browser(self):
+        """The core's one browser session, or a `ReadUnavailable` that names
+        the missing prerequisite.
+
+        Collect never launches a browser of its own: it borrows the core's
+        through the browser provider, which takes it from the process-wide
+        `SessionRegistry` in `soc/core/browser_session.py` — the same registry
+        the Writers use, so collect-then-drain is one Chromium on the writer's
+        profile, refcounted, never a second identity. When that one session
+        cannot be had (no logged-in profile, launch failed, the writer owns
+        the singleton), the honest answer is `ReadUnavailable` naming the
+        prerequisite (MERGE-PLAN §4.3 step 4 and §7's no-silent-fallback row):
+        the round records it and no second browser is ever opened.
+        """
+        why = ("mode C needs the core browser: the shared BrowserSession of "
+               f"the writer's profile ({getattr(self.account_plan, 'write_profile', '') or 'state/profiles/<identity>'}), "
+               "started by this process through soc/core/browser_session.py "
+               "(one interactive `@PROG@ login`) and held until the round "
+               "ends")
+        try:
+            prov = self.readers.provider("browser")
+            page = prov._page()
+        except (ReadUnavailable, NeedsHuman, ProviderError) as e:
+            raise ReadUnavailable(f"{why}: unavailable ({e})") from e
+        ctx = getattr(prov, "context", None) or getattr(page, "context", None)
+        if page is None or ctx is None:
+            raise ReadUnavailable(f"{why}: the provider handed back no "
+                                  "page or context to collect on")
+        return ctx, page
+
+    def _collect_phase(self):
+        """One mode C collect pass, run by the pack that owns the crawler.
+
+        Returns the round-output dict (raises on failure; `round` records).
+        The engine, the DB path and the row accounting are the platform's:
+        `packs.collect_phase` asks the pack in force to run its own read loop
+        on the shared session, which is the direction the layering allows and
+        the reason this file imports no `soc.platforms.*` module at all. What
+        stays here is the engine's business: which containers to ask for, at
+        most `COLLECT_MAX_TOPICS` of them per round, and what the round and
+        `round_result` report. The pack is handed `self.collect_engine` (the
+        offline seam) and `self.account_plan` (so the writer publishes this
+        run's provenance — mode, identity, `collected_by`), and its kept /
+        refused accounting comes back verbatim, refusals included, so a round
+        that kept nothing says so instead of reporting peace.
+        """
+        started = time.time()
+        topics = self._collect_targets()
+        names = sorted(topics)
+        chosen = names[:COLLECT_MAX_TOPICS]
+        deferred = names[COLLECT_MAX_TOPICS:]
+        out = _collect_record(mode=self.cfg.account_mode,
+                              reader=self.cfg.read.get("feed", ""))
+        out["topics"], out["deferred"] = chosen, deferred
+        if not chosen:
+            out["skipped"] = [{"why": "scope is empty: no container to "
+                                      "collect — `@PROG@ scope add <url>`"}]
+            return out
+        ctx, page = self._collect_browser()
+        res = packs.collect_phase({"ctx": ctx, "page": page,
+                                   "topics": {k: topics[k] for k in chosen},
+                                   "state_root": self.cfg.paths.state,
+                                   "plan": self.account_plan,
+                                   "started_at": started,
+                                   "engine": self.collect_engine})
+        if not isinstance(res, dict):
+            # No silent substitute: the engine has no crawler of its own to
+            # borrow, and inventing one is how "nothing to collect" becomes a
+            # green round that collected nothing.
+            raise ReadUnavailable(
+                f"the {packs.active_id()!r} pack ships no collect phase, so "
+                f"account_mode C has nothing to run: this platform has no "
+                f"crawler to collect with — set [platform] account_mode back "
+                f"to A, or use a pack that provides a collect phase")
+        out["db"] = str(res.get("db") or "")
+        out["out_dir"] = str(res.get("out_dir") or "")
+        out["posts"] = int(res.get("posts") or 0)
+        out["groups"] = int(res.get("groups") or 0)
+        for key in ("rows_in", "rows_kept", "rows_rejected", "run_id"):
+            out[key] = int(res.get(key) or 0)
+        out["refusal_rate"] = float(res.get("refusal_rate") or 0.0)
+        out["reason_counts"] = dict(res.get("reason_counts") or {})
+        if deferred:
+            out["stopped"] = "wall"   # topic cap hit: the rest wait for the
+                                      # next round, drain is not starved
+        out["duration_s"] = round(time.time() - started, 3)
+        return out
+
     # ------------------------------------------------------------------ lock
     def acquire(self, role="step", steal=True):
         self.locked_role = role if acquire(self.cfg.paths.lock, role=role,
@@ -160,8 +364,9 @@ class App:
 
     # ----------------------------------------------------------------- watch
     def watch(self, cycles=None, cycle_cap_s=900.0, json_lines=False,
-              sleep_fn=time.sleep, should_stop=None, scout=True):
-        """Same code path as `fb2 step`, in a loop, holding the lock the
+              sleep_fn=time.sleep, should_stop=None, scout=True,
+              briefing_on=True):
+        """Same code path as `facebook step`, in a loop, holding the lock the
         whole time. Exit on Ctrl-C; a round that raises is reported and the
         loop survives, because losing a day of patrolling to one bad row is
         the worst failure mode this system has."""
@@ -174,7 +379,8 @@ class App:
             while True:
                 try:
                     out = self.round(scout=scout, no_print=not json_lines,
-                                     json_out=json_lines)
+                                     json_out=json_lines,
+                                     briefing_on=briefing_on)
                 except Exception as e:
                     out = {"error": f"round failed ({e}); loop continues",
                            "orders": [flow.order_payload(self.st, self.cfg, o)
@@ -223,6 +429,10 @@ def next_sleep(app, out, cap_s=900.0, now=None):
         else:
             cands.append((float(app.cfg.scout["patrol_median_s"]) / 2.0,
                           "patrol median"))
+    brief = out.get("briefing") or {}
+    if brief.get("enabled") and brief.get("next_due_s") is not None:
+        cands.append((max(0.0, float(brief["next_due_s"])),
+                      "briefing refresh is due"))
     window = app.pacer.window
     if window and not window.allowed(now):
         cands.append((max(0.0, window.next_open(now) - now),
@@ -237,14 +447,14 @@ def next_sleep(app, out, cap_s=900.0, now=None):
 # ---------------------------------------------------------------- printing
 def round_result(out, verb="step"):
     """The core answer for a finished round — one place, used by both the
-    printer and `fb2 step`'s exit code.
+    printer and `facebook step`'s exit code.
 
     Before ⑤ this decision lived inside `cmd_step` as a read of a nested field
     (`out["scout"]["stop_kind"] == "budget"` → return 5), which meant the number
     was invented by the entry point, the payload never said why the round had
     stopped, and a rename anywhere in `scout` would silently turn rc 5 into rc 0.
     Now the round reports the core's reason (`read_budget_spent`) and the dialect
-    table decides what number that becomes for the voice in force — 5 for fb2, rc
+    table decides what number that becomes for the voice in force — 5 for facebook, rc
     1 plus a `next_action` for PTT, which is what the table always said and what
     nothing in the code used to know.
     """
@@ -284,7 +494,41 @@ def round_result(out, verb="step"):
                 why="stop patrolling today; the send queue keeps draining on "
                     "its own schedule"),
             data={"stop_kind": "budget"})
+    col = out.get("collect") or {}
+    # A collect that raised is reported in the language the contract already
+    # speaks: `provider_unavailable` is an existing reason (core rc 3, facebook
+    # rc 1 plus a back-off hint — the same row the dialect table already maps
+    # for a degraded read side), not a new exit code. The mode-A payload has
+    # no `collect` key, so neither branch exists for it and its rc contract is
+    # untouched; and because the parked and budget branches above ran first,
+    # a round whose reads are spent still answers rc 5 exactly as before —
+    # collect can only ever change the answer away from "success", never
+    # away from a spent budget or an owed human.
+    if col.get("error"):
+        return result.transient(
+            f"mode C collect did not run: {col['error']}"[:400],
+            reason="provider_unavailable", backoff_hint_s=600.0,
+            next_action=result.next_action(
+                dialect.prog(), "doctor",
+                why="the collect phase needed the core browser (or the "
+                    "scraper engine) and did not get one"),
+            data={"collect_error": col.get("error_kind") or "error",
+                  "collect": _collect_summary(col)})
+    if col:
+        # the phase ran: put its bookkeeping in the same payload the printer
+        # reads, so `facebook step --json` answers "what did collect keep?"
+        # without re-opening scraper.db
+        return result.ok(verb=verb, data={"collect": _collect_summary(col)})
     return result.ok(verb=verb)
+
+
+def _collect_summary(col):
+    """The `collect` phase, small enough to ride inside a result payload."""
+    return {k: col.get(k) for k in
+            ("mode", "reader", "db", "rows_in", "rows_kept", "rows_rejected",
+             "reason_counts", "topics", "deferred", "stopped", "duration_s",
+             "error", "error_kind")
+            if col.get(k) not in (None, "", [], {})}
 
 
 def _say(message):
@@ -312,12 +556,36 @@ def _print_round(out, json_out=False, quiet=False):
         _say(f"scout: new events {s.get('events_new', 0)}, orders "
               f"{s.get('orders_opened', 0)}, ignored {s.get('ignored', 0)}, "
               f"errors {'; '.join(s.get('errors') or []) or 'none'}")
+        c = out.get("collect") or {}
+        if c:
+            # one line, mode C only: "collect ran before the patrol and this
+            # is what the writer kept/refused" is the first question a mode C
+            # operator asks, and the DB path is the answer to "which file did
+            # patrol just read"
+            _say(f"collect: mode {c.get('mode') or '?'} "
+                 f"(reader {c.get('reader') or '?'}) topics "
+                 f"{len(c.get('topics') or [])}"
+                 + (f", deferred {len(c.get('deferred') or [])}"
+                    if c.get("deferred") else "")
+                 + f", rows kept {c.get('rows_kept', 0)}"
+                   f"/refused {c.get('rows_rejected', 0)}"
+                 + f" in {float(c.get('duration_s') or 0):.1f}s"
+                 + (f" [{c['skipped'][0]['why']}]"
+                    if c.get("skipped") else "")
+                 + (f", db {c['db']}" if c.get("db") else "")
+                 + (f"; error {c['error']}" if c.get("error") else ""))
+        b = out.get("briefing") or {}
+        if b.get("refreshed") or b.get("errors"):
+            _say(f"briefing: refreshed {', '.join(b['refreshed']) or 'none'}"
+                  f", {b.get('new_items', 0)} new item(s)"
+                  + (f"; errors {'; '.join(b['errors'])}"
+                     if b.get("errors") else ""))
     d = out.get("drain") or {}
     if s.get("stopped"):
         # The number quoted here is the voice's, not the core's: a PTT caller
         # reading "exit 5" and branching on it would be branching on a code that
         # does not exist in its own contract, which is the mistake ⑤'s table
-        # exists to prevent. fb2 still hears "exit 5", which is what its docs and
+        # exists to prevent. facebook still hears "exit 5", which is what its docs and
         # its skill file promise.
         stop_rc = dialect.exit_code(round_result(out))
         _say(f"  reads stopped: {s['stopped']} "
