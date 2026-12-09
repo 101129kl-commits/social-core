@@ -13,6 +13,7 @@
 | `live-check.md` | 真機、瀏覽器、帳號的驗收清單 |
 | `KNOWN-FLAKINESS.md` | 節奏驗收的歷史與紅燈讀法 |
 | `PTT-API.md` | PyPtt 2.3.19 能力盤點、離線／實機界線 |
+| `PACKAGING.md` | 打包成 extension（wheel／sdist）與 agent skill |
 | `checkpoint_decoder.md` | Facebook checkpoint / block 的判讀表 |
 | `legacy-fb2-README*.md` | 拆分前的歷史 README，只供考據 |
 | `../skill/SKILL.md` | 給外面 agent 的每日操作守則 |

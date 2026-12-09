@@ -1,5 +1,5 @@
 ---
-name: facebook
+name: social-core
 description: 社群發言核心；大腦放在工具外面。facebook / ptt / threads 的巡邏、判斷、
   排程、記錄，把需要判斷的事開成工作單。回答 `tasks` 之前先讀這份。
 ---
