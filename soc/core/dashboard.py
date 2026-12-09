@@ -276,8 +276,19 @@ const I18N = {
     ledger: (p, day) => '共用帳本：' + p + '（第 ' + day + ' 天）',
     deadNote: '這個部署的資料庫讀不到，控制項已停用：先讓它回到可讀狀態。',
     draft: '草稿編號', reason: '原因（no 必填）',
-    pauseReason: '從儀表板暫停', step: '跑一輪 step',
-    pause: '暫停送出', resume: '恢復',
+    pauseReason: '從儀表板暫停',
+    verb: {
+      status: ['狀態快照', '印出這個部署的完整狀態：額度、佇列、暫停、provider、設定問題。'],
+      pending: ['待批草稿', '列出被閘門壓住、等人 ok／no 的草稿。'],
+      tasks: ['工作單', '列出還沒回答的工作單（triage／gen／notables／risk）。'],
+      digest: ['今日摘要', '印出今天的摘要；它就是 step 回傳的 digest。'],
+      pause: ['暫停送出', '停止送出（讀取與工作單照跑）；恢復前什麼都不送。'],
+      resume: ['恢復', '清掉暫停、cooldown 與重試退避，下一輪照常送出。'],
+      ack: ['確認通知', '把已轉達的通知關掉（ack --all）。'],
+      step: ['跑一輪', '執行一輪：背景簡報 → 巡邏 → 對帳 → 排水 → 通知 → 工作單。'],
+      ok: ['放行草稿', '核准被壓住的草稿，讓它進入節奏佇列。'],
+      no: ['退回草稿', '拒絕草稿並重開 gen 工作單；原因會變成改寫指示。'],
+    },
     themeDark: '深色', themeLight: '淺色',
     glossary: '名詞解釋（點開）',
     terms: [
@@ -306,8 +317,19 @@ const I18N = {
     deadNote: 'This deployment cannot be read, so its controls are disabled:'
       + ' make it readable first.',
     draft: 'draft id', reason: 'reason (required for no)',
-    pauseReason: 'paused from the dashboard', step: 'run one step',
-    pause: 'Pause sending', resume: 'Resume',
+    pauseReason: 'paused from the dashboard',
+    verb: {
+      status: ['Status snapshot', 'Print the full status of this deployment: budget, queue, pause, providers, config problems.'],
+      pending: ['Drafts waiting', 'List the drafts the gate is holding until a human says ok/no.'],
+      tasks: ['Work orders', 'List the open work orders (triage / gen / notables / risk).'],
+      digest: ['Today digest', 'Print today summary; it is the digest a step returns.'],
+      pause: ['Pause sending', 'Stop sending (reads and work orders keep running); nothing goes out until resumed.'],
+      resume: ['Resume', 'Clear pause, cooldown and retry backoff; the next round sends what is due.'],
+      ack: ['Ack notifications', 'Close the notifications already delivered (ack --all).'],
+      step: ['Run one step', 'Run one round: briefing -> patrol -> reconcile -> drain -> notify -> orders.'],
+      ok: ['Approve draft', 'Approve a held draft so it enters the paced queue.'],
+      no: ['Reject draft', 'Reject it and reopen the gen order; the reason becomes the rewrite hint.'],
+    },
     themeDark: 'Dark', themeLight: 'Light',
     glossary: 'Glossary (click to open)',
     terms: [
@@ -456,10 +478,11 @@ function entry() {
   return (table.deployments || []).find(d => d.deployment === selected) || null;
 }
 
-function button(label, verb, fields, cls) {
+function button(label, verb, fields, cls, title) {
   const b = document.createElement('button');
   b.className = 'act' + (cls ? ' ' + cls : '');
   b.textContent = label;
+  if (title) b.title = title;
   b.onclick = () => act(verb, fields || {});
   return b;
 }
@@ -486,17 +509,21 @@ function renderControls() {
     box.appendChild(note);
     return;
   }
+  const vb = t('verb');
   const reads = document.createElement('div');
   reads.className = 'row';
-  reads.append(button('status', 'status'), button('pending', 'pending'),
-               button('tasks', 'tasks'), button('digest', 'digest'));
+  reads.append(button(vb.status[0], 'status', null, null, vb.status[1]),
+               button(vb.pending[0], 'pending', null, null, vb.pending[1]),
+               button(vb.tasks[0], 'tasks', null, null, vb.tasks[1]),
+               button(vb.digest[0], 'digest', null, null, vb.digest[1]));
   box.appendChild(reads);
   const writes = document.createElement('div');
   writes.className = 'row';
   writes.append(
-    button(t('pause'), 'pause', {reason: t('pauseReason')}),
-    button(t('resume'), 'resume'), button('ack --all', 'ack', {all: true}),
-    button(t('step'), 'step', {}, 'danger'));
+    button(vb.pause[0], 'pause', {reason: t('pauseReason')}, null, vb.pause[1]),
+    button(vb.resume[0], 'resume', null, null, vb.resume[1]),
+    button(vb.ack[0], 'ack', {all: true}, null, vb.ack[1]),
+    button(vb.step[0], 'step', {}, 'danger', vb.step[1]));
   box.appendChild(writes);
   const decide = document.createElement('div');
   decide.className = 'row';
@@ -504,8 +531,8 @@ function renderControls() {
   id.type = 'number'; id.min = '1'; id.placeholder = t('draft');
   const reason = document.createElement('input');
   reason.type = 'text'; reason.placeholder = t('reason');
-  const okb = button('ok', 'ok', null);
-  const nob = button('no', 'no', null, 'danger');
+  const okb = button(vb.ok[0], 'ok', null, null, vb.ok[1]);
+  const nob = button(vb.no[0], 'no', null, 'danger', vb.no[1]);
   okb.disabled = nob.disabled = true;
   const sync = () => {
     const n = Number(id.value);
@@ -547,6 +574,13 @@ function renderGlossary() {
     dt.textContent = term;
     const dd = document.createElement('dd');
     dd.textContent = text;
+    dl.append(dt, dd);
+  }
+  for (const [cmd, [label, desc]] of Object.entries(t('verb'))) {
+    const dt = document.createElement('dt');
+    dt.textContent = label + ' (' + cmd + ')';
+    const dd = document.createElement('dd');
+    dd.textContent = desc;
     dl.append(dt, dd);
   }
 }
