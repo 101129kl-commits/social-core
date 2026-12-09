@@ -161,7 +161,7 @@ def run_action(entry, argv, timeout=1200):
             "stdout": p.stdout[-MAX_OUTPUT:], "stderr": p.stderr[-MAX_OUTPUT:]}
 
 
-PAGE = """<!doctype html>
+PAGE = r"""<!doctype html>
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
@@ -170,7 +170,8 @@ PAGE = """<!doctype html>
 <title>social-core dashboard</title>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --dim:#697386;
-          --line:#dde1e8; --accent:#2f6fed; --red:#c4453a; --green:#2e8b57; }
+          --line:#dde1e8; --accent:#2f6fed; --red:#c4453a; --green:#2e8b57;
+          --amber:#a05a00; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.5 system-ui, "Segoe UI", sans-serif;
          background:var(--bg); color:var(--ink); }
@@ -179,37 +180,47 @@ PAGE = """<!doctype html>
            flex-wrap:wrap; }
   header h1 { font-size:16px; margin:0 10px 0 0; }
   header .path { color:var(--dim); font-size:12px; word-break:break-all; }
-  header .right { margin-left:auto; display:flex; gap:10px; align-items:center; }
-  nav { display:flex; gap:6px; padding:10px 20px 0; flex-wrap:wrap; }
+  header .right { margin-left:auto; display:flex; gap:14px; align-items:center; }
+  label.auto { color:var(--dim); font-size:12px; user-select:none; }
+  nav { display:flex; gap:6px; padding:10px 20px 0; overflow-x:auto;
+        white-space:nowrap; }
   nav button { border:1px solid var(--line); background:var(--card); padding:6px
                12px; border-radius:8px 8px 0 0; cursor:pointer; font:inherit;
-               color:var(--dim); }
+               color:var(--dim); flex:none; }
   nav button.on { border-bottom-color:var(--card); background:var(--card);
                   color:var(--ink); font-weight:600; }
-  nav .dot { display:inline-block; width:8px; height:8px; border-radius:50%;
-             margin-right:6px; background:var(--green); }
-  nav .dot.bad { background:var(--red); }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%;
+         margin-right:6px; background:var(--green); }
+  .dot.bad { background:var(--red); }
   main { padding:14px 20px 40px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:
           10px; padding:14px 16px; margin-bottom:12px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
-          gap:10px 18px; }
-  .kv .k { color:var(--dim); font-size:12px; }
-  .kv .v { font-weight:600; word-break:break-all; }
+  .card h2 { font-size:13px; margin:0 0 10px; color:var(--dim); font-weight:600; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line);
+           font-size:13px; }
+  th { color:var(--dim); font-weight:600; font-size:12px; }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover { background:#f5f8ff; }
+  tbody tr.on { background:#eef3fe; }
+  .badge { font-size:10px; border:1px solid var(--accent); color:var(--accent);
+           border-radius:6px; padding:0 4px; margin-left:6px; }
+  .pathcell { color:var(--dim); max-width:420px; overflow:hidden;
+              text-overflow:ellipsis; white-space:nowrap; }
   .bad { color:var(--red); } .good { color:var(--green); }
-  .warn { color:#a05a00; }
-  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .warn { color:var(--amber); } .muted { color:var(--dim); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
+  .rowhead { margin-bottom:4px; word-break:break-all; }
   button.act { border:1px solid var(--line); background:#fbfcfe; border-radius:
                8px; padding:5px 12px; cursor:pointer; font:inherit; }
-  button.act:hover { border-color:var(--accent); color:var(--accent); }
-  button.act.danger:hover { border-color:var(--red); color:var(--red); }
+  button.act:hover:enabled { border-color:var(--accent); color:var(--accent); }
+  button.act.danger:hover:enabled { border-color:var(--red); color:var(--red); }
+  button.act:disabled { opacity:.4; cursor:not-allowed; }
   input[type=number], input[type=text] { border:1px solid var(--line);
          border-radius:8px; padding:5px 8px; font:inherit; }
-  input[type=text] { min-width:280px; }
+  input[type=text] { min-width:260px; }
   pre { background:#11151c; color:#d9e1ea; padding:12px 14px; border-radius:10px;
         overflow:auto; max-height:420px; font-size:12px; }
-  .muted { color:var(--dim); }
-  label.auto { color:var(--dim); font-size:12px; }
 </style>
 </head>
 <body>
@@ -217,87 +228,144 @@ PAGE = """<!doctype html>
   <h1>social-core dashboard</h1>
   <span class="path" id="ledger"></span>
   <div class="right">
+    <label class="auto"><input type="checkbox" id="hidebad" checked> 只顯示可讀的</label>
     <label class="auto"><input type="checkbox" id="auto" checked> auto</label>
     <button class="act" id="refresh">重新整理</button>
   </div>
 </header>
 <nav id="tabs"></nav>
 <main>
-  <div class="card" id="panel"><span class="muted">讀取中…</span></div>
+  <div class="card">
+    <h2 id="listtitle">部署</h2>
+    <table><thead id="head"></thead><tbody id="list"></tbody></table>
+  </div>
   <div class="card" id="controls" hidden></div>
   <pre id="console" hidden></pre>
 </main>
 <script>
 const token = document.querySelector('meta[name=dashboard-token]').content;
-let table = null, current = null, timer = null;
+const $ = (id) => document.getElementById(id);
+let table = null, platform = null, selected = null, timer = null;
+
+const hideBad = () => $('hidebad').checked;
 
 async function load() {
   const r = await fetch('/api/deployments');
   table = await r.json();
-  document.getElementById('ledger').textContent =
-    'shared ledger: ' + (table.ledger_path || '') + '  (day ' + (table.day || '') + ')';
-  if (!current && table.deployments && table.deployments.length)
-    current = table.deployments[0].deployment;
-  renderTabs(); renderPanel(); renderControls();
+  $('ledger').textContent = 'shared ledger: ' + (table.ledger_path || '') +
+    '  (day ' + (table.day || '') + ')';
+  ensure();
+  renderTabs(); renderList(); renderControls();
+}
+
+function byPlatform() {
+  const out = {};
+  for (const d of (table.deployments || [])) {
+    const k = d.platform || '?';
+    (out[k] = out[k] || []).push(d);
+  }
+  return out;
+}
+
+function sorted(rows) {
+  return [...rows].sort((a, b) =>
+    (b.me - a.me) || (b.readable - a.readable) ||
+    ((b.last_seen_at || 0) - (a.last_seen_at || 0)));
+}
+
+function shown(rows) {
+  const out = sorted(rows);
+  return hideBad() ? out.filter(d => d.readable) : out;
+}
+
+function ensure() {
+  const map = byPlatform();
+  if (!platform || !map[platform]) {
+    const mine = (table.deployments || []).find(d => d.me);
+    platform = mine ? (mine.platform || '?') : (Object.keys(map).sort()[0] || null);
+  }
+  const rows = platform ? shown(map[platform] || []) : [];
+  if (!rows.some(d => d.deployment === selected))
+    selected = rows.length ? rows[0].deployment : null;
 }
 
 function renderTabs() {
-  const nav = document.getElementById('tabs');
+  const nav = $('tabs');
   nav.textContent = '';
-  for (const d of (table.deployments || [])) {
+  for (const [name, rows] of Object.entries(byPlatform()).sort()) {
     const b = document.createElement('button');
-    if (d.deployment === current) b.className = 'on';
+    if (name === platform) b.className = 'on';
     const dot = document.createElement('span');
-    dot.className = 'dot' + (d.readable ? '' : ' bad');
-    b.appendChild(dot);
-    b.appendChild(document.createTextNode(
-      (d.platform || '?') + ' / ' + (d.identity || '?')));
-    b.onclick = () => { current = d.deployment; renderTabs(); renderPanel();
-                        renderControls(); };
+    dot.className = 'dot' + (rows.some(d => !d.readable) ? ' bad' : '');
+    b.append(dot, document.createTextNode(name + ' · ' + rows.length));
+    b.onclick = () => { platform = name; selected = null; ensure();
+                        renderTabs(); renderList(); renderControls(); };
     nav.appendChild(b);
   }
 }
 
+function shortPath(p) {
+  p = String(p || '');
+  return p.length > 58 ? '…' + p.slice(-57) : p;
+}
+
+function agree(d) {
+  if (!d.readable) return '?（讀不到）';
+  const h = (d.consent_own || {}).hash || '';
+  return h ? 'agreed ' + h.slice(0, 12) : 'not agreed';
+}
+
+function renderList() {
+  const head = $('head'), list = $('list');
+  head.textContent = ''; list.textContent = '';
+  const all = byPlatform()[platform] || [];
+  const rows = shown(all);
+  $('listtitle').textContent = platform + '：' + rows.length + ' 個部署' +
+    (hideBad() && rows.length !== all.length
+      ? '（另有 ' + (all.length - rows.length) + ' 個不可讀，已隱藏）' : '');
+  const hr = document.createElement('tr');
+  for (const h of ['', 'identity', 'folder', 'consent', 'today', 'drafts',
+                   'last seen']) {
+    const th = document.createElement('th');
+    th.textContent = h;
+    hr.appendChild(th);
+  }
+  head.appendChild(hr);
+  for (const d of rows) {
+    const tr = document.createElement('tr');
+    if (d.deployment === selected) tr.className = 'on';
+    const first = document.createElement('td');
+    const dot = document.createElement('span');
+    dot.className = 'dot' + (d.readable ? '' : ' bad');
+    first.appendChild(dot);
+    if (d.me) {
+      const m = document.createElement('span');
+      m.className = 'badge'; m.textContent = 'me';
+      first.appendChild(m);
+    }
+    tr.appendChild(first);
+    const add = (text, cls) => {
+      const td = document.createElement('td');
+      if (cls) td.className = cls;
+      td.textContent = text;
+      tr.appendChild(td);
+      return td;
+    };
+    add(d.identity || '?');
+    add(shortPath(d.config_path), 'pathcell').title = d.config_path || '';
+    add(agree(d), !d.readable ? 'bad'
+        : ((d.consent_own || {}).hash ? 'good' : 'warn'));
+    add(d.readable ? String(d.spend) : '?', d.readable ? '' : 'bad');
+    add(d.readable ? String(d.pending_drafts) : '?', d.readable ? '' : 'bad');
+    add(d.last_seen_at
+        ? new Date(d.last_seen_at * 1000).toLocaleString() : '?');
+    tr.onclick = () => { selected = d.deployment; renderList(); renderControls(); };
+    list.appendChild(tr);
+  }
+}
+
 function entry() {
-  return (table.deployments || []).find(d => d.deployment === current);
-}
-
-function kv(k, v, cls) {
-  const box = document.createElement('div');
-  box.className = 'kv';
-  const kk = document.createElement('div'); kk.className = 'k'; kk.textContent = k;
-  const vv = document.createElement('div'); vv.className = 'v' + (cls ? ' ' + cls : '');
-  vv.textContent = v;
-  box.append(kk, vv);
-  return box;
-}
-
-function renderPanel() {
-  const panel = document.getElementById('panel');
-  panel.textContent = '';
-  const d = entry();
-  if (!d) { panel.innerHTML = '<span class="muted">這個機器還沒有註冊任何部署。</span>'; return; }
-  const grid = document.createElement('div'); grid.className = 'grid';
-  const own = (d.consent_own || {}).hash || '';
-  grid.append(
-    kv('platform', d.platform || '?'),
-    kv('identity', d.identity || '?'),
-    kv('folder', d.config_path || '?'),
-    kv('consent', own ? 'agreed ' + own.slice(0, 12) : 'not agreed',
-       own ? 'good' : 'warn'),
-    kv('today', String(d.spend) + ' sent' +
-       (Object.keys(d.spend_kinds || {}).length
-         ? ' (' + Object.entries(d.spend_kinds)
-             .map(([k, v]) => k + '=' + v).join(', ') + ')'
-         : '')),
-    kv('drafts waiting', String(d.pending_drafts || 0)),
-    kv('readable', d.readable ? 'yes' : 'NO', d.readable ? 'good' : 'bad'),
-    kv('last seen', d.last_seen_at
-       ? new Date(d.last_seen_at * 1000).toLocaleString() : '?'),
-  );
-  if (d.index_diverged)
-    grid.append(kv('consent index', 'diverged from this deployment', 'bad'));
-  panel.appendChild(grid);
+  return (table.deployments || []).find(d => d.deployment === selected) || null;
 }
 
 function button(label, verb, fields, cls) {
@@ -309,56 +377,82 @@ function button(label, verb, fields, cls) {
 }
 
 function renderControls() {
-  const box = document.getElementById('controls');
+  const box = $('controls');
   box.textContent = '';
   const d = entry();
   if (!d) { box.hidden = true; return; }
   box.hidden = false;
-  const title = document.createElement('div');
-  title.innerHTML = '<b>控制</b> <span class="muted">（每個按鈕都是真的動詞，不是另一套狀態）</span>';
-  box.appendChild(title);
-  const reads = document.createElement('div'); reads.className = 'row';
+  const head = document.createElement('div');
+  head.className = 'rowhead';
+  const name = document.createElement('b');
+  name.textContent = d.identity || '?';
+  const where = document.createElement('span');
+  where.className = 'muted';
+  where.textContent = '  ' + (d.config_path || '');
+  head.append(name, where);
+  box.appendChild(head);
+  if (!d.readable) {
+    const note = document.createElement('div');
+    note.className = 'bad';
+    note.textContent = '這個部署的資料庫讀不到，控制項已停用：先讓它回到可讀狀態。';
+    box.appendChild(note);
+    return;
+  }
+  const reads = document.createElement('div');
+  reads.className = 'row';
   reads.append(button('status', 'status'), button('pending', 'pending'),
                button('tasks', 'tasks'), button('digest', 'digest'));
   box.appendChild(reads);
-  const writes = document.createElement('div'); writes.className = 'row';
-  writes.append(button('pause', 'pause', {reason: 'paused from the dashboard'}),
-                button('resume', 'resume'), button('ack --all', 'ack', {all: true}),
-                button('跑一輪 step', 'step', {}, 'danger'));
+  const writes = document.createElement('div');
+  writes.className = 'row';
+  writes.append(
+    button('pause', 'pause', {reason: 'paused from the dashboard'}),
+    button('resume', 'resume'), button('ack --all', 'ack', {all: true}),
+    button('跑一輪 step', 'step', {}, 'danger'));
   box.appendChild(writes);
-  const decide = document.createElement('div'); decide.className = 'row';
+  const decide = document.createElement('div');
+  decide.className = 'row';
   const id = document.createElement('input');
-  id.type = 'number'; id.min = '0'; id.placeholder = 'draft id';
+  id.type = 'number'; id.min = '1'; id.placeholder = 'draft id';
   const reason = document.createElement('input');
   reason.type = 'text'; reason.placeholder = 'reason（no 必填）';
-  decide.append(id, reason,
-    (() => { const b = button('ok', null); b.onclick = () => act('ok',
-      {draft: Number(id.value), force: false}); return b; })(),
-    (() => { const b = button('no', null, null, 'danger'); b.onclick = () => act('no',
-      {draft: Number(id.value), reason: reason.value}); return b; })());
+  const okb = button('ok', 'ok', null);
+  const nob = button('no', 'no', null, 'danger');
+  okb.disabled = nob.disabled = true;
+  const sync = () => {
+    const n = Number(id.value);
+    const good = id.value !== '' && Number.isInteger(n) && n > 0;
+    okb.disabled = !good;
+    nob.disabled = !good || !reason.value.trim();
+  };
+  id.oninput = sync; reason.oninput = sync;
+  okb.onclick = () => act('ok', {draft: Number(id.value), force: false});
+  nob.onclick = () => act('no', {draft: Number(id.value), reason: reason.value});
+  decide.append(id, reason, okb, nob);
   box.appendChild(decide);
 }
 
 async function act(verb, fields) {
-  const out = document.getElementById('console');
+  const out = $('console');
   out.hidden = false;
-  out.textContent = '$ ' + verb + '\\n…';
+  out.textContent = '$ ' + verb + '\n…';
   const r = await fetch('/api/action', {
     method: 'POST',
     headers: {'Content-Type': 'application/json', 'X-Dashboard-Token': token},
-    body: JSON.stringify({deployment: current, verb: verb, fields: fields}),
+    body: JSON.stringify({deployment: selected, verb: verb, fields: fields}),
   });
   const answer = await r.json();
   out.textContent = answer.error
     ? '$ ' + verb + '  ->  ' + answer.error
-    : '$ ' + verb + '   (rc ' + answer.rc + ', ' + answer.elapsed_s + 's)\\n\\n' +
+    : '$ ' + verb + '   (rc ' + answer.rc + ', ' + answer.elapsed_s + 's)\n\n' +
       (answer.stdout || '') +
-      (answer.stderr ? '\\n--- stderr ---\\n' + answer.stderr : '');
+      (answer.stderr ? '\n--- stderr ---\n' + answer.stderr : '');
   load();
 }
 
-document.getElementById('refresh').onclick = load;
-document.getElementById('auto').onchange = (e) => {
+$('refresh').onclick = load;
+$('hidebad').onchange = () => { ensure(); renderTabs(); renderList(); renderControls(); };
+$('auto').onchange = (e) => {
   if (timer) { clearInterval(timer); timer = null; }
   if (e.target.checked) timer = setInterval(load, 15000);
 };
@@ -366,8 +460,7 @@ timer = setInterval(load, 15000);
 load();
 </script>
 </body>
-</html>
-"""
+</html>"""
 
 
 def page_html(token):
