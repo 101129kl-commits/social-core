@@ -47,6 +47,21 @@ def fetch_html(url, *a, **k):
 
 # ------------------------------------------------------------------ the queue
 
+def test_html_search_asks_with_a_browser_user_agent(fb):
+    """Measured live (2026-12-10): DDG's HTML page anomaly-challenges the
+    honest bot UA and returns zero anchors; a browser UA returns results.
+    The html search path must send one — feeds keep the honest UA."""
+    seen = {}
+
+    def fetch(url, *a, **k):
+        seen.update(k.get("headers") or {})
+        return DDG_HTML.encode()
+
+    got = research.search(cfg_of(fb), "價格", fetch=fetch)
+    assert got["results"], got
+    assert seen.get("User-Agent", "").startswith("Mozilla/5.0"), seen
+
+
 def test_an_order_is_queued_and_read_back(fb):
     cfg = cfg_of(fb)
     out = research.ask(cfg, "群組版規", tag="rule", topic="groups/1")

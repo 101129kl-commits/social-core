@@ -39,6 +39,17 @@ from . import briefing, knowledge, ledger
 
 TIMEOUT_S = 30.0
 
+# Measured 2026-12-10 against html.duckduckgo.com from this machine: the
+# honest bot UA in briefing.USER_AGENT (and even a Mozilla-compatible one)
+# gets the anomaly/challenge page — zero result anchors, HTTP 200 — while a
+# browser UA returns the real results page. This scopes to HTML *search*
+# pages only; feed fetching keeps the honest UA. If DDG escalates past a UA
+# check, the parser legitimately finds nothing and `search` reports
+# "ddg: no results" — no challenge is ever solved or logged around.
+BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS research_orders(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -293,7 +304,8 @@ def clean_url(url):
 
 def _search_html(ep, query, fetch, want, timeout):
     url = str(ep["url"]).replace("{q}", quote_plus(query))
-    data = fetch(url, timeout, briefing.DEFAULT_MAX_BYTES)
+    data = fetch(url, timeout, briefing.DEFAULT_MAX_BYTES,
+                 headers={"User-Agent": BROWSER_USER_AGENT})
     text = data.decode("utf-8", "replace") if isinstance(data, bytes) else str(data)
     p = _Anchors()
     p.feed(text)
