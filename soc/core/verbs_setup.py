@@ -11,6 +11,8 @@ to the same single state database, so they are safe to run at any time
 
 from . import (account_mode, dialect, doctor as doctor_mod, notables, packs,
                persona, result)
+from .lock import LockHeld
+from .providers.base import ReadUnavailable
 from .util import die, fmt_table, trunc
 
 
@@ -383,13 +385,19 @@ def cmd_scope(app, a):
     if a.action == "list":
         rows = [{"id": c["id"], "key": c["key"], "kind": c["kind"],
                  "enabled": bool(c["enabled"]), "risk": c["risk"],
+                 "topic": c.get("topic") or "",
+                 "tags": ", ".join(c.get("tags") or []),
+                 "confidence": c.get("confidence") or 0.0,
                  "note": c["note"],
                  "last_rows": c["last_rows"], "last_error": c["last_error"],
                  "url": c["url"]} for c in st.containers(enabled_only=False)]
         lines = [fmt_table([{"id": r["id"], "key": r["key"],
                              "kind": r["kind"],
                              "on": "y" if r["enabled"] else "n",
-                             "risk": r["risk"], "rows": r["last_rows"],
+                             "risk": r["risk"],
+                             "topic": trunc(r["topic"], 20),
+                             "tags": trunc(r["tags"], 24),
+                             "rows": r["last_rows"],
                              "error": trunc(r["last_error"] or "", 30)}
                             for r in rows])
                  or "(scope is empty — nothing will be patrolled)"]
@@ -419,6 +427,62 @@ def cmd_scope(app, a):
                   if a.level == "high" else "normal gate rules")
         _show(a, {"id": a.id, "risk": a.level},
               f"container {a.id} risk={a.level} ({effect})")
+        return 0
+    if a.action == "discover":
+        spec = {"plan": dict(app.cfg.account_plan or {}),
+                "identity_cfg": app.cfg.identity_cfg(app.cfg.identity),
+                "headed": bool(a.headed),
+                "pack": packs.active()}
+        try:
+            found = packs.discover_containers(spec)
+        except LockHeld as e:
+            die(str(e), 1, reason="precondition")
+        except ReadUnavailable as e:
+            die(str(e), 2, reason="needs_human")
+        if found is None:
+            die(f"this deployment's pack ({packs.active_id()}) cannot "
+                f"discover containers: it declares no discover_containers",
+                1, reason="usage_verb")
+        applied = []
+        if a.apply:
+            for c in found:
+                try:
+                    cid, created = st.add_container(
+                        c["url"], kind=c["kind"], membership=c["membership"],
+                        note=f"discovered on {c['found_on']}")
+                    applied.append({"id": cid, "created": created,
+                                    "key": c["key"]})
+                except ValueError as e:
+                    applied.append({"key": c["key"], "error": str(e)})
+        table = [{"key": c["key"], "kind": c["kind"],
+                  "membership": c["membership"],
+                  "name": trunc(c["name"], 36), "url": c["url"]}
+                 for c in found]
+        lines = [fmt_table(table) or
+                 "(nothing found: is the profile logged in, and are the lists "
+                 "still where the pack looks?)"]
+        if a.apply:
+            added = sum(1 for x in applied if x.get("created"))
+            lines.append(f"scope: {added} added, {len(applied) - added} "
+                         f"already there or refused")
+        else:
+            lines.append("nothing written: `@PROG@ scope discover --apply` "
+                         "adds them (scope is your decision)")
+        _show(a, {"found": found, "applied": applied}, *lines)
+        return 0
+    if a.action == "classify":
+        c = st.container(a.id)
+        if not c:
+            die(f"no container {a.id}", 1, reason="not_found")
+        try:
+            got = st.set_container_notes(c["key"], topic=a.topic, tags=a.tag,
+                                         confidence=a.confidence,
+                                         source="scope classify")
+        except ValueError as e:
+            die(str(e), 1, reason="usage_argument")
+        _show(a, {"id": a.id, "key": c["key"], **got},
+              f"container {a.id} ({c['key']}): topic={got['topic']!r} "
+              f"tags={got['tags']} confidence={got['confidence']:g}")
         return 0
     # `unknown <what> action` is the one family where the reason is certain
     # without parsing the message: the verb exists and the sub-command does not,
@@ -735,6 +799,20 @@ def register(sub, common):
     p = nsub(ssub, "risk")
     p.add_argument("id", type=int)
     p.add_argument("level", choices=("normal", "high"))
+    p = nsub(ssub, "classify", help="say what a container is about: a topic "
+                                    "and tags that prompts may use")
+    p.add_argument("id", type=int)
+    p.add_argument("--topic", default=None,
+                   help="what it talks about; '' clears it")
+    p.add_argument("--tag", action="append", default=None,
+                   help="repeatable; replaces the whole tag set")
+    p.add_argument("--confidence", type=float, default=None)
+    p = nsub(ssub, "discover", help="read the account's own containers from "
+                                    "the logged-in browser and propose them")
+    p.add_argument("--apply", action="store_true",
+                   help="add every found container to scope")
+    p.add_argument("--headed", action="store_true",
+                   help="show the browser window")
     sp.set_defaults(func=cmd_scope)
 
     pp = sub.add_parser("persona", parents=[common], help="who the tool "

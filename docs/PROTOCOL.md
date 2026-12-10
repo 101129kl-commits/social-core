@@ -338,6 +338,13 @@ guard 實行兩次：入佇列時擋一次，送出前再擋一次。被拒是 r
 key 的文法與 container 的 `kind` 都是 pack 的；核心只把 `container_kind`
 這個詞帶進工作單，不解釋它。
 
+容器可以帶一份分類：`scope classify <id> --topic … --tag …` 寫進
+`container_notes`（與 allow-list 分開的資料，重新 `scope add` 不會弄丟）。
+主題與標籤會出現在 `status --json` 的 scope 列、triage／gen 的 payload，
+以及寫草稿的 prompt（「出處: group:groups/1（主題 爬山揪團；標籤 戶外/北部）」）。
+`scope discover` 讀帳號自己的容器清單（需要已登入的 profile），列出候選；
+預設什麼都不寫，`--apply` 才加入 scope。
+
 `[platform] id` 本身是**受 protection 的旋鈕**：一個 identity = 一次
 登入 = 一個 queue = 一個平台。換平台不翻譯既有 scope；`doctor` 會在
 沒有一個舊 container 被新 pack 認得時警告。建議做法是兩個平台兩個

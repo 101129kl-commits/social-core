@@ -242,8 +242,16 @@ def render_gen_prompt(p, event, container=None, notable_status="unknown",
                 f"有人在你的{noun['comment']}/{noun['post']}下面說:"
                 f"「{ev_text[:300]}」(作者: {ev.get('author', '?')})")
         else:
-            where = f"{container.get('kind')}:{container.get('key')}" \
-                if container else noun["place"]
+            where = noun["place"]
+            if container:
+                where = f"{container.get('kind')}:{container.get('key')}"
+                bits = []
+                if container.get("topic"):
+                    bits.append(f"主題 {container['topic']}")
+                if container.get("tags"):
+                    bits.append("標籤 " + "/".join(container["tags"]))
+                if bits:
+                    where += "（" + "；".join(bits) + "）"
             lines.append(f"你看到一則{noun['post']}:「{ev_text[:300]}」(出處: {where})")
     hint = stance.get(kind) or stance.get("default") or ""
     if hint:

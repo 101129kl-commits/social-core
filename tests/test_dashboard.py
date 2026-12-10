@@ -151,6 +151,7 @@ def test_the_detail_endpoint_renders_the_deployments_own_status(server, fb):
     d = json.loads(body)
     assert d["briefing"].keys() >= {"enabled", "fresh_items", "sources",
                                     "next_due_s", "last_error"}
+    assert set(d["scope"]) == {"containers", "classified"}
     with pytest.raises(urllib.error.HTTPError) as e:
         _get(port, "/api/detail?deployment=not-registered")
     assert e.value.code == 400

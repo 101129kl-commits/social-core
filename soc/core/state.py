@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS containers(
   note TEXT DEFAULT '', added_at REAL, last_patrol_at REAL DEFAULT 0,
   next_patrol_at REAL DEFAULT 0, last_rows INTEGER DEFAULT 0,
   last_error TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS container_notes(
+  container_key TEXT PRIMARY KEY, topic TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '', confidence REAL NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT '', updated_at REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY, kind TEXT, author TEXT, author_norm TEXT,
   author_url TEXT,
@@ -295,11 +299,60 @@ class State:
         sql = "SELECT * FROM containers"
         if enabled_only:
             sql += " WHERE enabled=1"
-        return self._all(sql + " ORDER BY id")
+        rows = self._all(sql + " ORDER BY id")
+        for row in rows:
+            row.update(self.container_notes(row["key"]))
+        return rows
 
     def container(self, cid):
-        return self._one("SELECT * FROM containers WHERE id=?", (cid,)) \
+        row = self._one("SELECT * FROM containers WHERE id=?", (cid,)) \
             if cid else None
+        if row:
+            row.update(self.container_notes(row["key"]))
+        return row
+
+    def container_notes(self, key):
+        """Classification of one container key: topic, tags, confidence.
+
+        A separate table rather than columns on `containers`: a
+        classification is a different fact from the allow-list row (it
+        survives that row being re-added), and this tree adds tables instead
+        of migrating databases.
+        """
+        r = self._one("SELECT topic, tags, confidence, source, updated_at"
+                      " FROM container_notes WHERE container_key=?",
+                      (str(key or ""),))
+        if not r:
+            return {"topic": "", "tags": [], "confidence": 0.0,
+                    "source": "", "updated_at": 0.0}
+        try:
+            tags = [str(x) for x in json.loads(r["tags"] or "[]")]
+        except ValueError:
+            tags = [x for x in str(r["tags"] or "").split(",") if x]
+        return {"topic": r["topic"] or "", "tags": tags,
+                "confidence": float(r["confidence"] or 0),
+                "source": r["source"] or "",
+                "updated_at": float(r["updated_at"] or 0)}
+
+    def set_container_notes(self, key, *, topic=None, tags=None,
+                            confidence=None, source="scope classify"):
+        """Write a classification; None leaves a field alone, [] clears tags."""
+        key = str(key or "")
+        if not key:
+            raise ValueError("a classification needs a container key")
+        cur = self.container_notes(key)
+        topic = cur["topic"] if topic is None else str(topic)
+        tags = cur["tags"] if tags is None else [str(x) for x in tags]
+        conf = cur["confidence"] if confidence is None else float(confidence)
+        self._run(
+            "INSERT INTO container_notes(container_key, topic, tags,"
+            " confidence, source, updated_at) VALUES(?,?,?,?,?,?)"
+            " ON CONFLICT(container_key) DO UPDATE SET topic=excluded.topic,"
+            " tags=excluded.tags, confidence=excluded.confidence,"
+            " source=excluded.source, updated_at=excluded.updated_at",
+            (key, topic, json.dumps(tags, ensure_ascii=False), conf,
+             str(source or ""), time.time()))
+        return self.container_notes(key)
 
     def set_container_enabled(self, cid, on):
         self._run("UPDATE containers SET enabled=? WHERE id=?",

@@ -102,11 +102,11 @@ tools/                m0_port.py、pacing_bounds_sim.py
 
 ## 5. pack 契約現況
 
-`soc/core/packs.py` 的 `OPTIONAL_CALLABLES` 有十二項：
+`soc/core/packs.py` 的 `OPTIONAL_CALLABLES` 有十三項：
 `permalink_ids`、`container_samples`、`text_limits`、`gate_atoms`、
 `knobs`、`pace_class`、`bind_names`、`doctor_checks`、`nouns`、
-`tool_verbs`、`account_modes`、`collect_phase`；另有字串欄
-`OPTIONAL_STRS = ("voice",)`。
+`tool_verbs`、`account_modes`、`collect_phase`、`discover_containers`；另有
+字串欄 `OPTIONAL_STRS = ("voice",)`。
 `nouns()` 的槽現在是 `place`、`comment`、`post`、`send_past`、
 `send_gerund`（D9 前半）。
 

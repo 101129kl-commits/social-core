@@ -59,6 +59,9 @@ ACTIONS = {
     # A verb with a subcommand: the key is the literal command, split when run.
     "briefing show": {},
     "briefing refresh": {},
+    "scope list": {},
+    "knowledge list": {},
+    "research list": {},
 }
 
 
@@ -183,6 +186,7 @@ def deployment_detail(entry):
         return out
     p = d.get("pacer") or {}
     b = d.get("briefing") or {}
+    scope = d.get("scope") or []
     out.update({
         "paused": bool(p.get("paused")),
         "pause_reason": str(p.get("pause_reason") or ""),
@@ -190,6 +194,11 @@ def deployment_detail(entry):
         "read_budget_left": d.get("read_budget_left"),
         "pending_drafts": len(d.get("pending_drafts") or []),
         "unacknowledged": len(d.get("unacknowledged") or []),
+        # The inventory the first run builds: how many places are in scope, and
+        # how many of them somebody has classified yet.
+        "scope": {"containers": len(scope),
+                  "classified": sum(1 for c in scope
+                                    if c.get("topic") or c.get("tags"))},
         "briefing": {
             "enabled": bool(b.get("enabled")),
             "fresh_items": int(b.get("fresh_items") or 0),
@@ -337,9 +346,16 @@ const I18N = {
         '印出來源、新鮮度、項目與模型會收到的完整 prompt 區塊。'],
       'briefing refresh': ['刷新背景簡報',
         '只抓到期（或全部）的來源，更新 prompt 用的背景。'],
+      'scope list': ['查看 scope',
+        '列出容器，含主題與標籤（分類就是 prompt 會讀的欄位）。'],
+      'knowledge list': ['知識層',
+        '列出這部署保存的筆記：標籤、主題、來源與摘要。'],
+      'research list': ['研究排單',
+        '列出全機器的研究排單與狀態（排單共用，知識各自保存）。'],
     },
     themeDark: '深色', themeLight: '淺色',
     running: '執行中', queue: '佇列', budget: '讀取額度',
+    scopeChip: (n, m) => 'scope ' + n + ' 個（' + m + ' 已分類）',
     detailLoading: '讀取狀態中…',
     briefFresh: (n, s, next) => 'briefing ' + n + ' 則 / ' + s +
       ' 來源 / 下次 ' + next + 's',
@@ -387,9 +403,16 @@ const I18N = {
         'Print sources, freshness, items and the full prompt block the model receives.'],
       'briefing refresh': ['Refresh briefing',
         'Fetch the due sources now, updating the background the prompt uses.'],
+      'scope list': ['Show scope',
+        'List the containers with their topic and tags (the classification prompts read).'],
+      'knowledge list': ['Knowledge',
+        'List the notes this deployment keeps: tag, topic, source, summary.'],
+      'research list': ['Research queue',
+        'The whole machine queue and its state (queue shared, knowledge kept per deployment).'],
     },
     themeDark: 'Dark', themeLight: 'Light',
     running: 'running', queue: 'queue', budget: 'read budget',
+    scopeChip: (n, m) => 'scope ' + n + ' (' + m + ' classified)',
     detailLoading: 'reading the state…',
     briefFresh: (n, s, next) => 'briefing ' + n + ' item(s) / ' + s +
       ' source(s) / next ' + next + 's',
@@ -583,7 +606,13 @@ function renderControls() {
   reads.append(button(vb.status[0], 'status', null, null, vb.status[1]),
                button(vb.pending[0], 'pending', null, null, vb.pending[1]),
                button(vb.tasks[0], 'tasks', null, null, vb.tasks[1]),
-               button(vb.digest[0], 'digest', null, null, vb.digest[1]));
+               button(vb.digest[0], 'digest', null, null, vb.digest[1]),
+               button(vb['scope list'][0], 'scope list', null, null,
+                      vb['scope list'][1]),
+               button(vb['knowledge list'][0], 'knowledge list', null, null,
+                      vb['knowledge list'][1]),
+               button(vb['research list'][0], 'research list', null, null,
+                      vb['research list'][1]));
   box.appendChild(reads);
   const writes = document.createElement('div');
   writes.className = 'row';
@@ -635,6 +664,8 @@ function renderDetail(box, j) {
        j.paused ? 'warn' : 'good');
   chip(t('queue') + ': ' + JSON.stringify(j.queue || {}));
   chip(t('budget') + ': ' + (j.read_budget_left ?? '?'));
+  const sc = j.scope || {};
+  chip(t('scopeChip', sc.containers || 0, sc.classified || 0));
   const b = j.briefing || {};
   if (b.enabled) {
     chip(t('briefFresh', b.fresh_items, b.sources, b.next_due_s),

@@ -130,7 +130,13 @@ OPTIONAL_CALLABLES = ("permalink_ids", "container_samples",
                        # by this hook: the core asks, the pack runs its loop on
                        # the browser the core owns, and a pack with no crawler
                        # simply does not answer.
-                       "collect_phase")
+                       "collect_phase",
+                       # The merge's inventory read: the account's own groups
+                       # and Pages are a platform fact (where the lists are,
+                       # what their links look like), so the verb asks the pack
+                       # and the pack answers. A pack with no browser says
+                       # nothing, and `scope discover` says that out loud.
+                       "discover_containers")
 
 
 OPTIONAL_STRS = ("voice",)      # which output accent the pack speaks (⑤)
@@ -924,6 +930,30 @@ def collect_phase(spec):
     """
     m = active()
     fn = getattr(m, "collect_phase", None)
+    if not callable(fn):
+        return None
+    return fn(spec)
+
+
+def discover_containers(spec):
+    """Read the account's own containers (groups, Pages) from the platform.
+
+    The first run of a deployment should not start with a person pasting URLs:
+    the account already knows what it joined, and only the platform knows where
+    that list is and what its links look like. So `scope discover` asks the
+    pack, and the pack answers with candidate dicts (`key`, `kind`, `url`,
+    `name`, `membership`, `found_on`).
+
+    `spec` is the core's: `plan` (the resolved AccountPlan: mode, profiles,
+    locks), `identity_cfg` (locale/timezone/channel), `headed`, and `pack`
+    (the bound pack, so the container grammar is the deployment's own).
+
+    A pack with no such capability answers None, and the verb says so: an
+    empty list means "the pages listed nothing", which is a different sentence
+    from "this platform cannot answer at all".
+    """
+    m = active()
+    fn = getattr(m, "discover_containers", None)
     if not callable(fn):
         return None
     return fn(spec)

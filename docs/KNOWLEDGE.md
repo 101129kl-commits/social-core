@@ -43,6 +43,7 @@ facebook knowledge forget <id> | --tag T | --older-than-days N
 
 - 研究流程（共用排單＋宣告的搜尋端點）會把找到的東西用 `source`／`query`
   寫進這裡（下一個切片）。
-- 草稿 prompt 還沒有讀取知識層；等容器有了標籤（分類工作單），才能誠實地
-  回答「這則貼文該看哪些筆記」，而不是把所有筆記塞進每個 prompt。
+- 容器現在可以有 `topic`／`tags`（`scope classify`），而且**寫草稿的 prompt
+  會讀它**；`knowledge` 的列本身還沒進 prompt，因為「這則貼文該看哪些筆記」
+  需要比容器分類更細的關聯，不能靠把全部筆記塞進每個 prompt。
 - 摘要的濃縮由外面的 agent 寫回（核心沒有模型），工具只負責合併、取代、過期。

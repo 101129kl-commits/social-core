@@ -104,6 +104,8 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
         "scope": [{"id": c["id"], "key": c["key"], "kind": c["kind"],
                    "url": c["url"],
                    "enabled": bool(c["enabled"]), "risk": c["risk"],
+                   "topic": c.get("topic") or "",
+                   "tags": c.get("tags") or [],
                    "last_patrol_at": c["last_patrol_at"] or 0,
                    "next_patrol_at": c["next_patrol_at"] or 0,
                    "last_rows": c["last_rows"], "last_error":

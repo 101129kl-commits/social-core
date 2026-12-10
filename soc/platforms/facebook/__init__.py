@@ -282,6 +282,19 @@ class Pack:
                 "reason_counts": dict(book.get("reason_counts") or {}),
                 "run_id": int(book.get("run_id") or 0)}
 
+    @staticmethod
+    def discover_containers(spec):
+        """Read this account's own groups and Pages from the logged-in browser.
+
+        The verb `scope discover` asks; the core never imports this module to
+        get here (`packs.discover_containers`). Nothing is added to scope
+        without `--apply`: what the account already belongs to is evidence,
+        not permission. `spec` carries the resolved AccountPlan (which profile
+        and lock), the identity table, `headed`, and the bound pack.
+        """
+        from . import discover as discover_mod
+        return discover_mod.discover(spec)
+
     def doctor_checks(cfg):
         """The one question Facebook asks the operator's `doctor` to answer.
 
