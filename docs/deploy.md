@@ -1,232 +1,183 @@
-# 部署指南
+# 第一次使用：帶一個完全陌生的人完成設定
 
-repo 自己找自己：程式碼與設定裡不准有絕對路徑，什麼都寫在 `state/`。
-把它複製到任何地方都應該一樣工作——這是舊部署一直做不到的性質。
+這份文件是寫給**你（agent）**的：使用者把這個工具交給你，他對它一無所知，
+不會記住指令或名詞。你的工作是替他決定技術細節，只把真正需要他決定的事，
+用生活語言、一次一件地問。
 
-## 1. 安裝與第一次檢查
+## 你只問這三件事
 
-在 repo 根目錄，Python 3.11+ 就夠跑離線檢查，不必先安裝：
+1. **「你想把這個工具放在哪個資料夾？」**
+   整個工具和它管理的資料都會在那裡。不要問「部署資料夾」是什麼：
+   每個平台／帳號的 `config/` 與 `state/` 由你在裡面建立與管理。
+2. **「你要它照顧哪些地方？」**
+   例如「我加入的幾個 Facebook 社團和我的粉絲頁」、「PTT 的某個板」。
+   有網址就請他貼；沒有也沒關係，登入後你可以用 `scope discover` 幫他列。
+3. **「你希望它做什麼？」**
+   只收集內容、幫他起草回覆、或經過他核准後自動送出。這決定同意與上限。
 
-```bash
-python -m soc.core doctor --json
-```
+**不要問**：
 
-它會列出缺什麼，並給出有順序的待辦清單。接著依平台安裝：
+- 不要問「這個 agent 是我，還是你會另外接一隻大腦？」——你就是大腦。
+  需要角色帶入或寫草稿時，在允許的環境裡派子代理去做。
+- 不要問 provider、帳號模式 A/C、時區、locale、`local.toml` 這些名詞。
+  能從機器與預設值決定的就自己決定（台北時區、瀏覽器讀寫、模式 A）。
+- 不要在安裝時講架構。一次只講他現在要做的動作。
 
-```bash
-python -m venv .venv
-.venv/Scripts/activate                  # Windows；Unix 用 bin/activate
-pip install -e ".[facebook]"            # 或 ".[ptt]" / ".[threads]"，可分開裝
-playwright install chromium             # 只有 browser provider 需要
-python -m soc.core init
-python -m soc.core doctor
-```
+## 步驟 1：環境（你的事，不要報告細節）
 
-`facebook` / `ptt` / `soc` 三個指令會在安裝後出現；如果 Scripts 目錄不在
-PATH，用完整路徑叫它，或把目錄加進 PATH。Threads 的 pack 宣告
-`voice = "core"`，所以它的答案用 `soc`（或 `python -m soc.core`）讀；
-`facebook` 這個指令仍然可以操作同一個核心，只是它會用 Facebook 的合約
-印結果。
+- 確認 Python 3.11 以上。
+- 在工具所在的資料夾建立虛擬環境並安裝：
+  `pip install -e ".[facebook]"`（PTT 用 `.[ptt]`、Threads 用 `.[threads]`）。
+- 瀏覽器模式才需要 `playwright install chromium`。
+- 在每個平台／帳號的資料夾初始化：
+  `python -m soc.core --config <資料夾>/config/config.toml --state <資料夾>/state init`。
 
-## 2. 一次性的人工設定
+對使用者只說一句：**「裝好了。下一步需要你登入一次。」**
 
-Facebook 部署：
+## 步驟 2：登入（唯一需要他動手的事）
 
-```bash
-facebook scope add https://www.facebook.com/groups/<gid>/   # 你加入的 container
-facebook persona use gentle_auntie
-facebook goal set "被動回應親切的阿姨"
-facebook login          # 只有 [read]/[write] 綁 browser 時才需要
-facebook consent show   # 讀過再同意
-facebook consent grant  # 之前都不送出
-facebook step --json
-```
+先開一個有畫面的瀏覽器視窗，請他登入，完成後回到終端機按 Enter。
+工具不會替他打字，這是刻意的。
 
-PTT 部署先從 `config/ptt.example.toml` 複製一份成
-`config/config.toml`。範例刻意用離線 reader（`ptt_file`）搭配
-`push = "ptt"` 的寫入綁定，所以新副本不必先有帳號就能跑骨架。
-憑證只寫環境變數**名字**：
+- Facebook：`facebook login`（寫入用的身分）；如果讀取用另一個身分，
+  還要 `facebook login --read`。
+- PTT：`ptt login`（需要帳號密碼；若站方要 2FA，請他從同一個網路手動完成）。
+- Threads：`soc login`。
 
-```bash
-$env:SOC_PTT_ID = "你的帳號"
-$env:SOC_PTT_PW = "你的密碼"
-```
+開窗之前先講三句：
 
-PTT 的 reader 只認 `feed`、`comments`；把 `replies` 或 `profile`
-綁給它會得到大聲的 ProviderError，不會被偷偷換成別的讀法。
-五個尚未接線的 kind（`reply`、`post`、`mail`、`delete`、`money`）
-即使綁了也會回 `precondition:`，並明說 NOT been sent。
+> 「等一下會開一個瀏覽器視窗。請在裡面登入，處理它可能跳出的驗證，
+> 完成後回到這裡按 Enter。我不會替你輸入密碼。」
 
-Threads 部署把 `[platform] id` 設成 `"threads"`，read/write 都綁
-`threads`（它的合約是中立形狀，所以用 `soc` 讀結果）：
+如果被擋（checkpoint、驗證碼、「已擋下這次登入」）：
 
-```toml
-[platform]
-id = "threads"
+> 「這是網站覺得這次登入可疑，不是你的驗證碼錯了。我先停下來。
+> 建議先在平常用的瀏覽器或手機 App 確認帳號正常，過一段時間再試；
+> 現在不要連續重試，也不要再改密碼（改密碼會讓它更嚴格）。」
 
-[read]
-feed = "threads"
-comments = "threads"
-replies = "threads"
-profile = "threads"
+**不要繞過任何牆**：login、checkpoint、captcha、429 都是硬停。
 
-[write]
-comment = "threads"
-reply = "threads"
-post = "threads"
-```
+## 步驟 3：它會看哪裡、做什麼
+
+登入之後，替他把「照顧哪些地方」變成清單：
 
 ```bash
-soc login                    # 開 headed 視窗，手動登入 Threads
-soc x-probe --url https://www.threads.net/@someone
-soc doctor --json
+facebook scope discover          # 讀他自己加入的社團與管理的粉絲頁，先只列出
+facebook scope discover --apply  # 他確認後才加入
+facebook scope add <url>         # 或他自己貼網址
 ```
 
-Threads 的 selector 是 shipped defaults，**還沒在真帳號上量過**；
-`doctor` 的 `threads selectors` 列會直接這樣寫。第一次 live run 才是
-selector 的驗收，不是架構的驗收。`soc mode` 在 Threads 上會被拒絕，
-因為 A/C 是 Facebook scraper 的瀏覽器安排，不是每個平台都有。
+把他有的東西用白話念一遍，例如：
 
-背景簡報（任何平台都可以用）在 `config/config.toml` 的 `[briefing]`
-與 `[[briefing.source]]`：
+> 「你在這些地方有內容：『爬山揪團』社團、『攝影交流』社團、『小明工作室』粉絲頁。
+> 我先全部列出來，你要我全部照顧，還是只挑幾個？」
 
-```toml
-[briefing]
-enabled = true
-refresh_every_s = 1800
+接著你可以替每個地方寫分類（`scope classify <id> --topic … --tag …`），
+對使用者只說：
 
-[[briefing.source]]
-name = "cna-politics"
-kind = "rss"
-url = "https://feeds.feedburner.com/rsscna/politics"
-```
+> 「我幫每個地方記了主題和標籤，之後寫回覆時我會參考；你隨時可以要我改。」
 
-`briefing refresh` 先抓一次，`briefing show` 看模型會收到的完整 prompt
-區塊；`doctor` 會區分「還沒跑過第一輪」與「抓不到」。來源格式與失敗
-處理見 `docs/BRIEFING.md`。新機器沒有宣告來源時它是關的，不會因為
-裝了套件就對外連線。
-
-上面四到六步也可以一次做完：
+## 步驟 4：他想要什麼語氣
 
 ```bash
-facebook onboard --url <url> --persona <preset> --goal "..." \
-  --set limits.daily_comment_cap=20 --consent "我讀過上限與 container 清單" --live
+facebook persona list
+facebook persona use <preset>
+facebook goal set "<一句話>"
 ```
 
-`onboard` 是 idempotent，會印出改了什麼、跳過什麼、還缺什麼；
-`--live` 才會關掉 `no_send`，而且沒有同意紀錄仍然只排練。
+> 「你希望回覆像你本人嗎？我這裡有幾種現成的語氣可以直接用；
+> 你也可以告訴我你自己的說法，我幫你改。」
 
-## 3. 排練是預設，不是旗標
+## 步驟 5：同意（最重要的一步）
 
-沒有同意紀錄時，部署照樣巡邏、開單、通過閘門、入佇列、節奏排水，
-但每個動作記成 `no-send(dry run):<provider>:<kind>`。
-`step` 會印 `DRY RUN`，`status` 有 `dry_run: true`，`doctor` 有一條紅的
-`consent`。Facebook 說「nothing is clicked」，PTT 說
-「nothing is pushed」——動詞由 pack 決定。
+在同意之前，工具只會**排練**：巡邏、判斷、草稿都照做，但什麼都不送出。
 
-新的 browser 部署剛複製起來會報告這幾項，它們是待辦不是故障：
-`active persona`、`scope`、`read:browser` / `write:browser` 缺少登入
-profile、`consent`、`write:browser: cannot do page_post`（browser
-provider 根本沒有 Page-post 動作，所以會以 rc 2 拒絕）。
-`doctor` 會把它們排成有順序的 NEXT 清單，每項附可貼上的指令。
+先用白話講清楚下面四件事，再問他要不要同意：
 
-設定改動後再跑一次 `doctor`；它是漂移檢查，不是開工典禮。
-被 protection 的設定（`config explain <key>` 會說）會讓 sends 再上鎖，
-直到 `consent show` 被讀過、`consent grant` 再跑一次。
-
-## 4. 外面的大腦在哪裡跑
-
-核心不呼叫模型，所以這棵樹裡沒有 API key。大腦是你本來就在跑的 agent
-（Hermes、Claude Code、腳本）；把 `skill/SKILL.md` 給它，它會跑：
-
-```text
-step --json → answer <id> … → ok|no → ack --all
-```
-
-節奏有兩種做法，刻意不做第三種：
-
-- **cron / systemd / 工作排程**每幾分鐘跑一次 `step`。pacer 把節奏
-  存在 queue DB，所以排程可以粗一點、不規則一點，不需要常駐行程。
-- **`facebook watch`** 在同一個終端或服務裡一直跑，並持有鎖；
-  另一個 `step` 會以 rc 1 拒絕。`--cycles N` 跑 N 輪就停，
-  `--cycle-cap S` 限制一次最多睡幾秒（預設 900）。
-
-不要同時用兩個：鎖會讓它安全，但你會納悶為什麼節奏像兩個人。
-沒有人盯著 watch：輪次停了不會有人告警，只能從 `status` 發現
-`next_patrol_at` 過期或 queue 數字不動。
-
-## 5. 一台機器上的多個部署
-
-部署之間保持分離：不同資料夾、不同 `state/`、不同 queue、不同節奏。
-但一台機器在部署之上保留一個小紀錄：`~/.soc/ledger.db`，可用
-`$SOC_LEDGER` 指在別處。它記：這台機器實際跑過哪些 config 資料夾
-（用資料夾當 key，不用身分名，因為名字會撞）、各自最後同意的 hash、
-最後使用的時間。**沒有人刪除列**；資料夾搬走會以過期形式留下。
-
-它刻意**不存花費**。當日花費永遠從各部署自己的 `spends` 表讀，
-複製一份就會變成第二個答案，而兩份會在設定改了或一天走到一半時
-開始不一致——低估花費就是每日上限開始說謊的方式。
-
-`soc status-all` 唯讀輪讀每個部署，印出：它同意了什麼（自己的 consent
-紀錄與共用索引記得的 hash 並排，不一致只是 note，不由彙總裁決）、
-今天送了多少、用哪些 kind 字（照抄平台的說法，不翻譯）、多少草稿
-等著人、哪些部署讀不到了。讀取是嚴格唯讀，bytes 與時間戳不變。
-
-`soc ledger` 答的是另一個問題：只講紀錄本身，不開別人的 DB、不報
-花費與待辦。它讓「搬走的資料夾以過期形式留下」這件對檔案為真的事
-在產品裡也看得見；孤兒同意（寫了索引但沒登記）會被點名。
-
-## 6. 機器的共用當日上限
-
-`$SOC_SOFT_CAP` 是這台機器今天可以送出多少則，**新的 AI 自主送出**
-在超過後要經過人；它是環境變數而不是 `[limits]` key，因為它描述的
-是機器，不是部署。缺少＝沒有限制；`0` 是真上限，不是開關。
-
-- **under**：什麼都不變，共用檔案甚至不會被打開。
-- **over**：未批准的送出被停成 `needs_human`，草稿回到 `tasks`，
-  note 會說共用總量、上限、有幾個部署在算，`ok <draft>` 是回去的路。
-  停下的那筆不扣預算，日總量也不會因為延遲而增加。
-- **已批准**：可以越過軟上限（軟上限本來就該留這個逃生口），
-  之後仍要過平台自己的硬上限。
-- **unknown**：花費讀不到、共用檔打不開、或值不是整數。
-  unknown 不是 under：能看到的只是下限，不是總量，所以未批准送出
-  照樣停住，理由會點名是哪裡不能判斷。
-
-`facebook step` 停下時回 rc 2 並帶 `drain.soft_cap_parked`；audit 也記
-`soft_cap`。`doctor` 把共用紀錄與 `$SOC_SOFT_CAP` 列成兩項檢查
-（本樹範例：Facebook 27 項、PTT 27 項、Threads 26 項）。它不重判，
-只轉述 `ledger.describe` 與 `ledger.soft_state`。
-
-## 7. 搬動部署
-
-`init` 只建立 state，刻意不從舊 `army.db` 遷移。要搬：先停輪次，
-複製 `state/`，在新機器跑 `doctor`。browser profile 在
-`state/profiles/<id>`，會跟著走；session 死了就在新機器重新 login。
-檢查新機器的 `[tz]`：上限、視窗、讀取預算、摘要小時都跟 `[tz]`，
-不跟 host clock。把 `[tz]` 偷偷改成 UTC host 的時間，帳號就會在
-台北時間凌晨兩點開始送、傍晚就停。
-
-`config/config.toml` 是人擁有的註解檔；`config/local.toml` 是工具寫的
-overlay。兩個都要複製；`config explain <key>` 會告訴你值從哪一層來。
-`local.toml` 可以安全刪掉，一切會回落到 `config.toml`。
-consent hash 把路徑**相對**於所屬資料夾記錄，所以搬 `state/` 或
-整棵 repo 不會被誤判成受 protection 的設定變更。
-
-## 8. 不要做的事
-
-- 不要手動編輯 `state/`；`trace`、`status`、`pending`、`scope` 都知道
-  schema，手改只會學到下一版會推翻的東西。
-- 不要寫絕對路徑到 `config/` 或 persona 檔。
-- 不要加第二個排程器（shell loop、provider 裡的 sleep、第二個 queue）。
-- 不要在凌晨兩點靠放寬 selector「修好」DOM 漂移；用 `x-probe` 量、
-  用 `config/selectors.toml` 覆寫、用 `doctor --online` 驗證。
-- 不要手動送。沒走 `answer` 的留言跳過了閘門、dedup 與節奏。
-
-## 9. 離線測試
+> 「你同意之後，它才會真的送出。它會：
+> 1. 只看你指定的地方；
+> 2. 一天最多送幾則（預設有上限）；
+> 3. 只在幾點到幾點之間動作；
+> 4. 用你登入的那個帳號。
+> 要我先拿這份清單給你看嗎？你看完再決定。」
 
 ```bash
-python -m pytest -q
+facebook consent show
+facebook consent grant
 ```
 
-今日是 432 項，不需要瀏覽器、網路或 PTT 帳號。
-測試就是契約：一條開始紅，是行為改變值得爭論，不是該放寬的 flaky test。
+之後只要動到受保護的設定（上限、時段、範圍、語氣、目標…），
+它會自動再上鎖，直到他再同意一次。
+
+## 步驟 6：先排練一次，再上線
+
+```bash
+facebook step --json       # 跑一輪；DRY RUN 代表還沒同意或 no_send
+facebook tasks --json      # 有哪些問題等你（或他）回答
+facebook answer <id> ...   # 回答
+facebook pending           # 等你核准的草稿
+facebook ok <draft>        # 放行
+facebook no <draft> --reason "..."
+facebook ack --all
+```
+
+對使用者只要說：
+
+> 「我先跑一輪看看，什麼都不會送出。跑完我會把結果翻成白話給你看。」
+
+確定要上線時，再同意（或 `facebook onboard … --live` 一次做完）。
+排程二選一，不要同時：
+
+- 用系統排程（cron／工作排程）每幾分鐘跑一次 `facebook step`；
+- 或常駐 `facebook watch`（它持鎖；另一個 `step` 會被拒絕）。
+
+## 狀態回報：任何時候他問「現在怎樣？」
+
+他要的不是一個數字，而是一份**完整、可懂**的現況。逐項回答，
+沒有就說「沒有設定」：
+
+| 項目 | 你要回報 |
+|---|---|
+| 哪個平台、哪個帳號 | 平台名、身分名、登入的 profile 是否已登入 |
+| 帳號模式 | 讀寫各一個身分，或共用一個瀏覽器（用白話說差別） |
+| 照顧的地方 | 每個地方的網址、開或關、風險等級、主題與標籤 |
+| 語氣與目的 | persona 名稱、goal 原文 |
+| 同意 | 同意了沒；同意了哪些東西 |
+| 送出上限 | 每日總量、每種動作上限、最短間隔、活躍時段、週末是否休 |
+| 背景簡報 | 有哪些來源、各自最後一次成功／失敗 |
+| 研究 | 有哪些搜尋端點、排單裡有幾張待辦 |
+| 現在狀態 | 是否暫停、是否排練、佇列裡有幾件、今天讀取額度剩多少 |
+| 最近的錯 | 最後一個錯誤（照原文），用白話解釋一句 |
+
+回報時：
+
+- 每一項都用一句白話說明它是什麼。
+- 他想改哪一項，先說「改了會影響什麼」，再幫他改；被保護的設定要再同意一次。
+- 不要只丟 JSON 或表格，也不要只講系統名詞。
+
+## 平台差異（只在相關時說）
+
+- **Facebook**：可以讀社團／粉絲頁、留言、回覆；送出要有同意與上限。
+- **PTT**：讀取和檔案匯入可以離線跑；**實機寫入需要帳號與人在同一網路完成 2FA**，
+  在驗證之前，工具會明說「尚未送出」，不會假裝。
+- **Threads**：讀寫都接好了，但介面元素還沒在真帳號上量過；
+  第一次真的要送出時，先看他是否核准。
+
+## 進階（他問才講）
+
+- `facebook mode`：讀寫是兩個身分還是一個瀏覽器。
+- `facebook config show` / `explain <key>` / `set <key> <value>`：所有設定與它們的意思。
+- `[briefing]`：每隔一段時間抓 RSS／新聞給草稿當背景，來源由他宣告。
+- `[research]`：需要時才出去搜尋的端點；預設有免費的一個。
+- `soc serve`：本機網頁儀表板，每個平台一頁，可看狀態、按控制。
+- `soc status-all`：這台機器上所有帳號／平台。
+- `soc ledger`：這台機器的共用紀錄（哪些資料夾跑過、最後同意什麼）。
+- `[retention]`：舊資料自動清多久、資料庫多大會開始清。
+
+## 要避免的說話方式
+
+- 「有 5 項紅是『尚未部署』，不是程式壞了」→ 他不在乎紅不紅。
+  說：「還差幾樣東西才能開始，我來處理。」
+- 「`read:browser` 缺少登入 profile」→ 說：「它還不知道要去哪裡讀，
+  登入一次就好。」
+- 一次列十個設定選項 → 先替他選好，只在他想改時才展開。
