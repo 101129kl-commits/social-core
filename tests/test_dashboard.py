@@ -39,11 +39,14 @@ def test_only_the_listed_verbs_and_fields_can_run():
         "ok", "7", "--force"]
     assert dashboard.action_argv("ack", {"all": True}) == ["ack", "--all"]
     assert dashboard.action_argv("status", {}) == ["status"]
+    assert dashboard.action_argv("briefing show", {}) == ["briefing", "show"]
 
 
 @pytest.mark.parametrize("verb, fields", [
     ("scope", {}),                       # a verb not in the table
+    ("briefing delete", {}),             # a subcommand not in the table
     ("pause", {"cmd": "rm"}),             # a field not listed for that verb
+    ("briefing show", {"cmd": "rm"}),     # ... even on a subcommand verb
     ("ok", {"draft": "7; rm -rf /"}),     # a value of the wrong type
     ("ok", {"draft": True}),              # bool is not an int here
     ("no", {"draft": 1}),                 # no needs its reason
@@ -136,6 +139,21 @@ def test_a_foreign_host_header_is_refused(server):
     resp = conn.getresponse()
     assert resp.status == 403
     conn.close()
+
+
+def test_the_detail_endpoint_renders_the_deployments_own_status(server, fb):
+    """The page shows what `status --json` says, not a second reading of the DB."""
+    from urllib.parse import quote
+    port, _ = server
+    entry = dashboard.deployments(cfg_of(fb))["deployments"][0]
+    status, body = _get(port, "/api/detail?deployment=" + quote(entry["deployment"]))
+    assert status == 200
+    d = json.loads(body)
+    assert d["briefing"].keys() >= {"enabled", "fresh_items", "sources",
+                                    "next_due_s", "last_error"}
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _get(port, "/api/detail?deployment=not-registered")
+    assert e.value.code == 400
 
 
 def test_a_button_runs_the_real_cli(server, fb):

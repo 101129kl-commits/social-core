@@ -30,6 +30,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 from . import ledger
 
@@ -55,6 +56,9 @@ ACTIONS = {
     "ok": {"draft": int, "force": bool},
     "no": {"draft": int, "reason": str},
     "step": {},
+    # A verb with a subcommand: the key is the literal command, split when run.
+    "briefing show": {},
+    "briefing refresh": {},
 }
 
 
@@ -76,7 +80,7 @@ def action_argv(verb, fields):
     unknown = sorted(set(fields) - set(spec))
     if unknown:
         raise BadRequest(f"{verb} does not take {unknown}")
-    argv = [verb]
+    argv = verb.split()
     for name, typ in spec.items():
         if name not in fields:
             continue
@@ -161,6 +165,42 @@ def run_action(entry, argv, timeout=1200):
             "stdout": p.stdout[-MAX_OUTPUT:], "stderr": p.stderr[-MAX_OUTPUT:]}
 
 
+def deployment_detail(entry):
+    """One deployment's live state, read through its own `status --json`.
+
+    The dashboard renders what the verb says instead of reopening the DB
+    itself: one surface, one answer. Only the fields the page shows are kept,
+    so a change in status's payload shows up as a gap here, not a silent
+    second interpretation.
+    """
+    answer = run_action(entry, ["status"])
+    out = {"rc": answer["rc"], "elapsed_s": answer["elapsed_s"], "error": ""}
+    try:
+        d = json.loads(answer["stdout"])
+    except ValueError:
+        out["error"] = ("status did not print one JSON document: "
+                        + (answer["stderr"] or "")[-300:])
+        return out
+    p = d.get("pacer") or {}
+    b = d.get("briefing") or {}
+    out.update({
+        "paused": bool(p.get("paused")),
+        "pause_reason": str(p.get("pause_reason") or ""),
+        "queue": p.get("queue") or {},
+        "read_budget_left": d.get("read_budget_left"),
+        "pending_drafts": len(d.get("pending_drafts") or []),
+        "unacknowledged": len(d.get("unacknowledged") or []),
+        "briefing": {
+            "enabled": bool(b.get("enabled")),
+            "fresh_items": int(b.get("fresh_items") or 0),
+            "sources": len(b.get("sources") or []),
+            "next_due_s": int(b.get("next_due_s") or 0),
+            "last_error": str(b.get("last_error") or ""),
+        },
+    })
+    return out
+
+
 PAGE = r"""<!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -232,6 +272,11 @@ PAGE = r"""<!doctype html>
        gap:6px 16px; }
   dt { font-weight:600; white-space:nowrap; }
   dd { margin:0; color:var(--dim); }
+  .chip { font-size:12px; border:1px solid var(--line); border-radius:999px;
+          padding:2px 10px; color:var(--dim); }
+  .chip.good { color:var(--green); border-color:var(--green); }
+  .chip.warn { color:var(--amber); border-color:var(--amber); }
+  .chip.bad { color:var(--red); border-color:var(--red); }
 </style>
 </head>
 <body>
@@ -288,8 +333,17 @@ const I18N = {
       step: ['跑一輪', '執行一輪：背景簡報 → 巡邏 → 對帳 → 排水 → 通知 → 工作單。'],
       ok: ['放行草稿', '核准被壓住的草稿，讓它進入節奏佇列。'],
       no: ['退回草稿', '拒絕草稿並重開 gen 工作單；原因會變成改寫指示。'],
+      'briefing show': ['看背景簡報',
+        '印出來源、新鮮度、項目與模型會收到的完整 prompt 區塊。'],
+      'briefing refresh': ['刷新背景簡報',
+        '只抓到期（或全部）的來源，更新 prompt 用的背景。'],
     },
     themeDark: '深色', themeLight: '淺色',
+    running: '執行中', queue: '佇列', budget: '讀取額度',
+    detailLoading: '讀取狀態中…',
+    briefFresh: (n, s, next) => 'briefing ' + n + ' 則 / ' + s +
+      ' 來源 / 下次 ' + next + 's',
+    briefOff: 'briefing 關閉',
     glossary: '名詞解釋（點開）',
     terms: [
       ['部署 deployment', '一個資料夾＝一份 config.toml＋一個 state/；每個平台／帳號各一個。'],
@@ -329,8 +383,17 @@ const I18N = {
       step: ['Run one step', 'Run one round: briefing -> patrol -> reconcile -> drain -> notify -> orders.'],
       ok: ['Approve draft', 'Approve a held draft so it enters the paced queue.'],
       no: ['Reject draft', 'Reject it and reopen the gen order; the reason becomes the rewrite hint.'],
+      'briefing show': ['Show briefing',
+        'Print sources, freshness, items and the full prompt block the model receives.'],
+      'briefing refresh': ['Refresh briefing',
+        'Fetch the due sources now, updating the background the prompt uses.'],
     },
     themeDark: 'Dark', themeLight: 'Light',
+    running: 'running', queue: 'queue', budget: 'read budget',
+    detailLoading: 'reading the state…',
+    briefFresh: (n, s, next) => 'briefing ' + n + ' item(s) / ' + s +
+      ' source(s) / next ' + next + 's',
+    briefOff: 'briefing off',
     glossary: 'Glossary (click to open)',
     terms: [
       ['deployment', 'One folder = one config.toml + one state/; one per platform/account.'],
@@ -509,6 +572,11 @@ function renderControls() {
     box.appendChild(note);
     return;
   }
+  const detail = document.createElement('div');
+  detail.className = 'row';
+  detail.id = 'detail';
+  box.appendChild(detail);
+  fetchDetail(d.deployment);
   const vb = t('verb');
   const reads = document.createElement('div');
   reads.className = 'row';
@@ -523,7 +591,11 @@ function renderControls() {
     button(vb.pause[0], 'pause', {reason: t('pauseReason')}, null, vb.pause[1]),
     button(vb.resume[0], 'resume', null, null, vb.resume[1]),
     button(vb.ack[0], 'ack', {all: true}, null, vb.ack[1]),
-    button(vb.step[0], 'step', {}, 'danger', vb.step[1]));
+    button(vb.step[0], 'step', {}, 'danger', vb.step[1]),
+    button(vb['briefing show'][0], 'briefing show', null, null,
+           vb['briefing show'][1]),
+    button(vb['briefing refresh'][0], 'briefing refresh', null, null,
+           vb['briefing refresh'][1]));
   box.appendChild(writes);
   const decide = document.createElement('div');
   decide.className = 'row';
@@ -547,6 +619,48 @@ function renderControls() {
   box.appendChild(decide);
 }
 
+const detailCache = {};
+
+function renderDetail(box, j) {
+  box.textContent = '';
+  const chip = (text, cls) => {
+    const s = document.createElement('span');
+    s.className = 'chip' + (cls ? ' ' + cls : '');
+    s.textContent = text;
+    box.appendChild(s);
+  };
+  if (!j || j.error) { chip((j && j.error) || 'no answer', 'bad'); return; }
+  chip((j.paused ? '⏸ ' : '▶ ') +
+       (j.paused ? (j.pause_reason || 'paused') : t('running')),
+       j.paused ? 'warn' : 'good');
+  chip(t('queue') + ': ' + JSON.stringify(j.queue || {}));
+  chip(t('budget') + ': ' + (j.read_budget_left ?? '?'));
+  const b = j.briefing || {};
+  if (b.enabled) {
+    chip(t('briefFresh', b.fresh_items, b.sources, b.next_due_s),
+         b.last_error ? 'warn' : '');
+    if (b.last_error) chip(b.last_error, 'warn');
+  } else {
+    chip(t('briefOff'));
+  }
+}
+
+async function fetchDetail(dep) {
+  const box = $('detail');
+  if (!box) return;
+  const hit = detailCache[dep];
+  if (hit && Date.now() - hit.at < 30000) { renderDetail(box, hit.data); return; }
+  box.textContent = t('detailLoading');
+  let j;
+  try {
+    const r = await fetch('/api/detail?deployment=' + encodeURIComponent(dep));
+    j = await r.json();
+  } catch (e) { j = {error: String(e)}; }
+  detailCache[dep] = {at: Date.now(), data: j};
+  const now = $('detail');
+  if (selected === dep && now) renderDetail(now, j);
+}
+
 async function act(verb, fields) {
   const out = $('console');
   out.hidden = false;
@@ -562,6 +676,7 @@ async function act(verb, fields) {
     : '$ ' + verb + '   (rc ' + answer.rc + ', ' + answer.elapsed_s + 's)\n\n' +
       (answer.stdout || '') +
       (answer.stderr ? '\n--- stderr ---\n' + answer.stderr : '');
+  delete detailCache[selected];
   load();
 }
 
@@ -687,6 +802,16 @@ def _make_handler(cfg, token):
                 try:
                     return self._json(deployments(cfg))
                 except Exception as e:       # the page must still say something
+                    return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+            if path == "/api/detail":
+                try:
+                    key = parse_qs(urlparse(self.path).query).get(
+                        "deployment", [""])[0]
+                    return self._json(deployment_detail(
+                        find_deployment(cfg, key)))
+                except BadRequest as e:
+                    return self._json({"error": str(e)}, 400)
+                except Exception as e:       # the page must keep working
                     return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
             return self._json({"error": "not found"}, 404)
 
