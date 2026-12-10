@@ -185,6 +185,11 @@ PTT 的**寫入**沒有實機驗證：要帳號，以及人從同一個出口 IP
 - Python 3.14：`ast.Constant.s` 已移除，只剩 `.value`。
 - Windows + SQLite：測試用 pytest 的 `tmp_path`，不要用
   `tempfile.TemporaryDirectory()`（連線還開著會 `PermissionError`）。
+- 探針腳本建 `App` 前先設 `SOC_LEDGER`（以及 `SOC_RESEARCH`）指向暫存檔：
+  App 一建立就自動登記進共用帳本，沒隔離的探針會把臨時部署（tester、
+  brokn、fake 之類）寫進真帳本，儀表板就會長出一堆假卡片。事後可用
+  `ledger --prune`（資料夾已不在的列）與 `ledger --forget <key>`
+  （資料夾還在但要註銷的列）清理；2026-12-10 曾清掉 48 列這樣的殘留。
 - 顯示截斷不等於內容截斷：不要只看 `head` / `[:N]` 就下結論。
 - 別信記住的 API 名字：`packs.active_id()` 不是 `platform_id()`；
   `describe()` 的計數欄是 `stale_count`（整數），不是 list；

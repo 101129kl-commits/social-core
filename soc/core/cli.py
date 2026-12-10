@@ -406,6 +406,22 @@ def cmd_ledger(app, a):
     decided by `--json`, not by the verb.
     """
     verb = getattr(a, "cmd", "ledger")
+    if getattr(a, "forget", None):
+        out = ledger.forget(app.cfg, a.forget, dry_run=not a.apply)
+        lines = [f"shared record: {out['path']}"]
+        if out["problem"]:
+            lines.append(f"  PROBLEM: {out['problem']}")
+            res = result.soft("deployment_broken", out["problem"],
+                              data=out, verb=verb, human_job=True)
+        else:
+            what = "would forget" if out["dry_run"] else "forgot"
+            lines.append(f"  {what} {out['deployment']} "
+                         f"({out['consents_pruned']} consent row(s) with it)")
+            if out["dry_run"]:
+                lines.append("dry run: nothing deleted; add --apply to forget it")
+            res = result.ok(data=out, verb=verb)
+        _show(a, out, *lines, res=res)
+        return res
     if getattr(a, "prune", False):
         out = ledger.prune(app.cfg, older_than_days=a.older_than_days,
                            dry_run=not a.apply)
@@ -756,7 +772,10 @@ def build_parser(prog="facebook"):
                     "help": "list rows whose folder is gone and idle past "
                             "--older-than-days (dry run unless --apply)"}),),
       (("--apply", {"action": "store_true",
-                    "help": "with --prune: actually delete the listed rows"}),),
+                    "help": "with --prune/--forget: actually delete"}),),
+      (("--forget", {"metavar": "DEPLOYMENT",
+                     "help": "unregister one deployment by its key or "
+                             "config path (dry run unless --apply)"}),),
       (("--older-than-days", {"type": int, "default": 30}),))
     v("trace", cmd_trace, "the whole story of one event/draft/action — who "
       "decided what, and why",

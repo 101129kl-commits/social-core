@@ -126,6 +126,32 @@ def test_ledger_prune_is_dry_run_until_apply_says_so(fb):
     assert any(r["me"] for r in after["rows"]), after
 
 
+def test_ledger_forget_unregisters_a_row_whose_folder_still_exists(fb):
+    """Prune only retires gone folders; forget is the verb for the retired
+    workspace whose folder is still on disk. Dry-run first, --apply second,
+    and forgetting yourself is refused out loud."""
+    _b, key = _second_deployment(fb, "B")
+
+    dry = fb("ledger", "--forget", key, json=True)
+    assert dry.rc == 0, dry
+    assert dry.json["dry_run"] is True and dry.json["deployment"] == key, \
+        dry.json
+    rows = fb("ledger", json=True).json["rows"]
+    assert any(r["deployment"] == key for r in rows), rows
+
+    done = fb("ledger", "--forget", key, "--apply", json=True)
+    assert done.rc == 0, done
+    assert done.json["existed"] is True, done.json
+    rows = fb("ledger", json=True).json["rows"]
+    assert not any(r["deployment"] == key for r in rows), rows
+
+    mine = fb("ledger", json=True).json["me"]
+    refused = fb("ledger", "--forget", mine, "--apply", json=True)
+    assert refused.rc != 0, refused
+    assert "refusing" in str(refused.json.get("problem") or refused.out), \
+        refused.json
+
+
 def test_an_agreement_with_no_identity_row_behind_it_is_named(fb):
     """`consent_note` writes an index row without registering anything.
 

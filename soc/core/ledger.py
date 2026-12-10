@@ -191,6 +191,16 @@ class Ledger:
         cols = [d[0] for d in cur.description]
         return [dict(zip(cols, r)) for r in cur.fetchall()]
 
+    def forget(self, deployment):
+        """Delete one deployment's identity row and its consent-index row."""
+        cur = self._db.execute(
+            "DELETE FROM consent_index WHERE deployment=?", (deployment,))
+        consents = int(cur.rowcount or 0)
+        cur = self._db.execute(
+            "DELETE FROM identities WHERE deployment=?", (deployment,))
+        self._db.commit()
+        return {"existed": bool(cur.rowcount), "consents_pruned": consents}
+
     def prune_stale(self, cutoff, me="", dry_run=True):
         """Rows whose folder is gone and whose last use is past `cutoff`.
 
@@ -504,6 +514,49 @@ def cross_status(cfg, day=None):
                 f" while the shared index remembers"
                 f" {'(nothing noted)' if not noted else 'hash ' + str(noted)[:12]}"
                 " — the deployment's own record is what gates its sends")
+    return out
+
+
+def forget(cfg, target, dry_run=True):
+    """Unregister one deployment by key or config path (dry-run default).
+
+    `prune` only retires rows whose folder is gone; a retired workspace or a
+    demo config whose folder still exists needs this: exactly one row must
+    match, and the deployment asking can never forget itself (a machine
+    whose own record vanished mid-run would re-register on the next verb
+    anyway, but silently — so the refusal is stated, not implied).
+    """
+    led, path, problem = open_shared(write=True)
+    out = {"path": path, "target": str(target), "dry_run": bool(dry_run),
+           "deployment": "", "existed": False, "consents_pruned": 0,
+           "problem": problem or ""}
+    if led is None:
+        return out
+    try:
+        matches = [r for r in led.identities()
+                   if str(target) in (r["deployment"], r["config_path"])]
+        if len(matches) != 1:
+            out["problem"] = (
+                f"{len(matches)} ledger row(s) match {target!r}; "
+                "--forget needs exactly one deployment key or config path")
+            return out
+        dep = matches[0]["deployment"]
+        out["deployment"] = dep
+        if dep == deployment_key(cfg):
+            out["problem"] = ("refusing to forget this deployment itself; "
+                              "standing somewhere else (`soc` from another "
+                              "deployment) and forgetting this key works")
+            return out
+        if dry_run:
+            out["existed"] = True
+        else:
+            got = led.forget(dep)
+            out["existed"] = got["existed"]
+            out["consents_pruned"] = got["consents_pruned"]
+    except (sqlite3.Error, OSError) as e:
+        out["problem"] = f"{type(e).__name__}: {e}"
+    finally:
+        led.close()
     return out
 
 

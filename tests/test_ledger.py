@@ -340,3 +340,40 @@ def test_prune_retires_only_long_gone_rows(tmp_path):
     assert "ghost-alive" in deps         # folder exists: kept
     assert "orphan-new" in cons          # orphan but fresh: kept
     assert L.deployment_key(app.cfg) in deps   # the asker: never pruned
+
+
+def test_forget_removes_one_row_and_never_the_asker(tmp_path):
+    """`--forget` is for rows prune cannot touch (the folder still exists):
+    exactly one match by key or config path, dry-run first, and the asking
+    deployment refusing itself out loud."""
+    import time as _time
+
+    app = _deployment(tmp_path, "me")
+    now = _time.time()
+    alive = tmp_path / "alive" / "config.toml"
+    alive.parent.mkdir(parents=True)
+    alive.write_text("x", encoding="utf-8")
+    led, _p, _q = L.open_shared()
+    _ghost(led, "ghost-alive", alive, now - 90 * 86400,
+           noted=now - 90 * 86400, consent_hash="abc")
+    led.close()
+
+    dry = L.forget(app.cfg, "ghost-alive", dry_run=True)
+    assert dry["problem"] == "" and dry["existed"] is True, dry
+    led, _p, _q = L.open_shared()
+    assert "ghost-alive" in {r["deployment"] for r in led.identities()}
+    led.close()
+
+    # the config path matches too, exactly once
+    done = L.forget(app.cfg, str(alive), dry_run=False)
+    assert done["deployment"] == "ghost-alive", done
+    assert done["existed"] is True and done["consents_pruned"] == 1, done
+    led, _p, _q = L.open_shared()
+    assert "ghost-alive" not in {r["deployment"] for r in led.identities()}
+    assert "ghost-alive" not in {c["deployment"] for c in led.consent_rows()}
+    led.close()
+
+    mine = L.forget(app.cfg, L.deployment_key(app.cfg), dry_run=False)
+    assert "refusing" in mine["problem"], mine
+    none = L.forget(app.cfg, "no-such-deployment", dry_run=False)
+    assert "0 ledger row(s)" in none["problem"], none
