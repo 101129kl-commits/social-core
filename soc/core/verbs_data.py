@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 from . import (briefing, consent, doctor, knowledge, knobs, observe, packs,
-               upkeep)
+               research, upkeep)
 from .config import load as load_config
 from .state import State
 from .util import die, fmt_table, human_ts, parse_ts, trunc
@@ -421,6 +421,60 @@ def cmd_knowledge(app, a):
           f"[knowledge] {len(rs)} row(s)"
           + (f" tag={a.tag!r}" if a.tag else "")
           + (f" topic={a.topic!r}" if a.topic else ""),
+          fmt_table(table) or "(empty)")
+    return 0
+
+
+def cmd_research(app, a):
+    """The shared research queue: ask, watch, run.
+
+    `ask` writes an order for this deployment; `run` claims this deployment's
+    orders one at a time (machine-wide gap, one search at a time) and stores
+    what it finds in this deployment's own knowledge store; `list` is the
+    management view over every deployment, because the queue file is shared.
+    """
+    act = a.action
+    if act == "ask":
+        try:
+            out = research.ask(app.cfg, a.query, tag=a.tag, topic=a.topic)
+        except research.ResearchError as e:
+            die(str(e), 1, reason="precondition")
+        _show(a, out, f"research order #{out['id']} queued in {out['path']}")
+        return 0
+    if act == "cancel":
+        try:
+            ok = research.cancel(app.cfg, a.id)
+        except research.ResearchError as e:
+            die(str(e), 1, reason="precondition")
+        _show(a, {"id": a.id, "cancelled": ok},
+              f"research order #{a.id} cancelled" if ok
+              else f"#{a.id} is not a pending order of this deployment")
+        return 0 if ok else 1
+    if act == "show":
+        row = research.get(a.id)
+        if not row:
+            die(f"no research order #{a.id}", 1, reason="precondition")
+        _show(a, row, *[f"{k}: {row[k]}" for k in research.ORDER_KEYS])
+        return 0
+    if act == "run":
+        out = research.run(app.cfg, app.st, max_orders=a.max)
+        lines = [f"ran {len(out['orders'])} order(s)"
+                 + (f"; stopped: {out['stopped']}" if out["stopped"] else "")]
+        for o in out["orders"]:
+            lines.append(
+                f"  #{o['id']} {o['query']!r} -> {o['results_n']} result(s) "
+                f"via {o['endpoint'] or '-'}"
+                + ("" if o["ok"]
+                   else f"  FAILED: {'; '.join(o['errors'])}"))
+        _show(a, out, *lines)
+        return 0
+    out = research.orders(state=a.state, limit=a.max)
+    table = [{"id": r["id"], "state": r["state"], "platform": r["platform"],
+              "identity": r["identity"], "query": trunc(r["query"], 40),
+              "results": r["results_n"], "error": trunc(r["error"], 40)}
+             for r in out["orders"]]
+    _show(a, out, f"[research] queue at {out['path']}"
+          + (f"  PROBLEM: {out['problem']}" if out["problem"] else ""),
           fmt_table(table) or "(empty)")
     return 0
 
@@ -1025,6 +1079,29 @@ def register(sub, common):
     p.add_argument("--older-than-days", dest="older_than_days", type=int,
                    default=0)
     kp.set_defaults(func=cmd_knowledge)
+
+    rp = sub.add_parser("research", parents=[common],
+                        help="the shared research queue: one search at a time "
+                             "across deployments, results into this one's "
+                             "knowledge store")
+    rsub = rp.add_subparsers(dest="action", required=True)
+    p = nsub(rsub, "ask", help="queue one question for this deployment")
+    p.add_argument("query")
+    p.add_argument("--tag", default="", help="classification the results get")
+    p.add_argument("--topic", default="", help="what the results are about")
+    p = nsub(rsub, "list", help="the whole machine's queue (a management view)")
+    p.add_argument("--queue-state", dest="state", default="",
+                   help="pending / running / done / failed")
+    p.add_argument("--max", type=int, default=50)
+    p = nsub(rsub, "show", help="one order")
+    p.add_argument("id", type=int)
+    p = nsub(rsub, "run", help="claim this deployment's orders (machine-wide "
+                               "gap) and search with the declared endpoints")
+    p.add_argument("--max", type=int, default=3)
+    p = nsub(rsub, "cancel", help="drop one of this deployment's pending "
+                                  "orders")
+    p.add_argument("id", type=int)
+    rp.set_defaults(func=cmd_research)
 
     cp = sub.add_parser("config", parents=[common], help="read, change and "
                         "explain settings through the knob registry "

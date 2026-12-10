@@ -59,7 +59,8 @@
 設定用 `init`、`doctor`、`login`、`x-probe`、`scope`、`persona`、`goal`、
 `notable`、`config`、`consent`、`onboard`。
 冷動詞（輪與輪之間才用）有 `find`、`log`、`db`、`config`、`consent`、
-`briefing refresh`、`status-all`、`ledger`、`serve`。如果 agent 每輪都在摸
+`briefing refresh`、`status-all`、`ledger`、`serve`、`knowledge`、`research`。
+如果 agent 每輪都在摸
 冷動詞，
 抽象就設計錯了。
 

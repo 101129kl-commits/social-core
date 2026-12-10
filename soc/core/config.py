@@ -78,6 +78,17 @@ DEFAULT_BRIEFING = {"enabled": False, "refresh_every_s": 1800.0,
                     "ttl_s": 21600.0, "max_items": 12, "max_chars": 2400,
                     "timeout_s": 10.0, "keep_s": 604800.0}
 
+# Research (soc/core/research.py): the shared queue plus the search endpoints
+# an operator is willing to be seen by. One free endpoint ships by default so a
+# fresh deployment can answer "go find out" without a key; anything else is a
+# declared [[research.endpoint]] row, never discovered at runtime.
+DEFAULT_RESEARCH = {"enabled": True, "gap_s": 30.0, "timeout_s": 10.0,
+                    "max_results": 5}
+DEFAULT_RESEARCH_ENDPOINTS = [
+    {"name": "ddg", "kind": "html",
+     "url": "https://html.duckduckgo.com/html/?q={q}", "token_env": ""},
+]
+
 BRIEFING_SOURCE_KEYS = ("name", "kind", "url", "path", "weight", "enabled",
                         "items_path", "title_path", "url_path", "summary_path",
                         "published_path", "score_path", "format")
@@ -174,20 +185,26 @@ def _deep_merge(base, over):
     return out
 
 
-def _briefing_number(name, value, *, integer=False, minimum=0.0):
+def _section_number(section, name, value, *, integer=False, minimum=0.0):
+    """One typed number from a config section, refused before it can look OK."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ConfigError(f"[briefing] {name} wants a number, got {value!r}")
+        raise ConfigError(f"[{section}] {name} wants a number, got {value!r}")
     if integer:
         if float(value) != int(value):
-            raise ConfigError(f"[briefing] {name} wants a whole number, "
+            raise ConfigError(f"[{section}] {name} wants a whole number, "
                               f"got {value!r}")
         value = int(value)
     else:
         value = float(value)
     if value < minimum:
-        raise ConfigError(f"[briefing] {name} must be {minimum:g} or more, "
+        raise ConfigError(f"[{section}] {name} must be {minimum:g} or more, "
                           f"got {value!r}")
     return value
+
+
+def _briefing_number(name, value, *, integer=False, minimum=0.0):
+    return _section_number("briefing", name, value, integer=integer,
+                           minimum=minimum)
 
 
 def _briefing_source(raw, index):
@@ -292,6 +309,97 @@ def _briefing_sources(raw):
     return out
 
 
+def _research_settings(raw):
+    """`[research]` -> typed dials.
+
+    Same reason as `[briefing]`: a `"30"` that reached the shared queue as
+    text would turn the machine-wide gap into "no gap" without saying so.
+    """
+    if raw is not None and not isinstance(raw, dict):
+        raise ConfigError("[research] must be a table, not a scalar")
+    raw = dict(raw or {})
+    known = set(DEFAULT_RESEARCH) | {"endpoint", "endpoints"}
+    unknown = sorted(set(raw) - known)
+    if unknown:
+        raise ConfigError(f"[research]: unknown key(s) {unknown} "
+                          f"(known: {sorted(known)})")
+    out = dict(DEFAULT_RESEARCH)
+    out["enabled"] = _toml_bool(raw.get("enabled", out["enabled"]))
+    for key, integer, minimum in (("gap_s", False, 0.0),
+                                  ("timeout_s", False, 1.0),
+                                  ("max_results", True, 1.0)):
+        out[key] = _section_number("research", key, raw.get(key, out[key]),
+                                   integer=integer, minimum=minimum)
+    return out
+
+
+ENDPOINT_KINDS = ("html", "json")
+
+
+def _research_endpoint(raw, index):
+    """One `[[research.endpoint]]` row: a URL template and how to read it."""
+    if not isinstance(raw, dict):
+        raise ConfigError(f"[[research.endpoint]] #{index + 1} must be a table")
+    known = {"name", "kind", "url", "token_env", "items_path", "title_path",
+             "url_path", "summary_path"}
+    unknown = sorted(set(raw) - known)
+    if unknown:
+        raise ConfigError(f"[[research.endpoint]] #{index + 1} has unknown "
+                          f"key(s) {unknown} (known: {sorted(known)})")
+    name = str(raw.get("name") or "").strip()
+    if not name:
+        raise ConfigError(f"[[research.endpoint]] #{index + 1} needs a name")
+    kind = str(raw.get("kind") or "html").strip().lower()
+    if kind not in ENDPOINT_KINDS:
+        raise ConfigError(f"[[research.endpoint]] {name}: kind {kind!r} is not "
+                          f"one of {list(ENDPOINT_KINDS)}")
+    url = str(raw.get("url") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        raise ConfigError(f"[[research.endpoint]] {name}: url {url!r} is not "
+                          f"http(s)")
+    if "{q}" not in url:
+        raise ConfigError(
+            f"[[research.endpoint]] {name}: url needs a {{q}} placeholder, "
+            f"else the query is never sent anywhere")
+    out = {"name": name, "kind": kind, "url": url,
+           "token_env": str(raw.get("token_env") or "")}
+    if kind == "json":
+        out.update(
+            items_path=str(raw.get("items_path") or "items"),
+            title_path=str(raw.get("title_path") or "title"),
+            url_path=str(raw.get("url_path") or "url"),
+            summary_path=str(raw.get("summary_path") or "summary"))
+    return out
+
+
+def _research_endpoints(raw, settings):
+    """The `[[research.endpoint]]` rows, in the order `endpoints` picks.
+
+    With nothing declared the shipped free endpoint is used; with rows declared
+    and no `endpoints` key, declaration order is the order they are tried.
+    """
+    raw = dict(raw or {})
+    rows = raw.get("endpoint") or []
+    if isinstance(rows, dict):              # a lone table is one endpoint
+        rows = [rows]
+    declared = ([_research_endpoint(r, i) for i, r in enumerate(rows)]
+                if rows else [dict(e) for e in DEFAULT_RESEARCH_ENDPOINTS])
+    by_name = {e["name"]: e for e in declared}
+    if len(by_name) != len(declared):
+        raise ConfigError("[[research.endpoint]] names must be unique")
+    wanted = raw.get("endpoints")
+    if wanted is None:
+        return declared
+    if not isinstance(wanted, list) or \
+            any(not isinstance(n, str) for n in wanted):
+        raise ConfigError("[research] endpoints must be a list of names")
+    unknown = [n for n in wanted if n not in by_name]
+    if unknown:
+        raise ConfigError(f"[research] endpoints names {unknown} but only "
+                          f"{sorted(by_name)} are declared")
+    return [by_name[n] for n in wanted]
+
+
 @dataclass
 class Rule:
     """A `[[rule]]` row: conditions, and what to do when they all match."""
@@ -379,6 +487,10 @@ class Config:
     # without re-reading the file.
     briefing: dict = field(default_factory=DEFAULT_BRIEFING.copy)
     briefing_sources: list = field(default_factory=list)
+    # Research (soc/core/research.py): the shared queue's dials, and the
+    # operator-declared search endpoints in the order they are tried.
+    research: dict = field(default_factory=DEFAULT_RESEARCH.copy)
+    research_endpoints: list = field(default_factory=list)
     rules: list = field(default_factory=list)
 
     # ------------------------------------------------------------- bindings
@@ -705,6 +817,8 @@ def load(config=None, state=None, data=None, env=True):
     c.retention = _merge(DEFAULT_RETENTION, raw.get("retention"))
     c.briefing = _briefing_settings(raw.get("briefing"))
     c.briefing_sources = _briefing_sources(raw.get("briefing"))
+    c.research = _research_settings(raw.get("research"))
+    c.research_endpoints = _research_endpoints(raw.get("research"), c.research)
     for r in raw.get("rule", []):
         when = r.get("when") or []
         if isinstance(when, str):

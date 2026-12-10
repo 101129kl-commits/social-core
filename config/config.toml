@@ -451,6 +451,41 @@ weight = 1.0
 # format = "text"
 # weight = 1.5
 
+# ------------------------------------------------------------------ research
+# On-demand research (soc/core/research.py): `research ask "<question>"` queues
+# an order for THIS deployment, `research run` claims it and searches with the
+# endpoints below. The queue file is shared by every deployment on the machine
+# (~/.soc/research.db, or $SOC_RESEARCH), so one search runs at a time and
+# `gap_s` is the machine-wide gap between them; the results are stored in this
+# deployment's own knowledge store (`knowledge list`).
+#
+# An endpoint is a URL template with `{q}` plus how to read the answer:
+#   kind = "html"   reads the result anchors (DuckDuckGo's HTML page)
+#   kind = "json"   reads a list at items_path; an API key comes from token_env
+# With no [[research.endpoint]] declared, the free DuckDuckGo HTML endpoint is
+# used, so a fresh deployment can research without a key.
+# [research]
+# enabled = true
+# gap_s = 30                 # machine-wide, between two searches
+# timeout_s = 10.0
+# max_results = 5
+# endpoints = ["ddg"]
+#
+# [[research.endpoint]]
+# name = "ddg"
+# kind = "html"
+# url = "https://html.duckduckgo.com/html/?q={q}"
+#
+# [[research.endpoint]]      # an Exa-style JSON API: key from the environment
+# name = "exa"
+# kind = "json"
+# url = "https://api.exa.ai/search?query={q}&numResults=5"
+# token_env = "EXA_API_KEY"
+# items_path = "results"
+# title_path = "title"
+# url_path = "url"
+# summary_path = "text"
+
 
 # ------------------------------------------------------------------- rules
 # Declarative policy, in this one file: no DSL, no separate binary, no

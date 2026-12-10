@@ -26,7 +26,8 @@ from dataclasses import MISSING, fields as dc_fields
 from . import account_mode, packs, providers
 from .config import (DEFAULT_BRIEFING, DEFAULT_CONSENT, DEFAULT_DIGEST,
                      DEFAULT_GATE, DEFAULT_NOTIFY, DEFAULT_OUTPUT, DEFAULT_READ,
-                     DEFAULT_RETENTION, DEFAULT_SCOUT, DEFAULT_WORK, READ_ALIAS)
+                     DEFAULT_RESEARCH, DEFAULT_RETENTION, DEFAULT_SCOUT,
+                     DEFAULT_WORK, READ_ALIAS)
 from .shared.pacing.config import Limits
 
 # ---------------------------------------------------------------- types
@@ -63,6 +64,8 @@ FLOW_MOD = "soc/core/flow.py, soc/core/pacer.py"
 CONSENT_MOD = "soc/core/consent.py, soc/core/step.py"
 STATE_MOD = "soc/core/state.py, soc/core/step.py"
 BRIEFING_MOD = "soc/core/briefing.py, soc/core/step.py, soc/core/flow.py"
+RESEARCH_MOD = ("soc/core/research.py, soc/core/verbs_data.py, "
+                "soc/core/knowledge.py")
 PACKS_MOD = "soc/core/packs.py, soc/core/writers.py, soc/core/state.py"
 DIALECT_MOD = "soc/core/dialect.py, soc/core/cli.py"
 
@@ -542,6 +545,25 @@ TABLE = {
                              "last seen; 0 = keep forever", False,
                    BRIEFING_MOD, "seconds"),
     },
+    "research": {
+        "enabled": k(BOOL, "on = `research run` may use the shared queue and "
+                           "the declared endpoints; off = asking is refused "
+                           "and nothing is searched", False, RESEARCH_MOD),
+        "endpoint": k(LIST, "the [[research.endpoint]] array of tables (name, "
+                            "kind, url with {q}, optional token_env and JSON "
+                            "field paths). Hand-edited in config.toml: "
+                            "`config set` refuses it", False, RESEARCH_MOD),
+        "endpoints": k(LIST, "which declared endpoints to try, in order; "
+                             "empty = all of them, in declaration order",
+                       False, RESEARCH_MOD),
+        "gap_s": k(SECONDS, "minimum seconds between two searches on this "
+                            "machine (the queue is shared, so the gap is "
+                            "too); 0 = no gap", False, RESEARCH_MOD, "seconds"),
+        "timeout_s": k(SECONDS, "one search request's timeout", False,
+                       RESEARCH_MOD, "seconds"),
+        "max_results": k(INT, "at most this many results stored per order",
+                         False, RESEARCH_MOD, "results"),
+    },
     "read": {p: k(PROVIDER, "which provider reads this purpose; no silent "
                             "fallback — if it cannot do the purpose, doctor "
                             "goes red", True, READERS_MOD)
@@ -630,11 +652,15 @@ def default_of(section, key):
     if section == "briefing" and key == "source":
         # the array of tables itself; `current()` reports the parsed sources
         return []
+    if section == "research" and key == "endpoint":
+        # the array of tables itself; `current()` reports the parsed endpoints
+        return []
     for sect, table in (("scout", DEFAULT_SCOUT), ("gate", DEFAULT_GATE),
                         ("output", DEFAULT_OUTPUT),
                         ("notify", DEFAULT_NOTIFY), ("digest", DEFAULT_DIGEST),
                         ("work", DEFAULT_WORK), ("consent", DEFAULT_CONSENT),
                         ("briefing", DEFAULT_BRIEFING),
+                        ("research", DEFAULT_RESEARCH),
                         ("retention", DEFAULT_RETENTION)):
         if sect == section and key in table:
             return table[key]
@@ -687,7 +713,7 @@ def allowed(section):
              "output": DEFAULT_OUTPUT,
              "notify": DEFAULT_NOTIFY, "digest": DEFAULT_DIGEST,
              "work": DEFAULT_WORK, "consent": DEFAULT_CONSENT,
-             "briefing": DEFAULT_BRIEFING,
+             "briefing": DEFAULT_BRIEFING, "research": DEFAULT_RESEARCH,
              "retention": DEFAULT_RETENTION}.get(section)
     if table is None:
         # A section the registry documents but which has no shipped default table,
@@ -792,6 +818,9 @@ def current(cfg, section, key):
         # not None: the key exists, its shape is an array of tables, and the
         # registry is the only place that can say so.
         return list(getattr(cfg, "briefing_sources", []) or [])
+    if section == "research" and key == "endpoint":
+        # same shape, same reason: the parsed endpoints, not None.
+        return list(getattr(cfg, "research_endpoints", []) or [])
     if section == "platform":
         # which pack this deployment talks to. The value lives on the loaded
         # config (it is also what `packs.bind` reads), not in a DEFAULT table,
@@ -898,6 +927,11 @@ def coerce(cfg, section, key, text):
             "briefing.source is an array of tables ([[briefing.source]]); "
             "edit config/config.toml by hand — a comma-separated value cannot "
             "express one source's name/kind/url/weight")
+    if section == "research" and key == "endpoint":
+        raise ValueError(
+            "research.endpoint is an array of tables ([[research.endpoint]]); "
+            "edit config/config.toml by hand — a comma-separated value cannot "
+            "express one endpoint's name/kind/url")
     if entry.get("choices"):
         # a `choices` list that is only displayed is a documented dial nobody
         # watches: `out_of_window_action = "sleep"` would otherwise be written
@@ -1336,6 +1370,10 @@ def problems(cfg):
                 # types every row while the file is read, and `config set`
                 # refuses to write it. Checking it as a LIST here would call
                 # every valid source a type error.
+                continue
+            if sect == "research" and key == "endpoint":
+                # same rule: [[research.endpoint]] is typed by
+                # `_research_endpoint`, and `config set` refuses it.
                 continue
             why = _value_problem(sect, key, value)
             if why:

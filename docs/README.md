@@ -10,6 +10,7 @@
 | `deploy.md` | 新機器的安裝與設定 |
 | `BRIEFING.md` | 排程背景簡報：來源格式、prompt 契約、失敗處理 |
 | `KNOWLEDGE.md` | 知識層：耐久筆記、標籤、合併與精簡 |
+| `RESEARCH.md` | 研究流程：共用排單、搜尋端點、結果寫回知識層 |
 | `PLATFORM-LAYERS.md` | 新增平台的三層守則（read / write / process） |
 | `live-check.md` | 真機、瀏覽器、帳號的驗收清單 |
 | `KNOWN-FLAKINESS.md` | 節奏驗收的歷史與紅燈讀法 |

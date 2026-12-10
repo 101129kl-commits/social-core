@@ -253,7 +253,7 @@ def parse_rss(data, source_name="rss"):
     return out
 
 
-def _path_get(obj, path):
+def path_get(obj, path):
     cur = obj
     for part in str(path or "").split("."):
         if not part:
@@ -277,7 +277,7 @@ def parse_json(data, source):
         # a bare array is a list already; no path to walk
         items = doc
     else:
-        items = _path_get(doc, source.get("items_path") or "items")
+        items = path_get(doc, source.get("items_path") or "items")
         if items is None and isinstance(doc, dict):
             items = doc.get("items")
     if not isinstance(items, list):
@@ -288,15 +288,15 @@ def parse_json(data, source):
     for row in items:
         if not isinstance(row, dict):
             continue
-        title = text_of(_path_get(row, source.get("title_path") or "title"),
+        title = text_of(path_get(row, source.get("title_path") or "title"),
                         200)
-        url = str(_path_get(row, source.get("url_path") or "url") or "").strip()
-        summary = text_of(_path_get(row,
+        url = str(path_get(row, source.get("url_path") or "url") or "").strip()
+        summary = text_of(path_get(row,
                                     source.get("summary_path") or "summary"),
                           320)
-        published = _date_value(_path_get(
+        published = _date_value(path_get(
             row, source.get("published_path") or "published"))
-        score = _path_get(row, source.get("score_path") or "score")
+        score = path_get(row, source.get("score_path") or "score")
         try:
             score = float(score)
         except (TypeError, ValueError):
@@ -396,15 +396,15 @@ def parse_file(path, source, now=None):
             raise SourceError(f"{p}: line {n}: {e}") from e
         if not isinstance(row, dict):
             raise SourceError(f"{p}: line {n} is not a JSON object")
-        title = text_of(_path_get(row, source.get("title_path") or "title"),
+        title = text_of(path_get(row, source.get("title_path") or "title"),
                         200)
-        url = str(_path_get(row, source.get("url_path") or "url") or "").strip()
-        summary = text_of(_path_get(row,
+        url = str(path_get(row, source.get("url_path") or "url") or "").strip()
+        summary = text_of(path_get(row,
                                     source.get("summary_path") or "summary"),
                           320)
-        when = _date_value(_path_get(
+        when = _date_value(path_get(
             row, source.get("published_path") or "published"))
-        score = _path_get(row, source.get("score_path") or "score")
+        score = path_get(row, source.get("score_path") or "score")
         try:
             score = float(score)
         except (TypeError, ValueError):
@@ -418,11 +418,13 @@ def parse_file(path, source, now=None):
     return out
 
 # ------------------------------------------------------------------ fetch
-def fetch_url(url, timeout_s=10.0, max_bytes=DEFAULT_MAX_BYTES):
-    """One plain GET, size-capped, no cookies and no auth.
+def fetch_url(url, timeout_s=10.0, max_bytes=DEFAULT_MAX_BYTES, headers=None):
+    """One plain GET, size-capped, no cookies.
 
-    Redirects are followed (feeds move), but a redirect to a login page is just
-    a page that fails to parse; nothing here logs in or accepts a cookie.
+    `headers` is additive (a JSON search endpoint may need an API key); the
+    default request carries no auth at all. Redirects are followed (feeds
+    move), but a redirect to a login page is just a page that fails to parse;
+    nothing here logs in or accepts a cookie.
 
     The size cap is checked before parsing, and `Accept-Encoding: identity`
     is set on purpose: urllib does not decompress gzip, and a feed that
@@ -435,12 +437,14 @@ def fetch_url(url, timeout_s=10.0, max_bytes=DEFAULT_MAX_BYTES):
                           f"are fetched over the network, file sources use "
                           f"`path`")
     from urllib.error import HTTPError, URLError
-    req = Request(text, headers={
+    head = {
         "User-Agent": USER_AGENT,
         "Accept": "application/rss+xml, application/atom+xml, "
                   "application/json, application/xml, text/xml, */*;q=0.5",
         "Accept-Encoding": "identity",
-    })
+    }
+    head.update(dict(headers or {}))
+    req = Request(text, headers=head)
     try:
         with urlopen(req, timeout=float(timeout_s)) as resp:
             status = int(getattr(resp, "status", 200) or 200)

@@ -137,6 +137,7 @@ Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
 | `SOC_HOME` | 一台機器放各部署的地方 |
 | `SOC_DIALECT` | `facebook` / `ptt` / `core`；寫錯會降階並說明 |
 | `SOC_SOFT_CAP` | 機器級共用當日總量；只寫在環境，不進 `[limits]` |
+| `SOC_RESEARCH` | 共用研究排單的路徑（預設在 `~/.soc` 下的 `research.db`）；測試用它隔開真的排單 |
 | `SOC_PLATFORM` | 選 pack |
 | `SOC_LEDGER` | 共用帳本路徑；測試用它隔開真帳本 |
 | `SOC_PERSONAS` | 共用 persona 池的資料夾（預設 `~/.soc` 下的 `personas/`）；測試用它隔開真正的共用 persona |

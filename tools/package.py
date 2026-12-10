@@ -27,7 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # and the briefing contract. The full repo has the rest (design, handover,
 # deferred work).
 REFERENCE_DOCS = ("docs/PROTOCOL.md", "docs/deploy.md", "docs/live-check.md",
-                  "docs/checkpoint_decoder.md", "docs/BRIEFING.md")
+                  "docs/checkpoint_decoder.md", "docs/BRIEFING.md",
+                  "docs/KNOWLEDGE.md", "docs/RESEARCH.md")
 
 INSTALL_MD = """# social-core skill
 
