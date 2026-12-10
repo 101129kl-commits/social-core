@@ -7,4 +7,6 @@ answer to a work order, and every action leaves through the paced queue.
 See docs/PLAN-v3.md (and docs/PROTOCOL.md for the inherited contract).
 """
 
-__version__ = "3.0.0.dev0"
+# One version, one source: `soc.__version__`. pyproject reads it from there
+# too (setuptools dynamic version), so a release bump touches one line.
+from .. import __version__  # noqa: E402

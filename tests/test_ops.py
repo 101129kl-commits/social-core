@@ -493,3 +493,29 @@ def test_round_stall_is_none_until_a_round_completes_then_a_duration(fb):
     stalled = observe.status(app.cfg, app.st)
     assert stalled["last_round_at"] > 0, stalled
     assert 60 < stalled["round_stall_s"] < 600, stalled
+
+
+def test_a_database_from_an_older_build_gains_the_new_columns(tmp_path):
+    """Additive-only migration: a table created by an older schema gains the
+    columns the current SCHEMA declares, derived from SCHEMA itself — so
+    schema growth no longer assumes every existing database is new."""
+    from soc.core.state import State
+
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE events(id INTEGER PRIMARY KEY, kind TEXT,"
+                " author TEXT)")
+    con.commit()
+    con.close()
+
+    st = State(str(db))
+    try:
+        cols = {r["name"] for r in st._all("PRAGMA table_info(events)")}
+        assert {"dedup", "decision_reason", "handled_at", "updated_at"} \
+            <= cols, cols
+        eid, created = st.add_event(
+            {"kind": "post", "author": "阿珠", "text": "有人嗎",
+             "url": "https://example.test/old"})
+        assert created and eid, eid
+    finally:
+        st.close()

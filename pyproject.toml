@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "social-core"
-version = "3.0.0.dev0"
+dynamic = ["version"]
 description = "Platform-neutral engagement core: paced queues, gates, consent and work orders, with the intelligence outside the tool; platform packs add ingest and publishing"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -70,8 +70,16 @@ json = "soc.core.notify:JsonNotifier"
 stdout = "soc.core.notify:StdoutNotifier"
 webhook = "soc.core.notify:WebhookNotifier"
 
+[tool.setuptools.dynamic]
+version = {attr = "soc.__version__"}
+
 [tool.setuptools.packages.find]
 include = ["soc*"]
+
+[tool.setuptools.package-data]
+# The dashboard page is data shipped beside the module that serves it
+# (soc/core/dashboard.py loads it by path; tests pin that it still loads).
+"soc.core" = ["dashboard_page.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

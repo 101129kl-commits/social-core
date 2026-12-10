@@ -1432,3 +1432,16 @@ def test_argparse_help_also_speaks_the_name_that_was_typed(capsys):
             "then run ptt consent show"
     finally:
         dialect.bind(None, flag=None, json_out=False)
+
+
+def test_the_version_has_one_source():
+    """`soc.__version__` is the only literal: soc.core re-exports it and
+    pyproject reads it dynamically, so a bump cannot drift between three
+    copies (which is how a wheel ends up versioned unlike its own CLI)."""
+    import soc
+    import soc.core
+    assert soc.core.__version__ == soc.__version__
+    py = (Path(__file__).resolve().parents[1] / "pyproject.toml") \
+        .read_text(encoding="utf-8")
+    assert 'dynamic = ["version"]' in py, py
+    assert 'attr = "soc.__version__"' in py, py

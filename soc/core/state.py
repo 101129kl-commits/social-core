@@ -89,6 +89,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_url ON knowledge(url)
   WHERE url != '';
 """
 
+
+def _schema_tables_only():
+    """SCHEMA without its index statements, for the create-then-fill order
+    in `State.__init__`: an index over a column a legacy table has not grown
+    yet would fail before `_add_missing_columns` could add the column.
+    Splits on the statement terminator (SCHEMA contains no other `;`)."""
+    stmts = [s.strip() for s in SCHEMA.split(";") if s.strip()]
+    keep = [s for s in stmts
+            if not s.upper().startswith(
+                ("CREATE INDEX", "CREATE UNIQUE INDEX"))]
+    return ";\n".join(keep) + ";"
+
+
+SCHEMA_TABLES = _schema_tables_only()
+
 def _confirmed_statuses():
     """Deferred import: soc.core.notables takes a State as an argument, and the
     rule about what needs proof belongs to it, not to both of us."""
@@ -183,8 +198,42 @@ class State:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=30000")
         self.db.execute("PRAGMA foreign_keys=ON")
+        # Tables first, then additive columns, then indexes: an index over a
+        # column a legacy table has not grown yet fails before the fill runs.
+        self.db.executescript(SCHEMA_TABLES)
+        self._add_missing_columns()
         self.db.executescript(SCHEMA)
         self.db.commit()
+
+    def _add_missing_columns(self):
+        """Additive-only growth for databases an older build created.
+
+        `CREATE TABLE IF NOT EXISTS` cannot add a column to a table that
+        already exists, so a schema that only ever grows by new tables is a
+        schema that eventually breaks a real deployment. The expected shape
+        is derived from SCHEMA itself (built in memory), never a second
+        hand-kept column list; a missing column is added with its declared
+        type only — no NOT NULL/UNIQUE, so the ALTER cannot fail on rows
+        that predate it. History stays append-only: nothing here renames,
+        drops or rewrites a column.
+        """
+        mem = sqlite3.connect(":memory:")
+        try:
+            mem.executescript(SCHEMA)
+            tables = [r[0] for r in mem.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name NOT LIKE 'sqlite_%'")]
+            for tbl in tables:
+                expected = {row[1]: (row[2] or "TEXT") for row in
+                            mem.execute(f'PRAGMA table_info("{tbl}")')}
+                have = {row[1] for row in
+                        self.db.execute(f'PRAGMA table_info("{tbl}")')}
+                for col, typ in expected.items():
+                    if col not in have:
+                        self.db.execute(
+                            f'ALTER TABLE "{tbl}" ADD COLUMN "{col}" {typ}')
+        finally:
+            mem.close()
 
     def close(self):
         try:
