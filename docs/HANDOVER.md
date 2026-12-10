@@ -28,8 +28,10 @@ status / trace。
 | M6 | 完成：Facebook scraper 合併、A/C 模式、Threads pack、三平台 read/write/process 分層 |
 | M6.1 | 完成：排程背景簡報（`briefing`）：RSS / JSON / 本機筆記、每來源節奏、prompt 區塊、`briefing show|refresh`、`doctor` 四態 |
 | M6.2 | 完成：視覺儀表板（`soc serve`）：共用帳本裡的每個部署一個分頁，控制項走同一個 CLI 動詞 |
+| M6.3 | 完成：D4 三項債（`facebook.ai_tell` hold atom、verdict 膨脹檢查、prompt 提案措辭）、webhook 通知送達、`ledger --prune`、`status` 的 `round_stall_s`；DuckDuckGo 端點實機驗證（瀏覽器 UA） |
+| M6.4 | 完成：結構收尾——schema 加法補欄位、版本單一來源（`soc.__version__`）、儀表板頁面拆至 `soc/core/dashboard_page.html`、GitHub Actions CI |
 
-今日實測（可直接重跑）：**432 passed / 0 failed**，另有 2 項 skipped
+今日實測（可直接重跑）：**507 passed / 0 failed**（509 項收集），另有 2 項 skipped
 （它們需要只在合併工作區才有的備份／樣本檔）；
 `doctor` 在本樹的範例設定上是 Facebook 27 項、PTT 27 項、Threads 26 項
 （含 `briefing` 一列；數字隨 scope、persona、provider 增減）。
@@ -67,8 +69,10 @@ PYTHONUTF8=1 python -m pytest -q -rA -p no:cacheprovider tests/ > log 2>&1
 2. **`gap_audit_cv > 0.5` 不放寬**：它是 inherit 的擲硬幣；
    紅燈先問儀器，不要改門檻。見 `docs/KNOWN-FLAKINESS.md`。
 3. **新增程式／設定行不超過 88 字元**（Markdown 不受此限）。
-4. **不做 DB schema migration**：舊 DB 都是空的；要欄位就改 schema
-   並假設是新庫。「已批准」放在 action 的 JSON payload，不是新欄位。
+4. **schema 只准加法**：新表，或新欄位由 `State._add_missing_columns` 從
+   SCHEMA 推導、在開啟 DB 時補齊（型別-only，不帶 NOT NULL/UNIQUE）；
+   不改名、不刪欄、不做破壞性 migration。「已批准」放在 action 的 JSON
+   payload，不是新欄位。
 5. **一個事實一個來源**：有權威生產者的數字不准複製；共用帳本不複製
    花費、doctor 的軟上限不自定門檻、旋鈕說明只從旋鈕表取。
 6. **shipped 文件必須是同一個故事**：改了對外行為就同步
@@ -152,10 +156,17 @@ Facebook 刻意不宣告 `pace_class` / `knobs`：`pacer.py` 實測記錄過，
 
 1. **D7 的 PTT 實機寫入**：需要帳號與人從同一出口 IP 手動過 2FA；
    這是目前唯一被外部條件卡住的里程碑，不是程式缺口。
-2. **D9 的 briefing 下一輪**：登入型來源、OPML、全文抓取、語意去重都還
+2. **Facebook read profile 的人工登入（Task A1）與第一次真 Chromium 一輪**：
+   write profile 已就緒，read profile 還沒建立（`login --check --read` rc=2）；
+   登入被新裝置風控擋過，恢復程序見 `docs/deploy.md`，恢復前不要連續重試。
+   同批：Threads selector 實機量測、`scope discover` 的清單網址實測。
+3. **PTT／Threads 的 `scope discover`**：目前只有 facebook 會自動盤點自己的
+   群組；要嘛補上（PTT 我的最愛分類、Threads 參加中的群組），要嘛定案不做並
+   在 deploy.md 維持「請使用者貼目錄」。二選一，不要懸著。
+4. **D9 的 briefing 下一輪**：登入型來源、OPML、全文抓取、語意去重都還
    沒做；現在的邊界是「一次 GET、feed 給的摘要、操作者宣告的來源」。
    啟動條件與驗收寫在 `docs/DEFERRED-NEXT-ROUND.md`。
-3. 其餘 D1–D6 仍照 `docs/DEFERRED-NEXT-ROUND.md` 的啟動條件，
+5. 其餘 D1–D3、D6 仍照 `docs/DEFERRED-NEXT-ROUND.md` 的啟動條件，
    沒有新的「現在就該做」項目。
 
 ## 9. 實機還卡什麼（D7）

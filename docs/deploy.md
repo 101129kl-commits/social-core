@@ -156,7 +156,10 @@ facebook consent grant
 > 還是這個畫面就好？多久提醒一次，或有事才提醒？」
 
 工具本身只把待處理放進 state 與儀表板；送到 Line／Discord／Telegram 由你
-（agent）的排程能力完成。設定好之後要告訴他：哪個管道、多久一次。
+（agent）的排程能力完成——或者設定 `[notify] provider = "webhook"`，
+讓工具直接 POST 到你宣告的端點（Discord 與 Telegram 可用內建格式，
+URL 只以環境變數名進設定，送達會自動 ack，就不需要 agent 代送）；
+LINE 需要專用轉接，仍由 agent 代送。設定好之後要告訴他：哪個管道、多久一次。
 
 **上線前不要安排「排練日」。** 用一個模擬例子讓他看懂就好：
 

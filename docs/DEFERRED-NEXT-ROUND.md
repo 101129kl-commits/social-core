@@ -68,6 +68,16 @@
 「建議妳去看醫生」「不加錯字的書面語」「把祝福中性化」會照樣發出去，
 讀起來像新聞稿——那就是受眾一眼認出「不像本人」的地方。
 
+- **2026-12-10 更新：三項已做。** C1 走 pack `hold` atom 而不是 [[rule]]：
+  `facebook.ai_tell` 在 facebook pack 的 `gate_atoms()` 宣告，gate 的
+  `apply_platform` 自動套用 pack hold——草稿被壓下進 pending，理由含
+  `facebook.ai_tell:`，`trace` 看得到。清單刻意窄（自我揭露與拒答套話），
+  誤攔只是 hold，人可放行。C2：`State.recent_decisions` 以 `handled_at`
+  排最近 15 筆 triage 答案，`findings` 全 manual/skip 時出 verdict
+  inflation 並引用最常見的 reason 原文。C3：gen prompt 的
+  HUMANIZER_RULES 加「你只是提案，決定權在使用者」與「不要刻意加錯字」
+  （全 persona 共用，preset 不逐檔改），triage payload 加 `proposal_note`。
+  驗收：`tests/test_d4_backlog.py`。
 - **C1 `ai_tell` gate atom**：語域沒有閘門。提議用現成的
   `text_contains` atom 加一條 `[[rule]]`（`gate="hold"`），詞表放
   `data/ai_tell_words.txt`。gate 三檔之後 atom 已是 registry，
@@ -79,9 +89,9 @@
   是使用者，猜錯不會發送任何東西」；persona taboo 加「不加錯字」。
   personas 若搬到共用層，這是一次改到所有平台的編輯，更該在結構
   穩定後做。
-- **驗收（C1）**：一段自評 `ai_auto` 但含 AI 自曝句的草稿被 `hold`，
-  留下 `rule:ai_tell` 的 `rule_hit`，`facebook trace` 看得到是哪條規則壓的。
-- **驗收（C2）**：連續 15 筆全部 `manual/skip` 時，risk 出一條
+- **驗收（C1，已過）**：一段自評 `ai_auto` 但含 AI 自曝句的草稿被 `hold`，
+  理由含 `facebook.ai_tell:`，`facebook trace` 看得到是哪個 atom 壓的。
+- **驗收（C2，已過）**：連續 15 筆全部 `manual/skip` 時，risk 出一條
   "verdict inflation" 並引用最常見的 reason 原文。
 
 ## D5 watchdog
@@ -92,6 +102,10 @@
 只有當部署變成「沒有 agent 每輪來收，但期望它自己跑整天」時，
 才需要外部警報——那時也是先寫一條 cron 去 call `status` 並比對，
 不是在 core 裡長出 daemon。
+
+- **2026-12-10 更新**：驗收欄位已落地——`status` 有 `last_round_at` 與
+  `round_stall_s`（每輪完成時由 step 戳記；從未完成為 null）。cron 比對
+  範本屬部署端，未內建排程器。
 
 - **驗收**：`status --json` 有 `round_stall_s` 之類可判讀欄位，
   cron 一句 `jq` 就能報警。

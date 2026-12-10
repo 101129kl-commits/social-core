@@ -29,7 +29,9 @@
 7. **風險與每日摘要**：risk 只列 findings，不會自己改上限或 resume。
    摘要一天一次，附在輪次的 `digest` 欄位；`digest` 動詞只是再印一次，
    它不是工作單，等工作單的 agent 永遠不會轉達它。
-8. **通知**：印出或交給 notifier，在有人 `ack` 之前一直是 pending。
+8. **通知**：寫進 state 後交給 notifier——`json` 只存待 agent 轉達、
+   `stdout` 印出 `NOTIFY|` 行、`webhook` POST 到操作者宣告的端點並在 2xx
+   時由 emit 自行 ack；在有人 `ack`（或 webhook 已送達）之前一直是 pending。
 9. **工作單**：這一輪的 payload 就是還沒回答的單子。
 
 背景的完整契約（來源格式、prompt 規則、失敗處理）在
@@ -283,7 +285,9 @@ PTT 的兩個 reader 只認 `feed`、`comments`，把 `replies` 或 `profile`
 `gate_atoms()` 來；atom 一律加 `<platform>.` 前綴，pack 不能改核心的
 規則。Facebook 刻意不宣告文字上限（它的真實上限遠高於 `max_draft_len`，
 一個永遠不開火的限制只會佔畫面並誤導 agent）；PTT 的上限用 Big5
-bytes 量，push/comment 是 42 bytes。
+bytes 量，push/comment 是 42 bytes。Facebook 另宣告 `facebook.ai_tell`
+（hold）：草稿自我揭露 AI 身分或拒答套話（「我是AI」「超出我的範圍」）
+時壓下等人改寫——站方會接受這段文字，所以是煞車不是物理。
 
 檢查跑不起來（缺編碼、atom 拋錯、ctx 回答不了）一律變成 `hold`，
 而且只能往 stricter 的方向改，絕不當成綠燈。人可以 `ok --force`
@@ -409,6 +413,10 @@ Facebook 自己的牆在 `actions/base.navigate()` 統一偵測，所有讀寫�
 `$SOC_LEDGER` 移動的是部署**之上**的唯一共用紀錄（預設
 `~/.soc/ledger.db`）：這台機器跑過哪些資料夾、各自最後同意的 hash、
 最後使用時間。它不存花費；花費永遠從各部署自己的 `spends` 讀。
+schema 只准加法：新表，或由 `State` 從 SCHEMA 推導、在開啟 DB 時補齊
+舊 DB 缺的欄位；不改名、不刪欄、不做破壞性 migration。
+`ledger --prune`（預設 dry-run，`--apply` 才刪）只清除資料夾已不存在、
+且閒置超過 `--older-than-days` 的列與孤兒同意列，永不刪正在問的部署。
 
 Persona 定義也有一層部署**之上**的共用池：`~/.soc/personas`，由
 `SOC_PERSONAS` 覆蓋，不看 `[platform] id`。讀的順序是 repo presets →
