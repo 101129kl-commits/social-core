@@ -55,13 +55,35 @@ SOURCES = (
 #: scoping to <main> removes them before the grammar ever sees them, and the
 #: header/footer/nav exclusion covers chrome nested inside main. No class
 #: names: those are the wrappers that change.
+#:
+#: When the page has no <main> (the profile Following tab is one), the
+#: fallback is the largest <ul>/<ol> group of candidate anchors instead of
+#: the whole body: the left rail's suggestion cards ("People you may know")
+#: are their own small list, and measured live (2026-12-11) they, not the
+#: followed rows, were what a body-wide sweep harvested as phantom follows.
 JS_ANCHORS = """() => {
   const root = document.querySelector('main')
     || document.querySelector('[role="main"]') || document.body;
-  return [...root.querySelectorAll('a[href]')]
-    .filter(a => !a.closest('header, footer, nav'))
-    .map(a => ({href: a.href || "", text: (a.innerText || "").trim()}))
-    .filter(x => x.href && x.text) }"""
+  const items = [...root.querySelectorAll('a[href]')]
+    .filter(a => !a.closest('header, footer, nav, [role="navigation"], '
+                            + '[role="banner"], [role="complementary"], '
+                            + '[role="dialog"]'))
+    .map(a => ({a, href: a.href || "",
+                text: (a.innerText || "").trim()}))
+    .filter(x => x.href && x.text);
+  const groups = new Map();
+  for (const x of items) {
+    const li = x.a.closest('ul, ol');
+    if (!li) continue;
+    if (!groups.has(li)) groups.set(li, []);
+    groups.get(li).push(x);
+  }
+  let best = [];
+  for (const g of groups.values()) if (g.length > best.length) best = g;
+  const chosen = (best.length >= 3 && best.length * 2 >= items.length)
+    ? best : items;
+  return chosen.map(x => ({href: x.href, text: x.text}));
+}"""
 
 SCROLLS = 3
 
@@ -203,15 +225,16 @@ def discover(spec, session_factory=None, sleep=time.sleep):
                     sleep(0.5)
                     page.mouse.wheel(0, 2500)
                 # The lists are SPA-rendered: what `domcontentloaded` handed
-                # us can be chrome-only for a beat. Poll a few rounds,
-                # scrolling between them, and stop once this source has
-                # yielded a candidate (an empty list stays an honest empty
-                # after the bounded tries, never a menu-link harvest).
+                # us can be chrome-only for a beat. Poll scrolling rounds
+                # until the candidate set stops growing (bounded): an empty
+                # list stays an honest empty, never a menu-link harvest.
                 accepted_here = 0
-                for attempt in range(6):
+                stable = 0
+                for attempt in range(24):
                     if attempt:
                         sleep(0.75)
                         page.mouse.wheel(0, 2500)
+                    before = len(seen)
                     for anchor in page.evaluate(JS_ANCHORS) or []:
                         href = str(anchor.get("href") or "")
                         key = str(pack.container_key(href) or "")
@@ -228,7 +251,15 @@ def discover(spec, session_factory=None, sleep=time.sleep):
                                       "name": anchor.get("text") or "",
                                       "membership": membership,
                                       "found_on": name})
-                    if accepted_here and attempt >= 1:
+                    # Stop only once the list stops growing: the old
+                    # break-on-first-found stopped above the fold, which
+                    # measured live as capturing the suggestion rows and
+                    # missing the followed Page further down (2026-12-12).
+                    if len(seen) > before:
+                        stable = 0
+                    else:
+                        stable += 1
+                    if attempt >= 2 and stable >= 3:
                         break
                 if not accepted_here:
                     # A shell page (no <main> landmark at all) is Facebook

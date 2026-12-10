@@ -279,3 +279,22 @@ def test_a_pack_without_discovery_says_so(fb, monkeypatch):
     r = fb("scope", "discover")
     assert r.rc == 1, r
     assert "cannot" in (r.out + r.err), (r.out, r.err)
+
+
+def test_the_anchor_script_parses(tmp_path):
+    """JS_ANCHORS is the only browser-side logic discover has; a syntax
+    slip there would only surface on a live page. Parse it with node when
+    available (skipped where node is not installed, like the dashboard
+    page check)."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not on PATH: JS syntax check cannot run here")
+    f = tmp_path / "anchors.js"
+    f.write_text("const JS_ANCHORS = " + disc.JS_ANCHORS + ";\n",
+                 encoding="utf-8")
+    r = subprocess.run([node, "--check", str(f)], capture_output=True,
+                       text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
