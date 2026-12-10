@@ -1,0 +1,38 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    name: pytest (${{ matrix.os }} / python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    # The ubuntu leg is experimental until it has been seen green: this tree
+    # was developed and measured on Windows (paths, locks, PYTHONUTF8), and
+    # a red ubuntu leg should be information first, a gate second. Remove
+    # `experimental` once it has run green on a real push.
+    continue-on-error: ${{ matrix.experimental || false }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: "3.11" }
+          - { os: windows-latest, python: "3.13" }
+          - { os: ubuntu-latest, python: "3.13", experimental: true }
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # The dashboard JS syntax check skips itself without node; CI provides
+      # one so the check actually runs (soc/core/dashboard_page.html).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install (test extra only: no browser, no network in the suite)
+        run: python -m pip install -e ".[test]"
+      - name: Run the suite
+        run: python -m pytest -q -p no:cacheprovider

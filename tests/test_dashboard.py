@@ -240,6 +240,27 @@ def test_auto_refresh_re_reads_the_detail_not_the_cache():
     assert "fetchDetail(selected, false)" in html
 
 
+def test_the_shipped_page_file_loads_and_its_script_parses(tmp_path):
+    """The page lives in soc/core/dashboard_page.html (package data), not in
+    a Python string any more — pin both halves of that move: the file the
+    loader reads is the page, and the script inside it parses as JS."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not on PATH: the JS syntax check cannot run here")
+    html = dashboard.page_html("tok-123")
+    assert "流程狀態（即時）" in html, \
+        "page_html must serve the shipped file's content"
+    js = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    f = tmp_path / "dash.js"
+    f.write_text(js, encoding="utf-8")
+    r = subprocess.run([node, "--check", str(f)],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+
+
 def test_the_detail_carries_lists_and_the_pipeline(server, fb):
     """The detail is the status payload trimmed, not re-derived: the lists
     behind the counts travel with them, and the pipeline stages are derived
