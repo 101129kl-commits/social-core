@@ -82,6 +82,46 @@ def _login_advice(plan):
     return "run `facebook login` once"
 
 
+def _source_loaded(page, source_name):
+    """Did this source's page actually load, vs serving a shell/wall?
+
+    An account that manages no Pages legitimately yields an empty list —
+    that is success, not an error (measured live 2026-12-11: the pages hub
+    renders with no <main> landmark and an empty "Pages you manage"
+    section). Loaded signals, in order: a main landmark; the following
+    tab's own redirect (`sk=following` in the final URL, which only a
+    rendered profile tab carries); the hub headings FB itself renders.
+    Anything else after the polls is a shell page, reported per-source.
+    """
+    try:
+        info = page.evaluate(
+            "() => ({main: !!document.querySelector('main') "
+            "|| !!document.querySelector('[role=\"main\"]'), "
+            "url: location.href, "
+            "text: (document.body.innerText || '').slice(0, 4000)})")
+    except Exception:
+        return False
+    if not isinstance(info, dict):
+        # Offline fakes answer every script with their anchor list: a
+        # non-empty list there means content was served.
+        return bool(info)
+    if info.get("main"):
+        return True
+    text = str(info.get("text") or "")
+    url = str(info.get("url") or "")
+    if source_name == "following":
+        return "sk=following" in url
+    if source_name == "pages":
+        return any(m in text for m in (
+            "你管理的粉絲專頁", "建立粉絲專頁",
+            "Pages you manage", "Create Page", "Create a Page"))
+    if source_name == "groups":
+        return any(m in text for m in (
+            "你加入的社團", "加入的社團", "Your groups",
+            "Groups you joined", "社團動態", "Group feed"))
+    return False
+
+
 def _accepted(source_name, key, cls):
     """Does this candidate have the shape this source list actually holds?
 
@@ -197,9 +237,7 @@ def discover(spec, session_factory=None, sleep=time.sleep):
                     # did not honour. Harvesting its chrome links would be
                     # the menu-link failure again, so note it for this
                     # source and let the other one speak.
-                    has_main = page.evaluate(
-                        "() => !!document.querySelector('main')")
-                    if not has_main:
+                    if not _source_loaded(page, name):
                         errors.append(
                             {"source": name,
                              "error": "no main content served (the list "

@@ -23,11 +23,14 @@ class FakePage:
         self.by_url = by_url
         self.url = ""
         self.mouse = FakeMouse()
+        self.body_text = ""
 
     def goto(self, url, **kw):
         self.url = url
 
     def evaluate(self, js):
+        if "location.href" in js:      # the _source_loaded probe script
+            return {"main": False, "url": self.url, "text": self.body_text}
         return self.by_url.get(self.url, [])
 
 
@@ -176,6 +179,62 @@ def test_a_profile_nobody_logged_into_says_which_login(fb):
     with pytest.raises(ReadUnavailable) as e:
         disc.discover({"plan": plan, "pack": packs.resolve("facebook")})
     assert "login --read" in str(e.value), str(e.value)
+
+
+def test_a_loaded_but_empty_pages_list_is_not_an_error(fb):
+    """Measured live (2026-12-11): the pages hub renders with no <main>
+    landmark and an empty 'Pages you manage' section when the account
+    manages nothing. That is a loaded page with an empty list — success,
+    not a read failure (the old no-main check conflated the two)."""
+    plan = _logged_in(fb)
+    by_url = {
+        "https://www.facebook.com/groups/joins/": [
+            {"href": "https://www.facebook.com/groups/444/", "text": "園藝社"},
+        ],
+        "https://www.facebook.com/pages/?category=your_pages": [
+            {"href": "https://www.facebook.com/settings/", "text": "設定"},
+        ],
+        "https://www.facebook.com/me/following": [
+            {"href": "https://www.facebook.com/trackedpage/", "text": "追蹤中粉專"},
+        ],
+    }
+
+    def factory(cfg):
+        s = FakeSession(cfg, by_url)
+        s.page_obj.body_text = "粉絲專頁 建立粉絲專頁 Meta Business Suite 你管理的粉絲專頁"
+        return s
+
+    res = disc.discover(
+        {"plan": plan, "identity_cfg": {"locale": "zh-TW"},
+         "pack": packs.resolve("facebook"), "headed": False},
+        session_factory=factory, sleep=lambda s: None)
+    assert res["errors"] == [], res
+    assert [c["key"] for c in res["found"]] == \
+        ["groups/444", "page/trackedpage"], res
+
+
+class _StubPage:
+    def __init__(self, info):
+        self.info = info
+
+    def evaluate(self, js):
+        return self.info
+
+
+def test_source_loaded_signals():
+    loaded = disc._source_loaded
+    assert loaded(_StubPage({"main": True, "url": "", "text": ""}), "pages")
+    assert loaded(_StubPage(
+        {"main": False, "url": "https://x/profile.php?sk=following",
+         "text": ""}), "following")
+    assert loaded(_StubPage(
+        {"main": False, "url": "", "text": "建立粉絲專頁 你管理的粉絲專頁"}),
+        "pages")
+    assert not loaded(_StubPage(
+        {"main": False, "url": "", "text": "English (US) 隱私權 條款"}),
+        "pages")
+    assert not loaded(_StubPage(
+        {"main": False, "url": "", "text": ""}), "groups")
 
 
 def test_the_verb_proposes_and_apply_adds(fb, monkeypatch):
