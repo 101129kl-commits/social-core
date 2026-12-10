@@ -12,6 +12,7 @@ matters is decoration.
 import json
 import re as _re
 import time
+from collections import Counter
 from pathlib import Path
 
 from . import (atoms, briefing, config as cfg_mod, consent as consent_mod,
@@ -499,6 +500,21 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
         out.append(f"{len(stale)} notables entries are older than "
                    f"{notables.STALE_DEFAULT_D}d (list: `%PROG% notable list "
                    f"--stale-d {notables.STALE_DEFAULT_D}`)")
+    # D4 C2 verdict inflation: a brain that has stopped deciding answers
+    # everything manual/skip, which looks exactly like a careful day — the
+    # tool has to say so, with the evidence (the most common reason it was
+    # given), or the operator cannot tell caution from collapse.
+    recent = st.recent_decisions(flow.VERDICTS, limit=15)
+    if len(recent) >= 15 and all(v in ("manual", "skip") for v, _ in recent):
+        reasons = Counter(r for _, r in recent if r)
+        if reasons:
+            top, n = reasons.most_common(1)[0]
+            tail = f"most common reason ({n}/15): {top!r}"
+        else:
+            tail = "no reason recorded on any of them"
+        out.append("verdict inflation: the last 15 triage answers are all "
+                   "manual/skip — the outside brain has stopped deciding "
+                   f"({tail}); check the brain, not the scope")
     # ---- consent: the switch that decides whether anything leaves ---------
     cs = consent_mod.state_of(cfg, st)
     if cs["dry_run"]:

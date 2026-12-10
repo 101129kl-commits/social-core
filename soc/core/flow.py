@@ -80,6 +80,8 @@ def triage_payload(st, cfg, event, container=None, order=None):
                                            time.time())) / 3600, 1),
         "notable_status": status,
         "notable_category": (_row or {}).get("category") or "",
+        "proposal_note": "你只是提案，決定的人是使用者；猜錯不會"
+                         "發送任何東西，請照你的判斷給 verdict。",
         "hint": "",
     }
     if p["notable_status"] == "unknown" and \

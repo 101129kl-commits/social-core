@@ -54,6 +54,28 @@ CONTAINER_SAMPLES = (
     ("board/gossiping", "page/board"),
 )
 
+# D4 C1 (DEFERRED): a draft that names what it is — or refuses in boilerplate
+# ("我是AI", "超出我的範圍", "建議去看醫生") — reads as a press release, not
+# as the persona, and the old pipeline let it sail through on an `ai_auto`.
+# The list is deliberately narrow (self-identification and refusal套話 only):
+# a hit costs a `hold`, never a `block`, so a false positive is one human
+# glance at a draft a person can rewrite or approve. Phrases are stored
+# spaceless/lowercase; draft text is normalized the same way before matching,
+# so "我是 AI" and "我是AI" are the same hit.
+_AI_TELL_PHRASES = (
+    "我是ai", "我是一個ai", "我就是ai", "身為ai", "身為一個ai",
+    "作為ai", "作為一個ai", "ai助手", "人工智慧助手", "語言模型",
+    "聊天機器人", "由ai生成", "ai生成", "chatgpt", "asanai",
+    "languagemodel", "chatbot", "超出我的範圍", "我無法回答",
+    "我沒辦法回答", "建議去看醫生", "去看醫生",
+)
+
+
+def _a_ai_tell(ctx):
+    """True when the draft self-identifies as AI or refuses in boilerplate."""
+    text = "".join(str(getattr(ctx, "draft_text", "") or "").lower().split())
+    return any(p in text for p in _AI_TELL_PHRASES)
+
 
 class Pack:
     """What the engine may ask Facebook. See `soc/core/packs.py` for the
@@ -143,6 +165,30 @@ class Pack:
         and the engine never gets to claim it knows this on Facebook's behalf.
         """
         return {}
+
+    @staticmethod
+    def gate_atoms():
+        """Facebook's own `hold`: D4 C1, the soft refusal that sails through.
+
+        A hard refusal leaves `--reason` and a gate hold; a soft one («我是AI»,
+        «建議去看醫生», «超出我的範圍») is an `ai_auto` the brain talked itself
+        into, and it reads as a news release the moment it lands. This atom is
+        a `hold`, not a `block`: the site will happily publish the sentence, so
+        physics is not the reason to stop — a person is. The gate applies pack
+        holds itself (`gate.apply_platform`), so declaring the atom is the
+        whole wiring; a [[rule]] may also name `facebook.ai_tell` to hold on
+        it under stricter local policy.
+        """
+        return [
+            {"id": "ai_tell", "tier": "hold",
+             "why": "the draft names what it is or refuses in boilerplate "
+                    "('我是AI' / '超出我的範圍' / '建議去看醫生' style) — "
+                    "the soft-refusal tell; rewrite it as the persona "
+                    "would say it, without naming what you are",
+             "check": _a_ai_tell,
+             "fix": "rewrite it as the persona would say it, without "
+                    "naming what you are"},
+        ]
 
     def verb_login(app, a):
         """The interactive browser login, and what to say about its report.

@@ -158,8 +158,14 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
                          if v.get("max_bytes") else
                          "%s=%s characters" % (k, v.get("max_chars")))
                         for k, v in lim.items()) or "none declared"
-    no_atoms_warn = [] if (pack_owned or not pd["ok"]) else [
-        f"pack {pd['id']} declares no gate_atoms() and no text_limits(), so "
+    # The warning is about `block`, not about atoms in general: facebook's
+    # `ai_tell` is a pack hold, and a deployment that owns a hold still has
+    # no third answer — suppressing the warning because *some* pack atom
+    # exists would say the opposite of what `status` reports.
+    pack_blocks = [a for a in pack_owned if a["tier"] == "block"]
+    no_atoms_warn = [] if (pack_blocks or not pd["ok"]) else [
+        f"pack {pd['id']} declares no block-tier gate atom (text_limits() "
+        f"or a tier='block' gate_atoms() entry), so "
         f"nothing in this deployment can ever answer 'block': a draft the site "
         f"would refuse at submit time burns a send attempt and marks the account "
         f"instead of being stopped up front. Which of this platform's rules are "

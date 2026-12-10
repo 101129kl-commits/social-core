@@ -267,10 +267,12 @@ def test_the_gate_has_three_answers_and_only_the_pack_can_give_the_third(live,
         "not the other — has to be in the payload an agent reads, not only in a " \
         "doc it may or may not have opened today"
 
-    # facebook's own pack declares no hard rules, so on this deployment nothing can
-    # ever give the third answer. Not a failure; the surface says so out loud.
+    # facebook's own pack declares no hard rules (its text_limits table is
+    # empty on purpose), so on this deployment nothing can ever give the
+    # third answer. Not a failure; the surface says so out loud. Its one
+    # gate atom is D4's `facebook.ai_tell` hold (a brake, not physics).
     assert g["block_possible"] is False, g
-    assert "no gate atoms" in g["pack_atoms"], g["pack_atoms"]
+    assert "1 hold (facebook.ai_tell)" in g["pack_atoms"], g["pack_atoms"]
     d = live("doctor", json=True).json
     assert "gate atoms" in [c["name"] for c in d["checks"]], d["checks"]
     line = next(c for c in d["checks"] if c["name"] == "gate atoms")

@@ -452,6 +452,26 @@ class State:
                       (norm_name(author or ""),))
         return int((r or {}).get("n") or 0)
 
+    def recent_decisions(self, verdicts, limit=15):
+        """The newest answered verdicts, newest first: [(decision, reason)].
+
+        Ordered by `handled_at` (when set_event stamped the answer), not by
+        event id — patrol order is not answer order, and the verdict-
+        inflation finding (DEFERRED D4 C2) is a statement about the brain's
+        recent answers, so it must read them in the order they were given.
+        `verdicts` is the caller's vocabulary; the store does not invent one.
+        """
+        vs = tuple(verdicts or ())
+        if not vs:
+            return []
+        marks = ",".join("?" * len(vs))
+        rows = self._all(
+            f"SELECT decision, decision_reason FROM events "
+            f"WHERE decision IN ({marks}) "
+            f"ORDER BY handled_at DESC, id DESC LIMIT ?",
+            (*vs, int(limit)))
+        return [(r["decision"], r["decision_reason"] or "") for r in rows]
+
     def expire_old_events(self, window_h=48):
         """Unhandled events past the reply window stop being interesting
         (research: replying 3 days late reads as a bot)."""
