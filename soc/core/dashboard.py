@@ -1613,7 +1613,7 @@ async function load() {
   $('ledger').textContent = t('ledger', table.ledger_path || '', table.day || '');
   updateFreshness();
   if (selected !== prev || !detailData) { renderControls(); fetchDetail(selected, true); }
-  else if (detailData) renderDetailSections(detailData, {});
+  else if (detailData) fetchDetail(selected, false);   /* auto-refresh must re-read the detail, not replay the cache */
 }
 
 function byPlatform() {

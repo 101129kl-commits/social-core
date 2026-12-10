@@ -232,6 +232,14 @@ def test_the_page_draws_the_flow_in_both_languages():
     assert "tab-attention" in html and "tasks-box" in html
 
 
+def test_auto_refresh_re_reads_the_detail_not_the_cache():
+    """The 15s tick must fetch the deployment detail again: replaying the
+    cached detail showed a pipeline frozen at first load while the freshness
+    label (driven by the deployments fetch) kept saying 'just updated'."""
+    html = dashboard.page_html("tok-123")
+    assert "fetchDetail(selected, false)" in html
+
+
 def test_the_detail_carries_lists_and_the_pipeline(server, fb):
     """The detail is the status payload trimmed, not re-derived: the lists
     behind the counts travel with them, and the pipeline stages are derived
