@@ -77,9 +77,11 @@ version = {attr = "soc.__version__"}
 include = ["soc*"]
 
 [tool.setuptools.package-data]
-# The dashboard page is data shipped beside the module that serves it
-# (soc/core/dashboard.py loads it by path; tests pin that it still loads).
-"soc.core" = ["dashboard_page.html"]
+# The dashboard page and the seed files are data shipped beside the module
+# that serves them (soc/core/dashboard.py loads the page by path; paths.py
+# falls back to seed_data when a wheel install has no repo data/ folder).
+"soc.core" = ["dashboard_page.html", "seed_data/*.csv", "seed_data/*.txt",
+              "seed_data/presets/*.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

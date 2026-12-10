@@ -6,6 +6,11 @@ therefore needs no edits.
 config/config.toml   the ONLY settings file (secrets stay in env vars)
 data/                files that ship with the repo (words, seed, presets)
 state/               everything produced at runtime (db, profiles, logs)
+
+A wheel install has no repo folder — `data/` may not exist at all — so the
+seed files also ship inside the package (`soc/core/seed_data/`, kept
+byte-identical to `data/` by test) and `Paths` falls back to them. That
+fallback is what makes `init` work from a wheel alone.
 """
 
 import os
@@ -22,6 +27,16 @@ def _repo_root():
         if env:
             return Path(env).resolve()
     return Path(__file__).resolve().parents[2]
+
+
+def packaged_seed(*parts):
+    """A seed file shipped inside the package (see module docstring).
+
+    The fallback layer for installs without a repo `data/` folder: calling
+    code asks the deployment's own copy first and lands here only when it
+    is not there.
+    """
+    return Path(__file__).resolve().parent.joinpath("seed_data", *parts)
 
 
 def platform_state(state_root: Path, platform: str) -> Path:
@@ -41,17 +56,22 @@ class Paths:
     state: Path
 
     # --- repo-shipped data files -----------------------------------------
+    # Each falls back to the packaged copy when the deployment/repo data
+    # folder does not carry the file (a wheel install has no data/ at all).
     @property
     def presets(self):
-        return self.data / "presets"
+        p = self.data / "presets"
+        return p if p.exists() else packaged_seed("presets")
 
     @property
     def words(self):
-        return self.data / "sensitive_words.txt"
+        p = self.data / "sensitive_words.txt"
+        return p if p.exists() else packaged_seed("sensitive_words.txt")
 
     @property
     def seed_csv(self):
-        return self.data / "notables_seed.csv"
+        p = self.data / "notables_seed.csv"
+        return p if p.exists() else packaged_seed("notables_seed.csv")
 
     @property
     def selectors(self):

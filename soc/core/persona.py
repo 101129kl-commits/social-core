@@ -98,8 +98,14 @@ def preset_dirs(cfg):
     every deployment. Never the cwd — an agent that forgets to `cd` must not
     change which personas exist. Only the local folder is created on a read;
     the shared folder is created when somebody writes into it.
+
+    The packaged seed presets (`soc/core/seed_data/presets`, byte-identical
+    to the repo layer by test) sit right behind the repo layer: they are what
+    a wheel install lists when no repo `data/` folder exists at all.
     """
-    out = [cfg.paths.presets]
+    from .paths import packaged_seed
+
+    out = [cfg.paths.presets, packaged_seed("presets")]
     custom = cfg.paths.state / "personas"
     custom.mkdir(parents=True, exist_ok=True)
     out.append(custom)

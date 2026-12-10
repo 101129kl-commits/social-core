@@ -45,6 +45,12 @@ soc doctor --json        # 工具本身
 python -m pytest -q      # 打包前後都應全綠
 ```
 
+wheel 內含 `soc/core/seed_data/`（notables 種子、敏感詞表、presets 副本，
+與 repo 的 `data/` 由測試釘住逐位元相同）：沒有 repo 資料夾的安裝（只有
+wheel）也找得到種子，`init` 與 `persona list` 在純 wheel 環境可直接運作
+（2026-12-10 以「裝 wheel 到隔離目錄、從那裡跑 init」實測通過）。
+交付前建議照此法冒煙一次，不要只在 repo 樹裡驗。
+
 `tests/test_skill_bundle.py` 會在沒有建置的情況下檢查 skill 的
 frontmatter 與它宣告要附的文件都存在；`tools/package.py` 本身不進測試，
 因為它會寫檔案。
