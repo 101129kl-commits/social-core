@@ -77,6 +77,56 @@ def test_discover_keeps_addressable_containers_once(fb):
     assert got[0]["name"] == "爬山社"
 
 
+def test_discover_ignores_site_chrome_and_source_sections(fb):
+    """The first live run (2026-12-10) harvested nine menu links — settings,
+    privacy, careers, login, recover — as Page candidates, because the
+    whole-document sweep met the site chrome and single-segment vanities
+    passed the grammar. Chrome and wrong-shape rows must not survive the
+    per-source filter even when the anchor list contains them."""
+    plan = _logged_in(fb)
+    chrome = [
+        {"href": "https://www.facebook.com/settings/", "text": "設定"},
+        {"href": "https://www.facebook.com/privacy/", "text": "隱私權"},
+        {"href": "https://www.facebook.com/careers/", "text": "徵才"},
+        {"href": "https://www.facebook.com/login.php", "text": "登入"},
+        {"href": "https://www.facebook.com/recover/", "text": "忘記密碼"},
+    ]
+    by_url = {
+        "https://www.facebook.com/groups/joins/": chrome + [
+            # the list page's own section link collapses to groups/joins:
+            # a group-shaped key with a non-numeric tail is not a group row
+            {"href": "https://www.facebook.com/groups/joins/", "text": "你加入的社團"},
+            {"href": "https://www.facebook.com/groups/222/", "text": "攝影社"},
+        ],
+        "https://www.facebook.com/pages/?category=your_pages": chrome + [
+            {"href": "https://www.facebook.com/studiopage/", "text": "工作室粉專"},
+        ],
+    }
+    got = disc.discover(
+        {"plan": plan, "identity_cfg": {"locale": "zh-TW"},
+         "pack": packs.resolve("facebook"), "headed": False},
+        session_factory=lambda cfg: FakeSession(cfg, by_url),
+        sleep=lambda s: None)
+    assert [c["key"] for c in got] == ["groups/222", "page/studiopage"], got
+
+
+def test_a_list_page_with_no_main_content_is_an_honest_error(fb):
+    """Measured live (2026-12-10): the joins URL served a chrome-only shell
+    (no <main>) in a profile the server treated as logged out, and the old
+    code harvested its menu links instead of saying the list never loaded.
+    No main content after polling must raise, naming the login and the
+    manual fallback — never return chrome as candidates."""
+    plan = _logged_in(fb)
+    with pytest.raises(ReadUnavailable) as e:
+        disc.discover(
+            {"plan": plan, "identity_cfg": {"locale": "zh-TW"},
+             "pack": packs.resolve("facebook"), "headed": False},
+            session_factory=lambda cfg: FakeSession(cfg, {}),
+            sleep=lambda s: None)
+    assert "no main content" in str(e.value), str(e.value)
+    assert "login --read" in str(e.value), str(e.value)
+
+
 def test_a_profile_nobody_logged_into_says_which_login(fb):
     plan = account_mode.resolve("A", state_root=str(fb.state), identity="tester")
     with pytest.raises(ReadUnavailable) as e:

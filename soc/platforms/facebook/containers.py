@@ -52,6 +52,13 @@ RESERVED = frozenset({
     "v", "story.php", "photo.php", "photoset", "sets", "album",
     "albums", "note", "notes", "hashtag", "topic", "topics",
     "question_forms", "gaming", "town_gaming", "directory", "locale",
+    # Measured live (2026-12-10): the scope-discover sweep collected the
+    # site chrome (設定/隱私權/徵才/登入/忘記密碼) as Page candidates because
+    # these first segments were missing from this list and fell through to
+    # `page/<seg>`. None of them can be a real Page vanity — Facebook keeps
+    # them itself — so they belong here with the other sections.
+    "settings", "privacy", "careers", "recover", "login.php", "checkpoint",
+    "dialog", "legal", "terms", "cookies", "accessibility", "developers",
     # "home" belongs here, and did not: facebook.com/home redirects to the
     # feed, so it is a section of the site, not a Page. The old code let it
     # become `page/home`, and — worse — it let the key `home` (which this

@@ -9,9 +9,14 @@ writer's, under the round lock), reads the lists, and returns candidates.
 It never adds them. `scope` is the operator's decision, so the verb prints the
 list and `--apply` is the second, explicit word.
 
-The DOM reading is deliberately dumb - every anchor on the page, filtered by
-the pack's own container grammar - because Facebook renames its wrappers, and
-the grammar is the part this tree already trusts.
+The DOM reading is deliberately dumb - anchors from the page's main
+content only, then filtered by the pack's own container grammar AND by
+the shape the source list actually contains (a groups list yields
+`groups/<numeric id>` or nothing) - because Facebook renames its
+wrappers, and the grammar is the part this tree already trusts. Reading
+the whole document instead measured badly in the first live run
+(2026-12-10): every site-chrome link (settings, privacy, careers...)
+became a `page/<segment>` candidate, nine menu links and no groups.
 """
 
 import time
@@ -33,11 +38,19 @@ SOURCES = (
     ("pages", "https://www.facebook.com/pages/?category=your_pages", "owned"),
 )
 
-#: Every link with visible text. No class names: those are the wrappers that
-#: change; a container link is still a container link.
-JS_ANCHORS = """() => [...document.querySelectorAll('a[href]')]
-  .map(a => ({href: a.href || "", text: (a.innerText || "").trim()}))
-  .filter(x => x.href && x.text)"""
+#: Links with visible text inside the main content landmark only. The site
+#: chrome (top bar, footer, side nav) is where a whole-document sweep picks
+#: up menu links that pass the vanity heuristic (`/settings` -> page/settings);
+#: scoping to <main> removes them before the grammar ever sees them, and the
+#: header/footer/nav exclusion covers chrome nested inside main. No class
+#: names: those are the wrappers that change.
+JS_ANCHORS = """() => {
+  const root = document.querySelector('main')
+    || document.querySelector('[role="main"]') || document.body;
+  return [...root.querySelectorAll('a[href]')]
+    .filter(a => !a.closest('header, footer, nav'))
+    .map(a => ({href: a.href || "", text: (a.innerText || "").trim()}))
+    .filter(x => x.href && x.text) }"""
 
 SCROLLS = 3
 
@@ -56,6 +69,27 @@ def _login_advice(plan):
         return "run `facebook login --read` once (the read profile is its " \
                "own browser identity)"
     return "run `facebook login` once"
+
+
+def _accepted(source_name, key, cls):
+    """Does this candidate have the shape this source list actually holds?
+
+    The grammar alone is not enough on a live page: a worked example from
+    the first real run is `/groups/joins/` itself (a section that collapses
+    to `groups/joins`, numeric tail or not), and site-chrome vanities that
+    slipped past RESERVED. A groups list contains groups, so: numeric tail
+    or it did not come from the list. The pages list holds Pages/profiles.
+    An unknown future source falls back to the grammar's addressable bit.
+    """
+    if not cls.get("addressable"):
+        return False
+    kind = cls.get("kind") or ""
+    tail = key.split("/", 1)[-1] if "/" in key else ""
+    if source_name == "groups":
+        return kind == "group" and tail.isdigit()
+    if source_name == "pages":
+        return kind in ("page", "profile")
+    return True
 
 
 def discover(spec, session_factory=None, sleep=time.sleep):
@@ -98,28 +132,56 @@ def discover(spec, session_factory=None, sleep=time.sleep):
             for name, url, membership in SOURCES:
                 page.goto(url, wait_until="domcontentloaded")
                 kind = sess_mod.classify_url(str(getattr(page, "url", "") or ""))
-                if kind in ("login", "checkpoint"):
+                if kind in ("logged_out", "checkpoint"):
                     raise ReadUnavailable(
                         f"{kind} while reading {name}: "
                         f"{_login_advice(plan)}")
                 for _ in range(SCROLLS):    # the lists lazy-load on scroll
                     sleep(0.5)
                     page.mouse.wheel(0, 2500)
-                for anchor in page.evaluate(JS_ANCHORS) or []:
-                    href = str(anchor.get("href") or "")
-                    key = str(pack.container_key(href) or "")
-                    if not key or key in seen:
-                        continue
-                    cls = pack.classify_container(key)
-                    if not cls.get("addressable"):
-                        continue             # a section, not a container
-                    seen.add(key)
-                    found.append({"key": key,
-                                  "kind": cls.get("kind") or "",
-                                  "url": href.split("?")[0],
-                                  "name": anchor.get("text") or "",
-                                  "membership": membership,
-                                  "found_on": name})
+                # The lists are SPA-rendered: what `domcontentloaded` handed
+                # us can be chrome-only for a beat. Poll a few rounds,
+                # scrolling between them, and stop once this source has
+                # yielded a candidate (an empty list stays an honest empty
+                # after the bounded tries, never a menu-link harvest).
+                accepted_here = 0
+                for attempt in range(6):
+                    if attempt:
+                        sleep(0.75)
+                        page.mouse.wheel(0, 2500)
+                    for anchor in page.evaluate(JS_ANCHORS) or []:
+                        href = str(anchor.get("href") or "")
+                        key = str(pack.container_key(href) or "")
+                        if not key or key in seen:
+                            continue
+                        cls = pack.classify_container(key)
+                        if not _accepted(name, key, cls):
+                            continue         # chrome or a section, not a row
+                        seen.add(key)
+                        accepted_here += 1
+                        found.append({"key": key,
+                                      "kind": cls.get("kind") or "",
+                                      "url": href.split("?")[0],
+                                      "name": anchor.get("text") or "",
+                                      "membership": membership,
+                                      "found_on": name})
+                    if accepted_here and attempt >= 1:
+                        break
+                if not accepted_here:
+                    # A shell page (no <main> landmark at all) is Facebook
+                    # not serving the list — measured live 2026-12-10 on
+                    # /groups/joins/ in a profile whose session the server
+                    # did not honour. Harvesting its chrome links would be
+                    # the menu-link failure again, so say so instead.
+                    has_main = page.evaluate(
+                        "() => !!document.querySelector('main')")
+                    if not has_main:
+                        raise ReadUnavailable(
+                            f"the {name} list page served no main content "
+                            f"(Facebook may have moved the list, or the "
+                            f"profile is not logged in server-side): "
+                            f"{_login_advice(plan)}; if login is current, "
+                            f"add containers manually with `scope add`")
             return found
         finally:
             browser.stop()
