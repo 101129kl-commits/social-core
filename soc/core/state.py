@@ -72,6 +72,17 @@ CREATE TABLE IF NOT EXISTS briefing_sources(
   name TEXT PRIMARY KEY, kind TEXT, url TEXT, last_attempt REAL DEFAULT 0,
   last_ok REAL DEFAULT 0, last_error TEXT DEFAULT '', last_items INTEGER
   DEFAULT 0, last_new INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS knowledge(
+  id INTEGER PRIMARY KEY, topic TEXT NOT NULL DEFAULT '',
+  tag TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '', query TEXT NOT NULL DEFAULT '',
+  confidence REAL NOT NULL DEFAULT 0, first_seen_at REAL NOT NULL DEFAULT 0,
+  last_seen_at REAL NOT NULL DEFAULT 0, superseded_by INTEGER);
+CREATE INDEX IF NOT EXISTS idx_knowledge_tag ON knowledge(tag);
+CREATE INDEX IF NOT EXISTS idx_knowledge_topic ON knowledge(topic);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_url ON knowledge(url)
+  WHERE url != '';
 """
 
 def _confirmed_statuses():

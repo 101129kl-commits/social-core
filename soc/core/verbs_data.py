@@ -19,7 +19,8 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import briefing, consent, doctor, knobs, observe, packs, upkeep
+from . import (briefing, consent, doctor, knowledge, knobs, observe, packs,
+               upkeep)
 from .config import load as load_config
 from .state import State
 from .util import die, fmt_table, human_ts, parse_ts, trunc
@@ -353,6 +354,74 @@ def cmd_briefing(app, a):
              "--- the prompt block drafts receive ---",
              snap["prompt"] or "(empty: briefing is off)"]
     _show(a, snap, *lines)
+    return 0
+
+
+def cmd_knowledge(app, a):
+    """The durable notes: what this deployment keeps between rounds.
+
+    Adding is an upsert by URL (the same page is one claim); listing hides
+    superseded rows unless asked; compact merges same-claim groups and can
+    drop old superseded history. Nothing here sends or fetches anything.
+    """
+    st = app.st
+    if a.action == "add":
+        try:
+            out = knowledge.add(
+                st, title=a.title, summary=a.summary, url=a.url, tag=a.tag,
+                topic=a.topic, source=a.source, confidence=a.confidence)
+        except ValueError as e:
+            die(str(e), 1, reason="usage_argument")
+        _show(a, out, f"knowledge #{out['id']} "
+                      f"{'updated' if out['updated'] else 'added'}")
+        return 0
+    if a.action == "tag":
+        ok = knowledge.set_tag(st, a.id, a.tag)
+        _show(a, {"id": a.id, "tag": a.tag, "changed": ok},
+              f"knowledge #{a.id} tag -> {a.tag!r}" if ok
+              else f"no knowledge row #{a.id}")
+        return 0 if ok else 1
+    if a.action == "forget":
+        try:
+            n = knowledge.forget(st, kid=a.id, tag=a.tag,
+                                 older_than_days=a.older_than_days)
+        except ValueError as e:
+            die(str(e), 1, reason="usage_argument")
+        _show(a, {"forgotten": n}, f"forgot {n} row(s)")
+        return 0
+    if a.action == "compact":
+        out = knowledge.compact(st, dry_run=bool(a.dry_run),
+                                older_than_days=a.older_than_days)
+        _show(a, out, f"merged {out['merged']} row(s) into {out['groups']} "
+                      f"group(s); pruned {out['pruned']}"
+                      + (" (dry run: nothing written)" if a.dry_run else ""))
+        return 0
+    if a.action == "show":
+        row = knowledge.get(st, a.id)
+        if not row:
+            die(f"no knowledge row #{a.id}", 1, reason="precondition")
+        _show(a, row,
+              f"knowledge #{row['id']}  [{row['tag'] or '-'}] {row['title']}",
+              f"  topic: {row['topic'] or '-'}   source: "
+              f"{row['source'] or '-'}   confidence: {row['confidence']}",
+              f"  url: {row['url'] or '-'}",
+              f"  seen: {human_ts(row['first_seen_at'], app.cfg.tz)} .. "
+              f"{human_ts(row['last_seen_at'], app.cfg.tz)}"
+              + (f"   superseded by #{row['superseded_by']}"
+                 if row["superseded_by"] else ""),
+              f"  {row['summary'] or '(no summary)'}")
+        return 0
+    rs = knowledge.rows(st, tag=a.tag, topic=a.topic,
+                        include_superseded=bool(a.all), limit=a.max)
+    table = [{"id": r["id"], "tag": r["tag"], "topic": r["topic"],
+              "title": trunc(r["title"], 50),
+              "seen": human_ts(r["last_seen_at"], app.cfg.tz)[:16]}
+             for r in rs]
+    _show(a, {"rows": rs, "count": len(rs)},
+          f"[knowledge] {len(rs)} row(s)"
+          + (f" tag={a.tag!r}" if a.tag else "")
+          + (f" topic={a.topic!r}" if a.topic else ""),
+          fmt_table(table) or "(empty)")
     return 0
 
 
@@ -921,6 +990,41 @@ def register(sub, common):
     p.add_argument("--all", action="store_true",
                    help="ignore refresh_every_s and fetch every enabled source")
     bp.set_defaults(func=cmd_briefing)
+
+    kp = sub.add_parser("knowledge", parents=[common],
+                        help="durable tagged notes kept between rounds: add, "
+                             "list, show, tag, compact, forget")
+    ksub = kp.add_subparsers(dest="action", required=True)
+    p = nsub(ksub, "add", help="add one note; a non-empty URL updates the row "
+                              "that already owns it")
+    p.add_argument("--title", default="")
+    p.add_argument("--summary", default="")
+    p.add_argument("--url", default="")
+    p.add_argument("--tag", default="")
+    p.add_argument("--topic", default="")
+    p.add_argument("--source", default="")
+    p.add_argument("--confidence", type=float, default=0.0)
+    p = nsub(ksub, "list", help="the notes, newest first")
+    p.add_argument("--tag", default="")
+    p.add_argument("--topic", default="")
+    p.add_argument("--all", action="store_true", help="include superseded rows")
+    p.add_argument("--max", type=int, default=100)
+    p = nsub(ksub, "show", help="one note in full")
+    p.add_argument("id", type=int)
+    p = nsub(ksub, "tag", help="change one note's classification")
+    p.add_argument("id", type=int)
+    p.add_argument("tag")
+    p = nsub(ksub, "compact", help="merge same-claim rows; optionally drop old "
+                                  "superseded history")
+    p.add_argument("--dry-run", dest="dry_run", action="store_true")
+    p.add_argument("--older-than-days", dest="older_than_days", type=int,
+                   default=0, help="also forget superseded rows older than this")
+    p = nsub(ksub, "forget", help="delete by id, tag or age (never by accident)")
+    p.add_argument("id", type=int, nargs="?", default=0)
+    p.add_argument("--tag", default="")
+    p.add_argument("--older-than-days", dest="older_than_days", type=int,
+                   default=0)
+    kp.set_defaults(func=cmd_knowledge)
 
     cp = sub.add_parser("config", parents=[common], help="read, change and "
                         "explain settings through the knob registry "

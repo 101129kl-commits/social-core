@@ -20,7 +20,7 @@ translating is what lets `--dialect` exist at all.
 
 The three voices are `facebook`, `ptt` and `core`:
 
-* `facebook` is the shipped accent — 33 verbs, rc 0/1/2/5, a payload only for the
+* `facebook` is the shipped accent: rc 0/1/2/5, a payload only for the
   verbs that already had one. It is deliberately **not** re-wrapped: 30+ tests
   and two SKILL.md files read `status`'s and `pending`'s payloads at the top
     level, so a voice that "tidied" the shape would be a breaking change
@@ -126,7 +126,7 @@ TABLE = {
 # without sprinkling `if voice == ...` through every verb.
 VOICES = {
     FACEBOOK: {
-        "label": "the shipped accent: 33 verbs, rc 0/1/2/5, domain-shaped "
+        "label": "the shipped accent: rc 0/1/2/5, domain-shaped "
                  "payloads, additive keys only)",
         "wraps": False,          # payloads stay exactly as the verbs wrote them
         "rc_in_payload": True,   # the three verbs that already embed rc do keep

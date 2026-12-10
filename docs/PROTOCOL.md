@@ -40,10 +40,9 @@
 
 ## 2. 動詞
 
-目前有 **33 個頂層動詞**（`--help` 可查）。原本 facebook 的 28 個保留原義，
-後來增加 `status-all`、`ledger`、`briefing`、`mode` 與 `serve`，所以契約文件
-不能
-再寫「28 個」。`scope`、`persona`、`goal`、`notable`、`db`、`config`、
+頂層動詞的清單以 `--help` 為準（文件不複製一份，免得又漂）。原本 facebook 的
+動詞保留原義；後來增加了 `status-all`、`ledger`、`briefing`、`mode`、`serve`
+與 `knowledge`。`scope`、`persona`、`goal`、`notable`、`db`、`config`、
 `consent`、`briefing` 下面還有子命令。
 
 每天會用到的熱路徑只有五個：
