@@ -65,6 +65,9 @@ def test_discover_keeps_addressable_containers_once(fb):
         "https://www.facebook.com/pages/?category=your_pages": [
             {"href": "https://www.facebook.com/mypage/", "text": "我的粉專"},
         ],
+        "https://www.facebook.com/me/following": [
+            {"href": "https://www.facebook.com/followedpage/", "text": "追蹤的粉專"},
+        ],
     }
     res = disc.discover(
         {"plan": plan, "identity_cfg": {"locale": "zh-TW"},
@@ -73,9 +76,11 @@ def test_discover_keeps_addressable_containers_once(fb):
         sleep=lambda s: None)
     assert res["errors"] == [], res
     got = res["found"]
-    assert [c["key"] for c in got] == ["groups/111", "page/mypage"], got
+    assert [c["key"] for c in got] == ["groups/111", "page/mypage",
+                                      "page/followedpage"], got
     assert got[0]["membership"] == "joined"
     assert got[1]["membership"] == "owned"
+    assert got[2]["membership"] == "followed"
     assert got[0]["name"] == "爬山社"
 
 
@@ -103,6 +108,17 @@ def test_discover_ignores_site_chrome_and_source_sections(fb):
         "https://www.facebook.com/pages/?category=your_pages": chrome + [
             {"href": "https://www.facebook.com/studiopage/", "text": "工作室粉專"},
         ],
+        "https://www.facebook.com/me/following": chrome + [
+            {"href": "https://www.facebook.com/trackedpage/", "text": "追蹤中粉專"},
+            # the create-album chrome link measured live as a false Page:
+            # /media/ is a site section, reserved before it can vanity-pass
+            {"href": "https://www.facebook.com/media/set/create/",
+             "text": "建立相簿"},
+            # a followed PERSON by numeric profile: vanity-only rule keeps
+            # the following source to Page-shaped candidates
+            {"href": "https://www.facebook.com/profile.php?id=615000000000001",
+             "text": "某個人"},
+        ],
     }
     res = disc.discover(
         {"plan": plan, "identity_cfg": {"locale": "zh-TW"},
@@ -111,7 +127,8 @@ def test_discover_ignores_site_chrome_and_source_sections(fb):
         sleep=lambda s: None)
     assert res["errors"] == [], res
     got = res["found"]
-    assert [c["key"] for c in got] == ["groups/222", "page/studiopage"], got
+    assert [c["key"] for c in got] == ["groups/222", "page/studiopage",
+                                      "page/trackedpage"], got
 
 
 def test_a_list_page_with_no_main_content_is_an_honest_error(fb):
@@ -149,8 +166,9 @@ def test_one_source_failing_keeps_the_other_sources_candidates(fb):
         session_factory=lambda cfg: FakeSession(cfg, by_url),
         sleep=lambda s: None)
     assert [c["key"] for c in res["found"]] == ["groups/333"], res
-    assert len(res["errors"]) == 1 and \
-        res["errors"][0]["source"] == "pages", res
+    # pages and following both absent from the fake: two per-source notes,
+    # sources named, groups untouched
+    assert [e["source"] for e in res["errors"]] == ["pages", "following"], res
 
 
 def test_a_profile_nobody_logged_into_says_which_login(fb):

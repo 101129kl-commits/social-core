@@ -59,6 +59,7 @@ RESERVED = frozenset({
     # them itself — so they belong here with the other sections.
     "settings", "privacy", "careers", "recover", "login.php", "checkpoint",
     "dialog", "legal", "terms", "cookies", "accessibility", "developers",
+    "media",
     # "home" belongs here, and did not: facebook.com/home redirects to the
     # feed, so it is a section of the site, not a Page. The old code let it
     # become `page/home`, and — worse — it let the key `home` (which this

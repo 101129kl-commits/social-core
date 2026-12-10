@@ -33,9 +33,20 @@ from .browser.driver.browser import BrowserSession
 #: because both URLs are the kind of thing Facebook moves. A URL that no longer
 #: works is an empty list, which the verb reports as "nothing found" rather
 #: than as a successful empty scope.
+#:
+#: The third source is measured (2026-12-11): the profile Following tab
+#: (`/me/following` -> `profile.php?id=<self>&sk=following`) is the one list
+#: Facebook still serves with its rows in the main landmark. It mixes people
+#: and Pages with no type label in the row text, so only vanity-shaped
+#: candidates (`page/<handle>`) are proposed there, tagged membership
+#: "followed" — a reviewer confirms each really is a Page before --apply.
+#: The managed-Pages hub URL above served an empty shell in the same probes
+#: (even headed, valid session); it stays because other accounts/locales may
+#: still render it, and its failure is now a per-source note, not a lost run.
 SOURCES = (
     ("groups", "https://www.facebook.com/groups/joins/", "joined"),
     ("pages", "https://www.facebook.com/pages/?category=your_pages", "owned"),
+    ("following", "https://www.facebook.com/me/following", "followed"),
 )
 
 #: Links with visible text inside the main content landmark only. The site
@@ -89,6 +100,13 @@ def _accepted(source_name, key, cls):
         return kind == "group" and tail.isdigit()
     if source_name == "pages":
         return kind in ("page", "profile")
+    if source_name == "following":
+        # The Following tab mixes people and Pages with no type label in
+        # the row text. Vanity-shaped candidates (`page/<handle>`) are the
+        # ones a reviewer can recognise as Pages by name; numeric-profile
+        # rows are overwhelmingly people, so they stay out — a followed
+        # Page without a vanity is missed here and added manually.
+        return kind == "page"
     return True
 
 
