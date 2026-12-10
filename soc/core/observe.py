@@ -66,6 +66,18 @@ def gate_snapshot(cfg):
     }
 
 
+def _round_at(st):
+    try:
+        return float(st.kv_get("last_round_at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _round_stall(st):
+    last = _round_at(st)
+    return round(max(0.0, time.time() - last), 1) if last else None
+
+
 def status(cfg, st, readers=None, writers=None, pacer=None):
     out = {
         "identity": cfg.identity,
@@ -121,6 +133,10 @@ def status(cfg, st, readers=None, writers=None, pacer=None):
         "dry_run_reasons": [],
         "read_budget_left": readers.budget_left() if readers else None,
         "read_stop_reason": st.kv_get("read_stop_reason"),
+        # D5 watchdog line: seconds since a round last completed (None until
+        # the first one does). A cron that alerts on this needs no daemon.
+        "last_round_at": _round_at(st),
+        "round_stall_s": _round_stall(st),
         "digest": {"hour": cfg.digest["hour"], "enabled": cfg.digest[
             "enabled"], "last_sent_day": st.kv_get("digest_last_day")},
         # The scheduled background is reported in the same snapshot as the

@@ -269,3 +269,74 @@ def test_reading_the_shared_view_never_creates_the_file(tmp_path):
     assert "nothing registered yet" in view["note"], view
     assert not Path(path).exists(), (
         "the shared file is written by registering, not by looking")
+
+
+def _ghost(led, dep, config_path, last_seen, noted=None, consent_hash=""):
+    led._db.execute(
+        "INSERT INTO identities(deployment, platform, identity, name,"
+        " db_path, config_path, registered_at, last_seen_at)"
+        " VALUES(?,?,?,?,?,?,?,?)",
+        (dep, "facebook", "ghost", "", str(Path(config_path) / "state.db"),
+         str(config_path), last_seen, last_seen))
+    if noted is not None:
+        led._db.execute(
+            "INSERT INTO consent_index(deployment, hash, granted_at,"
+            " current_hash, noted_at) VALUES(?,?,?,?,?)",
+            (dep, consent_hash, noted, "", noted))
+    led._db.commit()
+
+
+def test_prune_retires_only_long_gone_rows(tmp_path):
+    """Staleness is the design; prune is the one sanctioned way to end it:
+    folder gone AND idle past the window, never the asker, never a folder
+    that still exists, never a recently-used ghost."""
+    import time as _time
+
+    app = _deployment(tmp_path, "me")
+    now = _time.time()
+    day = 86400
+    led, _p, _q = L.open_shared()
+    _ghost(led, "ghost-old", tmp_path / "gone-old" / "config.toml",
+           now - 90 * day, noted=now - 90 * day, consent_hash="abc")
+    _ghost(led, "ghost-recent", tmp_path / "gone-new" / "config.toml",
+           now - 1 * day)
+    alive = tmp_path / "alive" / "config.toml"
+    alive.parent.mkdir(parents=True)
+    alive.write_text("x", encoding="utf-8")
+    _ghost(led, "ghost-alive", alive, now - 90 * day)
+    led._db.execute(
+        "INSERT INTO consent_index(deployment, hash, granted_at,"
+        " current_hash, noted_at) VALUES(?,?,?,?,?)",
+        ("orphan-old", "def", now - 90 * day, "", now - 90 * day))
+    led._db.execute(
+        "INSERT INTO consent_index(deployment, hash, granted_at,"
+        " current_hash, noted_at) VALUES(?,?,?,?,?)",
+        ("orphan-new", "def", now, "", now))
+    led._db.commit()
+    led.close()
+
+    dry = L.prune(app.cfg, older_than_days=30, dry_run=True, now=now)
+    assert dry["problem"] == "", dry
+    assert dry["candidates"] == ["ghost-old"], dry
+    assert dry["orphan_candidates"] == ["orphan-old"], dry
+    assert dry["pruned"] == [], dry
+
+    led, _p, _q = L.open_shared()
+    assert {r["deployment"] for r in led.identities()} >= {
+        "ghost-old", "ghost-recent", "ghost-alive"}
+    led.close()
+
+    done = L.prune(app.cfg, older_than_days=30, dry_run=False, now=now)
+    assert done["pruned"] == ["ghost-old"], done
+    assert done["consents_pruned"] == 2, done     # ghost-old's + orphan-old
+
+    led, _p, _q = L.open_shared()
+    deps = {r["deployment"] for r in led.identities()}
+    cons = {c["deployment"] for c in led.consent_rows()}
+    led.close()
+    assert "ghost-old" not in deps and "ghost-old" not in cons
+    assert "orphan-old" not in cons
+    assert "ghost-recent" in deps        # gone but recently used: kept
+    assert "ghost-alive" in deps         # folder exists: kept
+    assert "orphan-new" in cons          # orphan but fresh: kept
+    assert L.deployment_key(app.cfg) in deps   # the asker: never pruned

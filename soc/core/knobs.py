@@ -479,10 +479,12 @@ TABLE = {
         "enabled": k(BOOL, "off = no daily digest", False, OBSERVE_MOD),
     },
     "notify": {
-        "provider": k(NAME, "which notifier writes the pending rows; delivery "
-                            "itself is the agent's channel, and it acks after "
-                            "sending", False, NOTIFY_MOD, "",
-                      ("json", "stdout")),
+        "provider": k(NAME, "which notifier writes the pending rows; json "
+                            "leaves delivery to the agent (which acks after "
+                            "sending), stdout prints NOTIFY| lines, webhook "
+                            "POSTs and acks itself on a 2xx",
+                            False, NOTIFY_MOD, "",
+                      ("json", "stdout", "webhook")),
         "max_per_min": k(INT, "notifier rate limit, not a send rate limit",
                          False, NOTIFY_MOD),
         "merge_after": k(INT, "after this many pending items the notification "

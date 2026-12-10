@@ -377,9 +377,18 @@ stale_claim_h = 4.0        # an order nobody answered in 4h is reopened
 refusal_attempts = 3       # how many rewrite chances before escalation
 
 [notify]
-provider = "json"          # json (state-first; the agent delivers) | stdout
+provider = "json"          # json (state-only; agent delivers + acks) | stdout | webhook
 max_per_min = 6
 merge_after = 4            # >= 4 queued of the same kind collapse into one
+
+# provider = "webhook"     # POSTS each notification and acks it itself on 2xx,
+#                          # so a cron-only deployment drains without an agent.
+# [providers.webhook]      # the URL is a credential: name the env var, not the value
+# url_env = "SOC_WEBHOOK_URL"
+# format = "generic"       # generic {text,identity} | discord {content} | telegram {chat_id,text}
+# timeout_s = 10
+# token_env = "SOC_WEBHOOK_TOKEN"   # optional: sent as Authorization: Bearer …
+# chat_id = ""             # telegram only (or chat_id_env naming an env var)
 
 [digest]
 hour = 21

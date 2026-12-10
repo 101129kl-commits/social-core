@@ -191,6 +191,51 @@ class Ledger:
         cols = [d[0] for d in cur.description]
         return [dict(zip(cols, r)) for r in cur.fetchall()]
 
+    def prune_stale(self, cutoff, me="", dry_run=True):
+        """Rows whose folder is gone and whose last use is past `cutoff`.
+
+        Staleness is the shipped design (a moved folder stays visible), and
+        this is the one sanctioned way to retire it: folder gone AND idle
+        longer than the caller's window, never the deployment asking, never a
+        folder that still exists. Consent rows of a pruned deployment go
+        with it; consent rows no identity backs (orphans) go when their own
+        `noted_at` is past the cutoff. Dry-run (the default) only reports.
+        """
+        rows = self.identities()
+        seen = {r["deployment"] for r in rows}
+        candidates = []
+        for r in rows:
+            dep = r["deployment"]
+            if dep == me:
+                continue
+            folder_gone = not (r["config_path"]
+                               and Path(r["config_path"]).exists())
+            if folder_gone and float(r["last_seen_at"] or 0) <= cutoff:
+                candidates.append(dep)
+        orphans = []
+        for c in self.consent_rows():
+            dep = c["deployment"]
+            if dep in seen or dep in candidates:
+                continue
+            if float(c["noted_at"] or 0) <= cutoff:
+                orphans.append(dep)
+        pruned, consents_pruned = [], 0
+        if not dry_run:
+            for dep in candidates:
+                cur = self._db.execute(
+                    "DELETE FROM consent_index WHERE deployment=?", (dep,))
+                consents_pruned += int(cur.rowcount or 0)
+                self._db.execute(
+                    "DELETE FROM identities WHERE deployment=?", (dep,))
+                pruned.append(dep)
+            for dep in orphans:
+                cur = self._db.execute(
+                    "DELETE FROM consent_index WHERE deployment=?", (dep,))
+                consents_pruned += int(cur.rowcount or 0)
+            self._db.commit()
+        return {"candidates": candidates, "orphan_candidates": orphans,
+                "pruned": pruned, "consents_pruned": consents_pruned}
+
     def day_totals(self, day=None):
         """Today's spend, summed from each registered deployment's OWN database.
 
@@ -462,6 +507,32 @@ def cross_status(cfg, day=None):
     return out
 
 
+def prune(cfg, older_than_days=30, dry_run=True, now=None):
+    """Retire long-gone ledger rows (see `Ledger.prune_stale` for the rules).
+
+    Dry-run is the default and reports the candidates; `--apply` at the verb
+    is the second word, the same shape as `scope discover`. The deployment
+    asking is never a candidate, however stale its own recorded paths look.
+    """
+    led, path, problem = open_shared(write=True)
+    out = {"path": path, "older_than_days": int(older_than_days),
+           "dry_run": bool(dry_run), "candidates": [],
+           "orphan_candidates": [], "pruned": [], "consents_pruned": 0,
+           "problem": problem or ""}
+    if led is None:
+        return out
+    try:
+        cutoff = float(now or time.time()) \
+            - max(0, int(older_than_days)) * 86400
+        out.update(led.prune_stale(cutoff, me=deployment_key(cfg),
+                                  dry_run=bool(dry_run)))
+    except (sqlite3.Error, OSError) as e:
+        out["problem"] = f"{type(e).__name__}: {e}"
+    finally:
+        led.close()
+    return out
+
+
 def describe(cfg):
     """What the shared record itself knows about this machine, and what of it
     is stale.
@@ -540,8 +611,8 @@ def describe(cfg):
         out["notes"].append(
             f"{out['stale_count']} of {len(rows)} registered folder(s)"
                             " are no longer on disk; the record keeps them as"
-                            " staleness instead of deleting them, which is what"
-                            " it was designed to do")
+                            " staleness until `ledger --prune --apply` removes "
+                            "rows gone longer than --older-than-days")
     if out["orphan_agreements"]:
         out["notes"].append(f"{out['orphan_agreements']} consent row(s) have no"
                             " identity row behind them: the machine remembers an"

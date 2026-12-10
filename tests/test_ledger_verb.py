@@ -92,14 +92,38 @@ def test_a_moved_folder_is_staleness_and_not_a_failure(fb):
     row = next(x for x in d["rows"] if x["deployment"] == key)
     assert row["folder_gone"] is True and row["db_gone"] is True, row
     assert row["config_path"] == "/nowhere/config.toml", row
-    assert any("are no longer on disk" in n and "designed to do" in n
+    assert any("are no longer on disk" in n and "ledger --prune --apply" in n
                for n in d["notes"]), d["notes"]
 
     human = fb("ledger")
     assert human.rc == 0, human
     assert "FOLDER GONE" in human.out, human.out
     assert "/nowhere/config.toml" in human.out, human.out
-    assert "rows are never deleted" in human.out, human.out
+    assert "ledger --prune --apply" in human.out, human.out
+
+
+def test_ledger_prune_is_dry_run_until_apply_says_so(fb):
+    """The verb proposes before it deletes, like `scope discover`: --prune
+    alone lists the long-gone rows, --apply is the second word that removes
+    them. The deployment asking is never a candidate."""
+    _b, key = conftest.deployment(fb.home.parent, with_key=True)
+    _relocate(key)
+
+    dry = fb("ledger", "--prune", "--older-than-days", "0", json=True)
+    assert dry.rc == 0, dry
+    assert dry.json["dry_run"] is True, dry.json
+    assert dry.json["candidates"] == [key], dry.json
+    assert dry.json["pruned"] == [], dry.json
+    still = fb("ledger", json=True).json
+    assert any(r["deployment"] == key for r in still["rows"]), still
+
+    done = fb("ledger", "--prune", "--apply", "--older-than-days", "0",
+              json=True)
+    assert done.rc == 0, done
+    assert done.json["pruned"] == [key], done.json
+    after = fb("ledger", json=True).json
+    assert not any(r["deployment"] == key for r in after["rows"]), after
+    assert any(r["me"] for r in after["rows"]), after
 
 
 def test_an_agreement_with_no_identity_row_behind_it_is_named(fb):

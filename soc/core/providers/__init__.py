@@ -41,6 +41,7 @@ BUILTIN = {
     "notify": {
         "json": "soc.core.notify:JsonNotifier",
         "stdout": "soc.core.notify:StdoutNotifier",
+        "webhook": "soc.core.notify:WebhookNotifier",
     },
 }
 

@@ -18,7 +18,11 @@ Nobody — not the agent, not an adapter — should open a second channel and
 start pushing on its own.
 """
 
+import json
+import os
 import sys
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 
 from . import providers
@@ -82,6 +86,103 @@ class StdoutNotifier:
     def send(self, text):
         print(f"NOTIFY| {one_line(text)}", flush=True)
         return "stdout"
+
+
+def _post_json(url, payload, timeout_s=10.0, headers=None):
+    """One POST of a JSON body; returns the HTTP status. The seam tests use:
+    a notifier that cannot be exercised offline will not be exercised."""
+    req = urllib.request.Request(
+        url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", **(headers or {})},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=float(timeout_s)) as resp:
+        return int(resp.status)
+
+
+class WebhookNotifier:
+    """POST each delivered notification to an operator-declared URL.
+
+    This is the delivery the json notifier deliberately does not do: with a
+    webhook bound, `emit` acks the row itself once the endpoint answers 2xx,
+    so a cron-only deployment (no supervising agent to ack) still drains its
+    notifications. A failed POST returns "" — the row stays pending and the
+    next round retries it, exactly like an unacked agent delivery.
+
+    Formats: `generic` {text, identity}, `discord` {content} (an incoming
+    webhook URL), `telegram` {chat_id, text} (a bot sendMessage URL with the
+    token in an env-named path). The URL and any token come from the
+    environment by NAME (`url_env`, or a `secret_env` entry): a webhook URL
+    is a credential, so it never has to live in config.toml. LINE needs its
+    own signature scheme and stays with agent-side adapters.
+    """
+
+    channel = "webhook"
+
+    def __init__(self, ctx=None, note=""):
+        self.ctx = ctx
+        self.note = note
+        self.opts = dict(getattr(ctx, "opts", None) or {})
+        self.secrets = dict(getattr(ctx, "secrets", None) or {})
+        self.identity = str(getattr(ctx, "identity", "") or "")
+
+    def _env(self, opt_name, secret_key=None):
+        if secret_key and self.secrets.get(secret_key):
+            return self.secrets[secret_key]
+        env_name = str(self.opts.get(opt_name) or "")
+        return os.environ.get(env_name, "") if env_name else ""
+
+    def url(self):
+        return (self.secrets.get("url") or self._env("url_env")
+                or str(self.opts.get("url") or ""))
+
+    def format(self):
+        return str(self.opts.get("format") or "generic").strip().lower()
+
+    def check(self):
+        problems = []
+        if self.note:
+            problems.append(self.note)
+        if not self.url():
+            problems.append(
+                "webhook notifier has no URL: set [providers.webhook] "
+                "url_env (an environment variable NAME) or a secret_env url")
+        if self.format() not in ("generic", "discord", "telegram"):
+            problems.append(f"webhook format {self.format()!r}: use generic, "
+                            "discord or telegram")
+        if self.format() == "telegram" and not self._chat_id():
+            problems.append("webhook format=telegram needs a chat_id "
+                            "([providers.webhook] chat_id or chat_id_env)")
+        return problems
+
+    def _chat_id(self):
+        return (self.secrets.get("chat_id") or self._env("chat_id_env")
+                or str(self.opts.get("chat_id") or ""))
+
+    def payload(self, text):
+        body = one_line(text)
+        if self.format() == "discord":
+            return {"content": body[:2000]}
+        if self.format() == "telegram":
+            return {"chat_id": self._chat_id(), "text": body[:4096]}
+        return {"text": body, "identity": self.identity}
+
+    def send(self, text):
+        url = self.url()
+        if not url or self.check():
+            return ""
+        headers = {}
+        token = self.secrets.get("token") or self._env("token_env")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            timeout = float(self.opts.get("timeout_s") or 10.0)
+        except (TypeError, ValueError):
+            timeout = 10.0
+        try:
+            status = _post_json(url, self.payload(text), timeout, headers)
+        except Exception:
+            return ""           # stays pending; the next round retries it
+        return "webhook" if 200 <= status < 300 else ""
 
 
 def queue(st, kind, text, event_id=None):

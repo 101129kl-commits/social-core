@@ -18,7 +18,11 @@ owns.
 import csv
 import json
 import sqlite3
+import time
 from pathlib import Path
+
+from soc.core import observe
+from soc.core.step import App
 
 # Short enough to auto-send (gate.max_auto_len is 40 in the harness config),
 # and varied enough that the near-duplicate memory does not eat them.
@@ -475,3 +479,17 @@ def test_handover_names_paths_that_exist():
                      if not (root / p.rstrip(".,)")).exists()
                      and not (root / (p.rstrip(".,)") + ".py")).exists())
     assert missing == [], missing
+
+
+def test_round_stall_is_none_until_a_round_completes_then_a_duration(fb):
+    """D5's watchdog line: `status` answers how long since a round last
+    finished, so a cron can alert on a stalled loop without a daemon."""
+    app = App(config=str(fb.config), state=str(fb.state))
+    fresh = observe.status(app.cfg, app.st)
+    assert fresh["last_round_at"] == 0, fresh
+    assert fresh["round_stall_s"] is None, fresh
+
+    app.st.kv_set("last_round_at", str(time.time() - 120))
+    stalled = observe.status(app.cfg, app.st)
+    assert stalled["last_round_at"] > 0, stalled
+    assert 60 < stalled["round_stall_s"] < 600, stalled

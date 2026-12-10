@@ -68,6 +68,7 @@ threads = "soc.platforms.threads.write.browser:ThreadsWriter"
 [project.entry-points."soc.notifiers"]
 json = "soc.core.notify:JsonNotifier"
 stdout = "soc.core.notify:StdoutNotifier"
+webhook = "soc.core.notify:WebhookNotifier"
 
 [tool.setuptools.packages.find]
 include = ["soc*"]

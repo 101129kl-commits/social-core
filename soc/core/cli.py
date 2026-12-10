@@ -406,6 +406,30 @@ def cmd_ledger(app, a):
     decided by `--json`, not by the verb.
     """
     verb = getattr(a, "cmd", "ledger")
+    if getattr(a, "prune", False):
+        out = ledger.prune(app.cfg, older_than_days=a.older_than_days,
+                           dry_run=not a.apply)
+        verb_word = "would prune" if out["dry_run"] else "pruned"
+        lines = [f"shared record: {out['path']}"
+                 f"{'  PROBLEM: ' + out['problem'] if out['problem'] else ''}"]
+        for dep in out["candidates"]:
+            lines.append(f"  {verb_word} {dep} (folder gone, idle past "
+                         f"{out['older_than_days']}d)")
+        for dep in out["orphan_candidates"]:
+            lines.append(f"  {verb_word} orphan consent {dep}")
+        if out["dry_run"]:
+            lines.append("dry run: nothing deleted; "
+                         "`ledger --prune --apply` removes the rows above")
+        else:
+            lines.append(f"removed {len(out['pruned'])} deployment row(s) "
+                         f"and {out['consents_pruned']} consent row(s)")
+        if out["problem"]:
+            res = result.soft("deployment_broken", out["problem"],
+                              data=out, verb=verb, human_job=True)
+        else:
+            res = result.ok(data=out, verb=verb)
+        _show(a, out, *lines, res=res)
+        return res
     d = ledger.describe(app.cfg)
     reg_note = (getattr(app, "ledger_registration", None) or {}).get("note") or ""
     if reg_note:
@@ -442,8 +466,9 @@ def cmd_ledger(app, a):
         # this tree already refuses to give in `status-all`.
         lines.append("  no deployment has ever registered on this machine")
     else:
-        lines.append("  (* = the deployment you are standing in; rows are never"
-                     " deleted, so a moved folder stays visible as staleness)")
+        lines.append("  (* = the deployment you are standing in; rows stay "
+                     "visible as staleness until `ledger --prune --apply` "
+                     "removes long-gone ones)")
     if d["unreadable"]:
         res = result.soft("deployment_broken",
                           "the shared record exists but cannot be read: it may not"
@@ -726,7 +751,13 @@ def build_parser(prog="facebook"):
     v("status-all", cmd_status_all, "every deployment this machine has run,"
       " read from each one's own state — no second store, no second queue")
     v("ledger", cmd_ledger, "the shared record itself: what this machine has"
-      " seen, and which of those rows are stale")
+      " seen, and which of those rows are stale",
+      (("--prune", {"action": "store_true",
+                    "help": "list rows whose folder is gone and idle past "
+                            "--older-than-days (dry run unless --apply)"}),),
+      (("--apply", {"action": "store_true",
+                    "help": "with --prune: actually delete the listed rows"}),),
+      (("--older-than-days", {"type": int, "default": 30}),))
     v("trace", cmd_trace, "the whole story of one event/draft/action — who "
       "decided what, and why",
       (("target", {"help": "42, e42, d7 or a7"}),))

@@ -242,6 +242,10 @@ class App:
         out["read_budget_left"] = self.readers.budget_left()
         out["pacer"] = self.pacer.snapshot()
         out["pacer"]["waiting_for"] = self.pacer.waiting()
+        # D5: the watchdog line a cron can alert on — a completed round is
+        # the only thing that stamps this, so `status` can answer "how long
+        # since a round last finished" without a second process watching.
+        self.st.kv_set("last_round_at", str(time.time()))
         if not no_print:
             _print_round(out, json_out=json_out, quiet=quiet)
         return out
