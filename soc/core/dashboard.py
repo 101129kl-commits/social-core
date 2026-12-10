@@ -337,6 +337,7 @@ def _provider_rows(src):
             out[str(name)] = {
                 "ok": bool(h.get("ok", True)),
                 "problems": [str(x)[:200] for x in (h.get("problems") or [])],
+                "warnings": [str(x)[:200] for x in (h.get("warnings") or [])],
                 "purposes": [str(x) for x in (h.get("purposes") or [])]}
     return out
 

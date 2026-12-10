@@ -176,6 +176,12 @@ post = "browser"           # a new post in a group (a Page post needs api)
 # react = "api"
 # post = "browser"         # group posts stay with the browser
 
+# Partial purpose coverage is a warning, not a red row: `post = "browser"`
+# serves group_post but not page_post (a fan-page post needs api). doctor
+# names the refused kind and what still works; binding a specific kind
+# explicitly (page_post = "browser") to a provider that cannot do it stays
+# red, because then the operator asked for exactly that action by name.
+
 # react_mix_rate is NOT wired in v2: no v1 provider is bound for it, so the
 # tool never reacts. Set [write] react (e.g. "api") and wire it in
 # facebook/flow.py if reactions become part of the pattern again.

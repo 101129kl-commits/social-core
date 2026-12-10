@@ -1675,6 +1675,13 @@ function renderDetailSections(j, opts) {
       if (!h.ok && h.problems && h.problems.length) {
         for (const p of h.problems) mid.appendChild(el('div', 'prov-prob', p));
       }
+      if (h.warnings && h.warnings.length) {
+        for (const w of h.warnings) {
+          const we = el('div', 'warn', w);
+          we.style.fontSize = '12px';
+          mid.appendChild(we);
+        }
+      }
       row.appendChild(mid);
       prbox.appendChild(row);
     }

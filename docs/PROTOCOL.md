@@ -258,6 +258,10 @@ provider 是 entry-point。內建 reader 有 `browser`、`api`、`file_import`�
 `api`、`fake`、`ptt`、`threads`。
 PTT 的兩個 reader 只認 `feed`、`comments`，把 `replies` 或 `profile`
 綁給它們是 doctor 的紅線，不是「安靜地什麼都沒讀到」。
+寫入端若只是 purpose 部分覆蓋（provider 能做同 purpose 的另一種 kind、
+做不到這一種，如 `[write] post = "browser"` 能社團發文但不能粉絲頁貼文），
+doctor 是警告並指名被拒的 kind，不算綁定錯誤；明確把某個 kind 綁到做不到
+它的 provider 才保持紅線。
 
 ## 6. 閘門
 

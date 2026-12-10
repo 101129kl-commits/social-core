@@ -828,24 +828,49 @@ def test_a_binding_the_provider_cannot_serve_is_doctor_red(tmp_path, capsys):
     assert r.rc == 1
     assert any("file_import" in p for p in r.json["problems"]), r.json
 
-    # A binding can fail in two different ways, and they need different
+    # A binding can fail in three different ways, and they need different
     # remedies: above, the name resolves to nothing at all. Below, the
-    # provider exists, works, and simply has no such action — which is the
-    # shipped browser case (it cannot post to a fan Page).
+    # provider exists and works but lacks one kind of a purpose it partly
+    # serves — the shipped browser case (it cannot post to a fan Page, but
+    # [write] post=browser is bound for group posts). Partial purpose
+    # coverage is a warning naming the refused kind, not a red row: the
+    # shipped example config would otherwise be red forever and feed the
+    # risk officer the same finding every round. Binding the specific
+    # kind explicitly to a provider that cannot do it stays red.
     h = Facebook(tmp_path / "c", capsys, cfg_text(write_post="browser"))
     (tmp_path / "c").mkdir(exist_ok=True, parents=True)
     h.setup()
     r = h("doctor", json=True)
-    assert r.rc == 1, r.out
-    why = next(p for p in r.json["problems"] if "cannot do" in p)
+    assert r.rc == 1, r.out       # other setup rows are still red
+    assert not any("cannot do page_post" in p
+                   for p in r.json["problems"]), r.json
+    why = next(w for w in r.json["warnings"] if "cannot do" in w)
     assert "cannot do page_post" in why, why
     # The reason must name the config key you can actually edit. `[write]` is
-    # keyed by purpose, so a missing page_post action belongs to
-    # `[write] post`; there is no `[write] page_post` key to go looking for,
-    # and an operator who goes hunting for one stops reading the message.
+    # keyed by purpose, so the missing action arrives via `[write] post`;
+    # the remedy names the explicit kind key that overrides the purpose.
     assert "bound by [write] post but" in why, why
-    assert "[write] page_post" not in why, why
-    assert "api" in why, why          # and it says what would fix it
+    assert "[write] page_post" in why and "api" in why, why
+    assert "partial" in why and "group_post" in why, why
+
+    # ...and the partial warning does not become a recurring risk finding:
+    # findings reads health problems only, warnings stay out of the loop.
+    from soc.core import observe as _observe
+    from soc.core.step import App as _App
+    _app = _App(config=str(h.config), state=str(h.state))
+    _finds = _observe.findings(_app.cfg, _app.st, _app.readers,
+                               _app.writers, _app.pacer)
+    assert not any("cannot do" in f for f in _finds), _finds
+
+    x = Facebook(tmp_path / "x", capsys,
+                 cfg_text(write_post="browser",
+                          write_extra='page_post = "browser"'))
+    (tmp_path / "x").mkdir(exist_ok=True, parents=True)
+    x.setup()
+    r = x("doctor", json=True)
+    assert r.rc == 1, r.out
+    assert any("cannot do page_post" in p for p in r.json["problems"]), \
+        r.json
 
     g = Facebook(tmp_path / "b", capsys,
             cfg_text(read_feed="nosuchprovider"))

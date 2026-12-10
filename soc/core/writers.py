@@ -18,7 +18,7 @@ Sends here never sleep: the pacer owns the tempo.
 
 from . import packs
 from .providers.base import (Action, Ctx, NeedsHuman, ProviderError, Target,
-                             WriteUnsupported)
+                             WRITE_PURPOSE, WriteUnsupported)
 
 from . import providers
 
@@ -36,7 +36,8 @@ def _capability_note(kind, provider_name):
     key = WRITE_PURPOSE.get(kind, kind)
     if kind == "page_post":
         advice = ("a fan-page post needs api (Graph, Page token): bind "
-                  "[write] post to api, or keep that page out of scope")
+                  "[write] page_post to api if you need it, or leave it "
+                  "unbound and fan-page posts are refused politely")
     elif kind == "react":
         advice = ("a reaction needs api (Graph token): bind [write] react to "
                   "api, or leave it unbound and @PROG@ refuses politely")
@@ -253,7 +254,32 @@ class Writers:
                 continue
             have = providers.capabilities(obj, default=())
             missing = [k for k in kind_list if have and k not in have]
-            problems = [_capability_note(k, name) for k in missing]
+            problems, warnings = [], []
+            for k in missing:
+                note = _capability_note(k, name)
+                purpose = WRITE_PURPOSE.get(k, k)
+                explicit = k in (getattr(self.cfg, "write", None) or {})
+                served = sorted(
+                    x for x in kind_list
+                    if WRITE_PURPOSE.get(x, x) == purpose and x in have)
+                if served and not explicit:
+                    # Partial purpose coverage is the shipped example
+                    # config's own shape ([write] post = browser serves
+                    # group_post; page_post is refused if a draft asks).
+                    # That is an intentional partial binding, not a
+                    # misbinding: warn with the remedy and what still
+                    # works, but do not paint the provider red — and do
+                    # not feed the risk officer the same finding every
+                    # round for a configuration nobody needs to change.
+                    # An explicit kind binding the provider cannot serve
+                    # stays a hard problem below: the operator asked for
+                    # exactly that action, by name.
+                    warnings.append(
+                        note + f" (partial: [write] {purpose} still "
+                               f"serves {', '.join(served)}; this kind "
+                               f"is refused if a draft asks for it)")
+                else:
+                    problems.append(note)
             extra = {}
             if hasattr(obj, "health"):
                 try:
@@ -263,6 +289,7 @@ class Writers:
             extra.setdefault("provider", name)
             extra["kinds"] = kind_list
             extra["problems"] = problems + list(extra.get("problems") or [])
+            extra["warnings"] = warnings + list(extra.get("warnings") or [])
             extra["ok"] = bool(extra.get("ok", True)) and not problems
             out[name] = extra
         return out

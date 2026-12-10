@@ -281,7 +281,8 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
         problems.append(f"write providers: health failed: {e}")
     for name, h in wh.items():
         check(f"write:{name}", h.get("ok"),
-              f"kinds {h.get('kinds')}", h.get("problems"))
+              f"kinds {h.get('kinds')}", h.get("problems"),
+              h.get("warnings"))
     for name in sorted(set(list(wh) + (list(health) if readers else []))):
         missing = cfg.missing_secrets(name)
         if missing:
