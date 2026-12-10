@@ -178,3 +178,88 @@ def test_a_button_runs_the_real_cli(server, fb):
 def test_a_non_loopback_host_needs_to_be_said_out_loud():
     with pytest.raises(ValueError):
         dashboard.serve(None, host="0.0.0.0")
+
+
+# --------------------------------------------- v2: voices, lists, pipeline
+
+def test_unwrap_reads_every_voice():
+    domain = {"pacer": {"paused": False}, "briefing": {}, "counts": {}}
+    assert dashboard.unwrap_payload(domain) == domain
+    assert dashboard.unwrap_payload(
+        {"ok": True, "command": "status", "data": domain}) == domain
+    assert dashboard.unwrap_payload(
+        {"ok": True, "verb": "status", "rc": 0, "data": domain}) == domain
+    # a failure envelope whose data carries no domain facts unwraps to that
+    # data (the detail endpoint then says so instead of rendering calm)
+    assert dashboard.unwrap_payload(
+        {"ok": False, "command": "status",
+         "error": {"code": "x", "message": "nope"}, "data": {"a": 1}}) == {"a": 1}
+    # a domain payload with its own `data` key is not an envelope
+    assert dashboard.unwrap_payload({"data": [1, 2], "pacer": {}}) == \
+        {"data": [1, 2], "pacer": {}}
+    assert dashboard.unwrap_payload("nope") == {}
+    assert dashboard.unwrap_payload(None) == {}
+
+
+def test_risk_is_a_listed_action():
+    assert dashboard.action_argv("risk", {}) == ["risk"]
+
+
+def test_pipeline_of_an_empty_status_is_unknown_not_ok():
+    stages = dashboard._pipeline({}, [], [])
+    assert [s["key"] for s in stages] == [
+        "briefing", "scope", "orders", "drafts", "queue", "consent",
+        "notify", "providers"]
+    assert all(s["state"] == "unknown" for s in stages), stages
+    assert all(s["n"] is None for s in stages), stages
+
+
+def test_pipeline_counts_read_and_write_providers_separately():
+    """read and write commonly bind the same provider name (browser/browser):
+    merging by name would collapse two health answers into one."""
+    d = {"read_providers": {"browser": {"ok": False}},
+         "write_providers": {"browser": {"ok": True}}}
+    stages = {s["key"]: s for s in dashboard._pipeline(d, [], [])}
+    assert stages["providers"]["facts"] == {"total": 2, "bad": 1}
+    assert stages["providers"]["state"] == "bad"
+    assert stages["providers"]["n"] == 1
+
+
+def test_the_page_draws_the_flow_in_both_languages():
+    html = dashboard.page_html("tok-123")
+    assert "流程狀態（即時）" in html and "Flow status (live)" in html
+    assert "待處理" in html and "Needs you" in html
+    assert "tab-attention" in html and "tasks-box" in html
+
+
+def test_the_detail_carries_lists_and_the_pipeline(server, fb):
+    """The detail is the status payload trimmed, not re-derived: the lists
+    behind the counts travel with them, and the pipeline stages are derived
+    from the same dict — a fresh deployment reads rehearsal/off/warn, never
+    a fake all-green."""
+    from urllib.parse import quote
+    port, _ = server
+    entry = dashboard.deployments(cfg_of(fb))["deployments"][0]
+    status, body = _get(port, "/api/detail?deployment=" + quote(entry["deployment"]))
+    assert status == 200
+    d = json.loads(body)
+    assert d["fetched_at"] > 0
+    assert isinstance(d["pending_detail"], list)
+    assert isinstance(d["notifications_detail"], list)
+    assert isinstance(d["scope_detail"], list)
+    assert d["consent_detail"].keys() >= {"required", "granted", "changed",
+                                          "dry_run", "why"}
+    assert d["persona_detail"].keys() >= {"id", "goal", "problems"}
+    assert d["caps"].keys() >= {"budget_left_today", "daily_comment_cap",
+                                "total_daily_cap"}
+    assert isinstance(d["waiting"], dict)
+    stages = {s["key"]: s for s in d["pipeline"]}
+    assert set(stages) == {"briefing", "scope", "orders", "drafts", "queue",
+                           "consent", "notify", "providers"}
+    assert all(s["state"] in ("ok", "warn", "bad", "off", "unknown")
+               for s in stages.values())
+    # a fresh fixture deployment has agreed to nothing: the consent stage
+    # must not claim "live"
+    assert stages["consent"]["state"] in ("warn", "off") \
+        if stages["consent"]["facts"]["required"] else True
+    assert d["dry_run"] is bool(d["dry_run_reasons"]) or not d["dry_run"]
