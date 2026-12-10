@@ -148,6 +148,17 @@ goal、事件、背景與輸出契約，讓它寫；你負責檢查（長度、�
   若 composer 關了但文字沒出現在頁面上，結果是 `unverified`；**不要
   盲重試**，先看 thread，否則可能重複發文。
 
+## 客製化：為這個使用者調整
+
+這個 skill 是起點，不是成品。使用者要你改語氣、範圍、規則、來源、上限，
+或你自己的 `SKILL.md` 時，你可以做，但：
+
+- 先說你要改什麼、會有什麼影響（白話），他同意再改。
+- 安全契約不能改：不繞牆、不取消 gate → pacer → consent、不偷改受保護設定。
+- 受保護的設定改了，要重新同意。
+- 把改動記進知識層（`knowledge add --tag customization`），
+  下一個 agent 才不用重問。
+
 ## 出問題時
 
 `facebook status --json`（額度、queue、holds、間隔、`dry_run`）、
