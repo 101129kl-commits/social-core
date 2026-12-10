@@ -941,8 +941,12 @@ def discover_containers(spec):
     The first run of a deployment should not start with a person pasting URLs:
     the account already knows what it joined, and only the platform knows where
     that list is and what its links look like. So `scope discover` asks the
-    pack, and the pack answers with candidate dicts (`key`, `kind`, `url`,
-    `name`, `membership`, `found_on`).
+    pack, and the pack answers with `{"found": [candidate dicts], "errors":
+    [{"source": ..., "error": ...}]}` (`key`, `kind`, `url`, `name`,
+    `membership`, `found_on` per candidate). A bare candidate list is still
+    accepted (the pre-errors shape); errors are per-source failures that
+    must not discard another source's candidates. A pack that raises
+    `ReadUnavailable` for every source fails the verb with that message.
 
     `spec` is the core's: `plan` (the resolved AccountPlan: mode, profiles,
     locks), `identity_cfg` (locale/timezone/channel), `headed`, and `pack`

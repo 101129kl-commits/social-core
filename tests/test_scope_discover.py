@@ -66,11 +66,13 @@ def test_discover_keeps_addressable_containers_once(fb):
             {"href": "https://www.facebook.com/mypage/", "text": "我的粉專"},
         ],
     }
-    got = disc.discover(
+    res = disc.discover(
         {"plan": plan, "identity_cfg": {"locale": "zh-TW"},
          "pack": packs.resolve("facebook"), "headed": False},
         session_factory=lambda cfg: FakeSession(cfg, by_url),
         sleep=lambda s: None)
+    assert res["errors"] == [], res
+    got = res["found"]
     assert [c["key"] for c in got] == ["groups/111", "page/mypage"], got
     assert got[0]["membership"] == "joined"
     assert got[1]["membership"] == "owned"
@@ -102,11 +104,13 @@ def test_discover_ignores_site_chrome_and_source_sections(fb):
             {"href": "https://www.facebook.com/studiopage/", "text": "工作室粉專"},
         ],
     }
-    got = disc.discover(
+    res = disc.discover(
         {"plan": plan, "identity_cfg": {"locale": "zh-TW"},
          "pack": packs.resolve("facebook"), "headed": False},
         session_factory=lambda cfg: FakeSession(cfg, by_url),
         sleep=lambda s: None)
+    assert res["errors"] == [], res
+    got = res["found"]
     assert [c["key"] for c in got] == ["groups/222", "page/studiopage"], got
 
 
@@ -127,6 +131,28 @@ def test_a_list_page_with_no_main_content_is_an_honest_error(fb):
     assert "login --read" in str(e.value), str(e.value)
 
 
+def test_one_source_failing_keeps_the_other_sources_candidates(fb):
+    """Measured live (2026-12-11): the groups list rendered and yielded its
+    group, then the pages shell threw the whole run away. A failed source
+    is now a note in `errors`, not a lost run: groups survive, pages is
+    reported, and only an all-sources failure raises."""
+    plan = _logged_in(fb)
+    by_url = {
+        "https://www.facebook.com/groups/joins/": [
+            {"href": "https://www.facebook.com/groups/333/", "text": "登山社"},
+        ],
+        # pages URL absent: its page serves no main content (shell)
+    }
+    res = disc.discover(
+        {"plan": plan, "identity_cfg": {"locale": "zh-TW"},
+         "pack": packs.resolve("facebook"), "headed": False},
+        session_factory=lambda cfg: FakeSession(cfg, by_url),
+        sleep=lambda s: None)
+    assert [c["key"] for c in res["found"]] == ["groups/333"], res
+    assert len(res["errors"]) == 1 and \
+        res["errors"][0]["source"] == "pages", res
+
+
 def test_a_profile_nobody_logged_into_says_which_login(fb):
     plan = account_mode.resolve("A", state_root=str(fb.state), identity="tester")
     with pytest.raises(ReadUnavailable) as e:
@@ -142,12 +168,33 @@ def test_the_verb_proposes_and_apply_adds(fb, monkeypatch):
     r = fb("scope", "discover", json=True)
     assert r.rc == 0 and r.json["found"] == found, r
     assert r.json["applied"] == []
+    assert r.json["source_errors"] == [], r.json
     assert fb("scope", "list", json=True).json["scope"] == [], \
         "the verb wrote without --apply"
     r = fb("scope", "discover", "--apply", json=True)
     assert r.rc == 0 and r.json["applied"][0]["created"] is True, r
     assert [c["key"] for c in fb("scope", "list", json=True).json["scope"]] \
         == ["groups/1"]
+
+
+def test_the_verb_reports_a_partial_source_failure_without_losing_found(fb,
+                                                                       monkeypatch):
+    """The verb carries per-source errors in its payload and its human
+    lines, while the found candidates stay apply-able: a dead pages list
+    must not take the groups it did find down with it."""
+    found = [{"key": "groups/9", "kind": "group",
+              "url": "https://www.facebook.com/groups/9/", "name": "G9",
+              "membership": "joined", "found_on": "groups"}]
+    errors = [{"source": "pages", "error": "no main content served"}]
+    monkeypatch.setattr(packs, "discover_containers",
+                        lambda spec: {"found": found, "errors": errors})
+    r = fb("scope", "discover", json=True)
+    assert r.rc == 0, r
+    assert r.json["found"] == found, r.json
+    assert r.json["source_errors"] == errors, r.json
+    human = fb("scope", "discover")
+    assert "pages" in human.out and "could not be read" in human.out, \
+        human.out
 
 
 def test_a_pack_without_discovery_says_so(fb, monkeypatch):

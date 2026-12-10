@@ -128,14 +128,19 @@ def discover(spec, session_factory=None, sleep=time.sleep):
         browser = make(cfg).start()
         try:
             page = browser.page()
-            found, seen = [], set()
+            # One source failing must not discard the other's results
+            # (measured live 2026-12-11: the groups list rendered and
+            # yielded its group, then the pages shell threw the whole run
+            # away). Walls and shells are per-source errors; the run only
+            # fails outright when every source failed.
+            found, seen, errors = [], set(), []
             for name, url, membership in SOURCES:
                 page.goto(url, wait_until="domcontentloaded")
                 kind = sess_mod.classify_url(str(getattr(page, "url", "") or ""))
                 if kind in ("logged_out", "checkpoint"):
-                    raise ReadUnavailable(
-                        f"{kind} while reading {name}: "
-                        f"{_login_advice(plan)}")
+                    errors.append({"source": name,
+                                   "error": f"{kind} while reading {name}"})
+                    continue
                 for _ in range(SCROLLS):    # the lists lazy-load on scroll
                     sleep(0.5)
                     page.mouse.wheel(0, 2500)
@@ -172,17 +177,24 @@ def discover(spec, session_factory=None, sleep=time.sleep):
                     # not serving the list — measured live 2026-12-10 on
                     # /groups/joins/ in a profile whose session the server
                     # did not honour. Harvesting its chrome links would be
-                    # the menu-link failure again, so say so instead.
+                    # the menu-link failure again, so note it for this
+                    # source and let the other one speak.
                     has_main = page.evaluate(
                         "() => !!document.querySelector('main')")
                     if not has_main:
-                        raise ReadUnavailable(
-                            f"the {name} list page served no main content "
-                            f"(Facebook may have moved the list, or the "
-                            f"profile is not logged in server-side): "
-                            f"{_login_advice(plan)}; if login is current, "
-                            f"add containers manually with `scope add`")
-            return found
+                        errors.append(
+                            {"source": name,
+                             "error": "no main content served (the list "
+                                      "may have moved, or the profile is "
+                                      "not logged in server-side)"})
+            if not found and len(errors) >= len(SOURCES):
+                detail = "; ".join(f"{e['source']}: {e['error']}"
+                                   for e in errors)
+                raise ReadUnavailable(
+                    f"every discover source failed ({detail}): "
+                    f"{_login_advice(plan)}; if login is current, add "
+                    f"containers manually with `scope add`")
+            return {"found": found, "errors": errors}
         finally:
             browser.stop()
     finally:

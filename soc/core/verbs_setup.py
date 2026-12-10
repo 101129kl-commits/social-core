@@ -434,15 +434,23 @@ def cmd_scope(app, a):
                 "headed": bool(a.headed),
                 "pack": packs.active()}
         try:
-            found = packs.discover_containers(spec)
+            got = packs.discover_containers(spec)
         except LockHeld as e:
             die(str(e), 1, reason="precondition")
         except ReadUnavailable as e:
             die(str(e), 2, reason="needs_human")
-        if found is None:
+        if got is None:
             die(f"this deployment's pack ({packs.active_id()}) cannot "
                 f"discover containers: it declares no discover_containers",
                 1, reason="usage_verb")
+        # The pack answers {found, errors} (per-source failures ride along
+        # without discarding the other source's candidates); a bare list
+        # is the older shape and still accepted.
+        if isinstance(got, dict):
+            found = got.get("found") or []
+            source_errors = got.get("errors") or []
+        else:
+            found, source_errors = got, []
         applied = []
         if a.apply:
             for c in found:
@@ -461,6 +469,11 @@ def cmd_scope(app, a):
         lines = [fmt_table(table) or
                  "(nothing found: is the profile logged in, and are the lists "
                  "still where the pack looks?)"]
+        for err in source_errors:
+            lines.append(
+                f"warning: the {err.get('source')} list could not be read "
+                f"({err.get('error')}); continuing with the other "
+                f"source(s) — add those containers manually if needed")
         if a.apply:
             added = sum(1 for x in applied if x.get("created"))
             lines.append(f"scope: {added} added, {len(applied) - added} "
@@ -468,7 +481,8 @@ def cmd_scope(app, a):
         else:
             lines.append("nothing written: `@PROG@ scope discover --apply` "
                          "adds them (scope is your decision)")
-        _show(a, {"found": found, "applied": applied}, *lines)
+        _show(a, {"found": found, "applied": applied,
+                  "source_errors": source_errors}, *lines)
         return 0
     if a.action == "classify":
         c = st.container(a.id)
