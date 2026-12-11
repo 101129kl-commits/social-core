@@ -132,6 +132,41 @@ def test_the_dashboard_token_survives_a_restart(fb):
     assert t1 == t2 and len(t1) >= 32
 
 
+def test_draft_history_is_newest_first_and_skips_pending(tmp_path):
+    """The permanent handled-drafts record: newest first, pending drafts
+    excluded (they live in their own live section), action status carried
+    through so the page can label sent/queued/rejected."""
+    import sqlite3
+
+    db = tmp_path / "s.db"
+    con = sqlite3.connect(str(db))
+    con.executescript("""
+      CREATE TABLE containers(id INTEGER PRIMARY KEY, key TEXT);
+      CREATE TABLE events(id INTEGER PRIMARY KEY, author TEXT,
+                          container_id INTEGER);
+      CREATE TABLE actions(id INTEGER PRIMARY KEY, status TEXT);
+      CREATE TABLE drafts(id INTEGER PRIMARY KEY, event_id INTEGER,
+                          text TEXT, status TEXT, action_id INTEGER,
+                          created_at REAL, updated_at REAL);
+      INSERT INTO containers VALUES (3, 'groups/978383955135083');
+      INSERT INTO events VALUES (6, '林佳澄', 3);
+      INSERT INTO actions VALUES (1, 'done'), (2, 'queued');
+      INSERT INTO drafts VALUES (1, 6, '已送出草稿', 'queued', 1, 100.0, 300.0);
+      INSERT INTO drafts VALUES (2, 6, '還在等你', 'pending', NULL, 100.0, 400.0);
+      INSERT INTO drafts VALUES (3, 6, '被退回草稿', 'rejected', NULL, 100.0, 200.0);
+      INSERT INTO drafts VALUES (4, 6, '排隊中草稿', 'queued', 2, 100.0, 500.0);
+    """)
+    con.commit()
+    con.close()
+    hist = dashboard._draft_history(str(db))
+    assert [h["id"] for h in hist] == [4, 1, 3]
+    assert hist[0]["action_status"] == "queued"
+    assert hist[1]["action_status"] == "done"
+    assert hist[1]["author"] == "林佳澄"
+    assert hist[1]["container"] == "groups/978383955135083"
+    assert hist[1]["ts"] == 300.0
+
+
 def test_a_write_without_the_token_is_refused(server):
     port, _ = server
     with pytest.raises(urllib.error.HTTPError) as e:
@@ -286,6 +321,7 @@ def test_the_detail_carries_lists_and_the_pipeline(server, fb):
     assert d["fetched_at"] > 0
     assert isinstance(d["pending_detail"], list)
     assert isinstance(d["notifications_detail"], list)
+    assert isinstance(d["draft_history"], list)
     assert isinstance(d["scope_detail"], list)
     assert d["consent_detail"].keys() >= {"required", "granted", "changed",
                                           "dry_run", "why"}

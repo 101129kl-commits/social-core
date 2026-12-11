@@ -25,6 +25,7 @@ Two consequences worth stating rather than leaving to be discovered:
 import json
 import os
 import secrets
+import sqlite3
 import subprocess
 import sys
 import time
@@ -343,6 +344,42 @@ def _provider_rows(src):
     return out
 
 
+def _draft_history(db_path, limit=50):
+    """Handled drafts, newest first — the permanent record the attention
+    pane shows in place of the (transient) notification list.
+
+    Read-only against the deployment's own database, the same posture as
+    `ledger.cross_status`: the dashboard renders what the deployment
+    recorded, drafts joined with their event author/container and their
+    queue action's status. Pending drafts are excluded — they have their
+    own live section above the history. Any failure (missing db, locked,
+    older schema) yields an empty history, never a broken detail page.
+    """
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+    except Exception:
+        return []
+    try:
+        rows = con.execute(
+            "SELECT d.id, d.status, d.text, d.created_at, d.updated_at,"
+            " e.author, c.key, a.status FROM drafts d"
+            " LEFT JOIN events e ON e.id = d.event_id"
+            " LEFT JOIN containers c ON c.id = e.container_id"
+            " LEFT JOIN actions a ON a.id = d.action_id"
+            " WHERE d.status <> 'pending'"
+            " ORDER BY d.updated_at DESC, d.id DESC LIMIT ?",
+            (int(limit),)).fetchall()
+    except Exception:
+        return []
+    finally:
+        con.close()
+    return [{"id": r[0], "draft_status": r[1] or "",
+             "text": str(r[2] or "")[:200],
+             "created_at": float(r[3] or 0), "ts": float(r[4] or r[3] or 0),
+             "author": r[5] or "", "container": r[6] or "",
+             "action_status": r[7] or ""} for r in rows]
+
+
 def deployment_detail(entry):
     """One deployment's live state, read through its own `status --json`.
 
@@ -488,6 +525,12 @@ def deployment_detail(entry):
         "pipeline": _pipeline(d, pending if isinstance(pending, list) else [],
                               notifs if isinstance(notifs, list) else []),
     })
+    try:
+        _cfg_file, _state_dir = deployment_paths(entry)
+        _db = str(entry.get("db_path") or Path(_state_dir) / "facebook.db")
+        out["draft_history"] = _draft_history(_db)
+    except Exception:
+        out["draft_history"] = []
     return out
 
 

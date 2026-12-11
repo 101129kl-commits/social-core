@@ -135,6 +135,14 @@
                font-size:12.5px; color:var(--dim); }
   .quota-bar b { font-variant-numeric:tabular-nums; }
   .quota-bar [data-countdown] { color:var(--amber); font-weight:700; }
+  .hist-box { max-height:320px; overflow-y:auto; border:1px solid var(--line2);
+              border-radius:10px; padding:4px 12px; }
+  .hist-row { display:flex; gap:10px; align-items:flex-start; padding:8px 0;
+              border-bottom:1px solid var(--line); }
+  .hist-row:last-child { border-bottom:none; }
+  .hist-row .htext { flex:1; min-width:0;
+                     display:-webkit-box; -webkit-line-clamp:2;
+                     -webkit-box-orient:vertical; overflow:hidden; }
   .kpi.bad .kpi-n { color:var(--red); }
   .pipe-wrap { padding:14px 18px 4px; }
   .pipe-wrap h3 { font-size:13px; color:var(--dim); margin:0 0 10px; font-weight:650; }
@@ -352,7 +360,11 @@ const I18N = {
     tabs: { overview: '總覽', attention: '待處理', scope: '巡邏範圍',
             briefing: '背景簡報', knowledge: '知識與研究', records: '記錄' },
     groupRead: '查看', groupWrite: '控制',
-    pendingTitle: '等你決定的草稿', notifTitle: '未確認通知', tasksTitle: '工作單（自動載入）',
+    pendingTitle: '等你決定的草稿', notifTitle: '未確認通知',
+    histTitle: '已處理的草稿（永久紀錄）', histEmpty: '尚無已處理的草稿。',
+    histSent: '已送出', histQueued: '排隊中', histRejected: '已退回',
+    histHuman: '需人工處理', histDropped: '已放棄',
+    tasksTitle: '工作單（自動載入）',
     manualTitle: '用編號手動放行／退回',
     noPending: '沒有等你決定的草稿。', noNotif: '沒有未確認通知。',
     noTasks: '沒有待處理的工作單。', tasksLoading: '載入工作單中…',
@@ -480,6 +492,9 @@ const I18N = {
             briefing: 'Briefing', knowledge: 'Knowledge & research', records: 'Records' },
     groupRead: 'View', groupWrite: 'Control',
     pendingTitle: 'Drafts waiting for your decision', notifTitle: 'Unacknowledged notifications',
+    histTitle: 'Handled drafts (permanent record)', histEmpty: 'No handled drafts yet.',
+    histSent: 'Sent', histQueued: 'Queued', histRejected: 'Rejected',
+    histHuman: 'Needs human', histDropped: 'Dropped',
     tasksTitle: 'Work orders (auto-loaded)',
     manualTitle: 'Approve / reject by draft id',
     noPending: 'No drafts waiting for you.', noNotif: 'No unacknowledged notifications.',
@@ -1368,8 +1383,8 @@ function renderControls() {
   mno.onclick = () => act('no', {draft: Number(mid.value), reason: mreason.value.trim()}, {btn: mno});
   manual.append(mid, mreason, mok, mno);
   att.appendChild(manual);
-  att.appendChild(el('h3', null, t('notifTitle')));
-  const notifBox = el('div'); notifBox.id = 'notif-box'; att.appendChild(notifBox);
+  att.appendChild(el('h3', null, t('histTitle')));
+  const histBox = el('div', 'hist-box'); histBox.id = 'hist-box'; att.appendChild(histBox);
   const tasksHead = el('div', 'row');
   tasksHead.appendChild(el('h3', null, t('tasksTitle')));
   tasksHead.querySelector('h3').style.margin = '0';
@@ -1760,23 +1775,33 @@ function renderDetailSections(j, opts) {
     const pb = $('pending-box');
     if (pb) renderPendingList(pb, pending);
   }
-  const nb = $('notif-box');
-  if (nb && !opts.skipPending) {
-    nb.textContent = '';
-    const notifs = j.notifications_detail || [];
-    if (!notifs.length) nb.appendChild(el('div', 'empty', t('noNotif')));
+  const hb = $('hist-box');
+  if (hb) {
+    hb.textContent = '';
+    const hist = j.draft_history || [];
+    if (!hist.length) hb.appendChild(el('div', 'empty', t('histEmpty')));
     else {
-      for (const n of notifs) {
-        const row = el('div', 'notifrow');
-        row.appendChild(el('span', 'nkind', n.kind || ''));
-        row.appendChild(el('div', null, n.text || ''));
-        if (n.age_s != null) row.appendChild(el('span', 'rel', fmtDur(n.age_s)));
-        nb.appendChild(row);
+      const histLabel = (h) => {
+        if (h.action_status === 'done') return t('histSent');
+        if (h.draft_status === 'rejected') return t('histRejected');
+        if (h.action_status === 'needs_human') return t('histHuman');
+        if (h.action_status === 'dropped') return t('histDropped');
+        if (['queued', 'retrying', 'scheduled', 'running'].includes(h.action_status)) return t('histQueued');
+        return h.draft_status || '—';
+      };
+      for (const h of hist) {
+        const row = el('div', 'hist-row');
+        row.appendChild(el('span', 'nkind', histLabel(h)));
+        const mid = el('div', 'htext');
+        mid.appendChild(el('div', null, h.text || ''));
+        const meta = el('div', 'muted');
+        meta.textContent = '#' + h.id + (h.author ? ' · ' + h.author : '')
+          + (h.container ? ' @ ' + h.container : '');
+        mid.appendChild(meta);
+        row.appendChild(mid);
+        row.appendChild(relSpan(h.ts));
+        hb.appendChild(row);
       }
-      const ackRow = el('div', 'row');
-      ackRow.style.marginTop = '10px';
-      ackRow.appendChild(button(t('ackAll'), 'ack', {all: true}, 'small'));
-      nb.appendChild(ackRow);
     }
   }
   const sb = $('scope-box');
