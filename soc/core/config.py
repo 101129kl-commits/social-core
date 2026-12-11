@@ -46,6 +46,7 @@ DEFAULT_OUTPUT = {"dialect": ""}
 
 DEFAULT_GATE = {"max_auto_len": 160, "hold_first_seen_author": True,
                 "hold_notable_author": True, "hold_watch_author": True,
+                "hold_sensitive_words": False,
                 "hold_container_risk": "high", "max_draft_len": 200,
                 # M0.2 ④: may a human force one send past a platform's own rule?
                 # The rule comes from the pack; this says who gets the last word.

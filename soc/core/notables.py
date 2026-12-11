@@ -10,6 +10,13 @@ status + confidence + evidence and go stale (AI_4 curates `--stale-d`).
   public_person   official/person with a page
   watch           suspicious, unverified
   verified_normal looked into, ordinary person
+
+One category carries operational meaning beyond the status: `self` marks
+the operator's OWN logged-in account (or a Page they manage), registered
+with status verified_normal and evidence naming the operator as source.
+The scout never stores self-authored rows as events, triage is never
+opened for them, and a stray gen order closes itself at answer time —
+the tool does not draft replies to its own operator.
 """
 
 from time import time
@@ -47,6 +54,23 @@ def upsert(st, name, status, url="", category="", confidence=0.0,
 
 def is_confirmed(status):
     return (status or "") in CONFIRMED
+
+
+SELF_CATEGORY = "self"
+
+
+def is_self(st, name, url=""):
+    """Is this author the operator's own account or managed Page?
+
+    Matching goes through check()'s name/URL lookup — the same matching
+    every other verdict uses — and requires the operator-curated
+    category=self row. A stranger who merely shares a display name is
+    only matched when the operator registered that exact name/URL as
+    their own, with evidence.
+    """
+    _status, row = check(st, name, url)
+    return bool(row) and str(row.get("category") or "").strip().lower() \
+        == SELF_CATEGORY
 
 
 def stale(st, days=STALE_DEFAULT_D):

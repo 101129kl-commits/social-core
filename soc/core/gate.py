@@ -163,8 +163,13 @@ def evaluate(st, cfg, event, draft_text, container, notable_status=None,
     # and "nothing could be checked" look identical from where `pending` sits.
     unsure = list(ctx.extra.get("atom_unavailable") or [])
     g = cfg.gate
+    # Sensitive-word review is OFF by default (gate.hold_sensitive_words):
+    # hits are still computed and reported on the result, but they neither
+    # hold the draft nor force a notification unless the operator turns
+    # the knob on — an explicit [[rule]] on sensitive_word still holds.
+    sens_hold = bool(g.get("hold_sensitive_words", False))
     reasons, notify = [], bool(then.get("notify"))
-    if ctx.sensitive_hits:
+    if ctx.sensitive_hits and sens_hold:
         notify = True
     if rule_name and "gate" in then:
         if then["gate"] == "hold":
@@ -172,13 +177,14 @@ def evaluate(st, cfg, event, draft_text, container, notable_status=None,
         return apply_platform(ctx, GateResult(
             gate="hold" if then["gate"] == "hold" else "tier",
             reasons=reasons, rule_hit=rule_name,
-            notify_required=notify or bool(ctx.sensitive_hits),
+            notify_required=notify or (bool(ctx.sensitive_hits)
+                                       and sens_hold),
             sensitive_hits=ctx.sensitive_hits,
             notable_status=ctx.notable_status), cfg, unsure, rule_name)
     if len(draft_text or "") > int(g["max_auto_len"]):
         reasons.append(f"draft_len {len(draft_text or '')} > "
                        f"max_auto_len {g['max_auto_len']}")
-    if ctx.sensitive_hits:
+    if ctx.sensitive_hits and sens_hold:
         reasons.append("sensitive_words: " + ",".join(ctx.sensitive_hits))
     stt = ctx.notable_status
     if stt in notables.CONFIRMED:

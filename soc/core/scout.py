@@ -19,7 +19,7 @@ soc.core.writers is what keeps the eventual reply inside your containers.
 import random
 import time
 
-from . import flow, notify
+from . import flow, notables, notify
 from .providers.base import Target
 from .shared.audit import AuditLog
 from .shared.pacing.lognormal import LogNormalInterval
@@ -51,7 +51,12 @@ class Scout:
     def _ignored(self, row):
         """Names/fragments the operator stopped caring about (a departed
         page, a bot farm). Notification patrol is not scope-limited, so
-        this list is what keeps it out of the event store."""
+        this list is what keeps it out of the event store. Our own
+        account(s) (notables category=self) are ignored first, before
+        they can become events to answer."""
+        if notables.is_self(self.st, row.get("author") or "",
+                            row.get("author_url") or ""):
+            return "self"
         for needle in (self.cfg.scout.get("ignore_authors") or []):
             n = str(needle)
             if n and (n in (row.get("author") or "")

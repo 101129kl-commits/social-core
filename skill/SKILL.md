@@ -183,6 +183,11 @@ goal、事件、背景與輸出契約，讓它寫；你負責檢查（長度、�
   而節奏正是讓帳號看起來像人的東西。
 - notable 的人一律不自動回，沒有例外。認不出眼前是誰，就答
   `notables` 那一題，不要猜。
+- **認得出自己**：你登入用的帳號、以及你管理的粉絲頁就是自己。設定時把
+  自己的顯示名（要照畫面原文抄）與頁名各記一筆
+  `notable upsert <名稱> --status verified_normal --category self --evidence "操作者確認為本人登入帳號"`；
+  之後核心認得這是自己的內容，會自動略過（不開單、不回自己）。同名陌生人
+  不在此列——只有實際登入的那個帳號算，不要替別人的名字登記 self。
 - Threads 的 write 只承諾 `page_post` / `page_comment` / `reply_comment`
   （`group_*` 是核心目的名的別名，因為 Threads 沒有 groups）。送出後
   若 composer 關了但文字沒出現在頁面上，結果是 `unverified`；**不要

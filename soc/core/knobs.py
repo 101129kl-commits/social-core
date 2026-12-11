@@ -430,6 +430,12 @@ TABLE = {
                                        "reply", True, GATE_MOD),
         "hold_watch_author": k(BOOL, "authors on the watch list wait for a "
                                      "human", True, GATE_MOD),
+        "hold_sensitive_words": k(BOOL, "a sensitive-list word in the "
+                                        "stranger's post or in our draft waits "
+                                        "for a human (default off: hits are "
+                                        "still reported, and an explicit "
+                                        "[[rule]] on sensitive_word still "
+                                        "holds)", True, GATE_MOD),
         "hold_container_risk": k(NAME, "containers at or above this risk level "
                                        "hold the draft", True, GATE_MOD,
                                  "", ("none", "normal", "high")),

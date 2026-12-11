@@ -261,6 +261,15 @@ def order_line(p, prompt=True):
 
 # ------------------------------------------------------------------- openers
 def open_triage(st, cfg, event, container=None):
+    if notables.is_self(st, event.get("author") or "",
+                        event.get("author_url") or ""):
+        # Ourselves (the operator's logged-in account / a managed Page,
+        # registered category=self): never opened as a job to answer.
+        # The scout's ignore keeps new self rows out of the store; this
+        # guard is for reconcile() and any other path that reaches an
+        # already-stored self event. Returning created=False each round
+        # is cheap and opens nothing.
+        return None, False
     oid, created = st.open_order("triage", event["id"], {
         "reason": event.get("kind") or "",
         "author": event.get("author") or "",
@@ -352,6 +361,20 @@ def answer(st, cfg, writers, order_id, *, verdict=None, text=None,
                              notable_confidence=notable_confidence,
                              evidence=evidence)
     if kind == "gen":
+        ev = st.event(order["event_id"] or 0) or {}
+        if notables.is_self(st, ev.get("author") or "",
+                            ev.get("author_url") or ""):
+            # A draft order that outlived the self registration (opened
+            # before the operator's own account was marked category=self,
+            # or reopened by rejecting its held draft): close it without
+            # drafting a reply to ourselves. No --text needed.
+            st.answer_order(order_id, result="self-authored: skipped")
+            mirror(cfg, "task_done", order_id=order_id, kind="gen",
+                   result="self")
+            return R(True, 0, "event author is our own account (notable "
+                              "category=self); gen order closed without "
+                              "a draft",
+                     {"order_id": order_id, "self": True})
         if text is None or not str(text).strip():
             return R(False, 1, "a gen order needs --text \"the comment\"")
         return answer_gen(st, cfg, writers, order, text, reason=reason)

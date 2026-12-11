@@ -142,6 +142,12 @@ def test_the_reply_window_expires_stale_events(live):
 
 def test_gate_holds_everything_that_must_be_human(live):
     f = live
+    # Sensitive-word hold is off by default now; turn it on (guarded:
+    # re-consent) to exercise the hold itself.
+    assert f("config", "set", "gate.hold_sensitive_words", "true",
+             json=True).rc == 0
+    assert f("consent", "grant", "--note", "test: sensitive hold on",
+             json=True).rc == 0
     assert f.round().rc == 0
     # a confirmed notable (seeded 韓國瑜): the verdict itself is outvoted
     star = next(t for t in f.tasks() if t["order_kind"] == "triage"
@@ -169,6 +175,41 @@ def test_gate_holds_everything_that_must_be_human(live):
     assert ok.rc == 0, ok
     assert f.actions(), "approved draft should be queued"
     assert not f.pending(), "it left the pending set"
+
+
+def test_sensitive_word_hold_can_be_switched_off(live):
+    """gate.hold_sensitive_words=false removes the sensitive reason (the
+    knob is guarded, so the change needs a fresh consent first); other
+    holds on the same draft still apply."""
+    f = live
+    r = f("config", "set", "gate.hold_sensitive_words", "false", json=True)
+    assert r.rc == 0, r
+    assert f("consent", "grant", "--note", "test: sensitive hold off",
+             json=True).rc == 0
+    assert f.round().rc == 0
+    huang = next(t for t in f.tasks() if t["order_kind"] == "triage"
+                 and t["author"] == "黃阿姨")
+    b = f.answer(huang["order_id"], verdict="ai_auto", reason="公投話題")
+    gen_id = b.json["data"]["gen_order"]
+    held = f.answer(gen_id, text="我記得這次公投的投票時間")
+    assert held.rc == 0, held
+    reasons = held.json["data"]["reasons"]
+    assert not any("sensitive" in x for x in reasons), reasons
+
+
+def test_own_account_content_is_never_opened_as_work(live):
+    """category=self is how the deployment recognises ITSELF: an author
+    registered as the operator's own account never becomes an event to
+    answer — no triage order, counted as ignored by the scout."""
+    f = live
+    r = f("notable", "upsert", "陳小美", "--status", "verified_normal",
+          "--category", "self", "--evidence", "test: operator own account",
+          json=True)
+    assert r.rc == 0, r
+    out = f.round()
+    assert out.rc == 0, out
+    assert out.json["scout"]["ignored"] >= 1, out.json["scout"]
+    assert not any(t["author"] == "陳小美" for t in f.tasks()), f.tasks()
 
 
 def test_pipeline_refuses_the_bot_tells(live):

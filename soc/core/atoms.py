@@ -121,7 +121,8 @@ def _a_author_contains(ctx, arg=""):
 CORE_ATOMS = (
     {"id": "sensitive_word", "check": _a_sensitive_word, "family": False,
      "why": "a word from data/sensitive_words.txt appears in the stranger's "
-            "post or in our draft — the topic itself is the reason to ask"},
+            "post or in our draft — the topic itself is the reason to ask",
+     "knob": "gate.hold_sensitive_words"},
     {"id": "author_notable", "check": _a_author_notable, "family": False,
      "why": "the author is a confirmed notable or public person",
      "knob": "gate.hold_notable_author"},
