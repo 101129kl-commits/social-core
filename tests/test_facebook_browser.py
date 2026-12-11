@@ -137,6 +137,7 @@ def test_two_browser_sessions_share_one_playwright(monkeypatch, tmp_path):
     from soc.platforms.facebook.browser.driver import browser as driver_mod
 
     starts = []
+    launches = []
 
     class FakeContext:
         pages = []
@@ -149,6 +150,7 @@ def test_two_browser_sessions_share_one_playwright(monkeypatch, tmp_path):
 
     class FakeChromium:
         def launch_persistent_context(self, **kw):
+            launches.append(kw)
             return FakeContext()
 
     class FakePW:
@@ -180,6 +182,9 @@ def test_two_browser_sessions_share_one_playwright(monkeypatch, tmp_path):
     a = driver_mod.BrowserSession(cfg("a")).start()
     b = driver_mod.BrowserSession(cfg("b")).start()
     assert len(starts) == 1
+    assert len(launches) == 2
+    assert all(any("disk-cache-size" in a for a in (kw.get("args") or []))
+               for kw in launches), launches
     assert a._pw is b._pw
     pw = a._pw
     a.stop()

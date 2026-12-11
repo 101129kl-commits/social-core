@@ -441,3 +441,29 @@ def test_send_budget_totals_exclude_read_spends(tmp_path):
     assert send.try_consume(now, "group_comment")
     # third send: hourly cap (2) reached by SENDS only, reads never counted
     assert not send.try_consume(now, "group_comment")
+
+
+def test_recover_stale_running_parks_only_old_running(tmp_path):
+    """A round killed mid-send leaves its action in RUNNING forever
+    (due() only sees queued/retrying, resume does not touch it, approve
+    on the queued draft is a no-op). Recovery parks stale-running actions
+    at needs_human — never a blind retry (the send may have landed)."""
+    from soc.core.shared.queue.store import Store
+
+    store = Store(str(tmp_path / "q.db"))
+    now = time.time()
+    old = store.enqueue("personal-1", "group_comment",
+                        {"container": "groups/1", "draft_id": 7})
+    store.set_status(old, "running")
+    store._db.execute("UPDATE actions SET updated_at=? WHERE id=?",
+                      (now - 3600, old))
+    store._db.commit()
+    fresh = store.enqueue("personal-1", "group_comment",
+                          {"container": "groups/1", "draft_id": 8})
+    store.set_status(fresh, "running")
+    got = store.recover_stale_running("personal-1", now - 600)
+    assert [a.id for a in got] == [old]
+    assert store.get(old).status == "needs_human"
+    assert "mid-send" in (store.get(old).error or "")
+    assert store.get(fresh).status == "running"
+    store.close()

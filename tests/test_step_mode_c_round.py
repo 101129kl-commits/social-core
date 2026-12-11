@@ -60,7 +60,8 @@ DB_PROVIDER = ('\n[providers.db_facebook]\naccount_mode = "C"\n'
 MODE_C_KEYS = ['briefing', 'collect', 'consent', 'drain', 'dry_run',
                'dry_run_reasons', 'emitted', 'findings', 'notifications',
                'orders', 'pacer', 'pending_drafts', 'prune',
-               'read_budget_left', 'reconciled', 'risk_order', 'scout', 'sync']
+               'read_budget_left', 'reconciled', 'recovered', 'risk_order',
+               'scout', 'sync']
 
 POST = {"id": "p1", "url": "https://www.facebook.com/groups/11/posts/p1/",
         "text": "card text", "author": "Alice", "group_id": "11",

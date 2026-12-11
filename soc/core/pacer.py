@@ -413,6 +413,30 @@ class Pacer:
     def resume(self):
         self.store.resume(self.identity)
 
+    def recover_stale_running(self, older_than_s=600.0):
+        """Park actions a dead round left in RUNNING (see the store method):
+        the action goes to needs_human, its draft flips to needs_human to
+        match (so `ok` can re-queue it after a human checks the platform),
+        and a notification says why. Returns the recovered actions."""
+        actions = self.store.recover_stale_running(
+            self.identity, self._now_fn() - float(older_than_s))
+        for a in actions:
+            p = a.payload or {}
+            did = p.get("draft_id")
+            if did:
+                try:
+                    self.st.set_draft(
+                        did, "needs_human",
+                        note="round died mid-send; recovered stale running")
+                except Exception:
+                    pass
+            notify.queue(
+                self.st, "needs_human",
+                f"action {a.id} ({a.kind}) was recovered from a dead round "
+                f"mid-send — check the platform before approving a retry",
+                p.get("event_id"))
+        return actions
+
     def cooldown(self, seconds, reason=""):
         self.store.set_cooldown(self.identity, self._now_fn() + float(seconds),
                                 reason)

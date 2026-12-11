@@ -218,6 +218,10 @@ class App:
         # an event with no job is a hole, not a detail: the patrol that found
         # it may have died halfway, or the row may predate this deployment
         out["reconciled"] = flow.reconcile(self.st, self.cfg)
+        # A previous round killed mid-send leaves its action in RUNNING
+        # forever without this sweep (due() only sees queued/retrying);
+        # recover before draining so the queue can never wedge silently.
+        out["recovered"] = len(self.pacer.recover_stale_running())
         out["drain"] = (self.pacer.drain(max_actions=max_actions) if drain
                         else {"skipped": [{"why": "--no-drain"}]})
         out["sync"] = self.pacer.sync()

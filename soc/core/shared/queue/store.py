@@ -128,6 +128,28 @@ class Store:
     def needs_human(self, action_id, error):
         self._touch(action_id, NEEDS_HUMAN, error=error)
 
+    def recover_stale_running(self, identity, cutoff_ts):
+        """RUNNING actions untouched since cutoff -> needs_human.
+
+        A send attempt lasts seconds; one still marked running long after
+        means its round died mid-send (kill, crash, power loss). The
+        outcome is unknowable — the send may have landed — so recovery
+        parks at needs_human (never a blind retry that could double-post);
+        the caller flips the draft to match, and `ok` can re-queue it
+        after a human checks the platform. Returns the recovered actions.
+        """
+        cur = self._db.execute(
+            f"SELECT {_COLS} FROM actions WHERE identity=? AND status=? "
+            "AND updated_at < ? ORDER BY id",
+            (identity, RUNNING, float(cutoff_ts)))
+        rows = [Action.from_row(r) for r in cur.fetchall()]
+        for a in rows:
+            self.needs_human(
+                a.id, "round died mid-send (recovered stale running); "
+                      "check the platform whether it landed before "
+                      "retrying")
+        return rows
+
     def drop(self, action_id, error):
         self._touch(action_id, DROPPED, error=error)
 

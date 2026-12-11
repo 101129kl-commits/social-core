@@ -78,6 +78,8 @@ class ThreadsSession:
             timezone_id=self.timezone,
             viewport={"width": 1366, "height": 768},
             ignore_default_args=["--enable-automation"],
+            # cap the persistent profile's disk cache (see facebook driver)
+            args=["--disk-cache-size=268435456"],
         )
         return self
 

@@ -55,6 +55,9 @@ class BrowserSession:
                 timezone_id=self.cfg.timezone,   # coherent locale: tz == proxy region
                 viewport={"width": 1366, "height": 768},
                 ignore_default_args=["--enable-automation"],
+                # cap the persistent profile's disk cache: months of
+                # patrols otherwise grow it without bound
+                args=["--disk-cache-size=268435456"],
             )
             if self.cfg.channel:
                 launch_kwargs["channel"] = self.cfg.channel
