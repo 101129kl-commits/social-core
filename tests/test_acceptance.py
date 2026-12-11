@@ -212,6 +212,37 @@ def test_own_account_content_is_never_opened_as_work(live):
     assert not any(t["author"] == "陳小美" for t in f.tasks()), f.tasks()
 
 
+def test_scope_remove_refuses_live_work_then_deletes(live):
+    """scope remove deletes the allow-list row (history kept), but refuses
+    while live work still points at the container — open orders, pending
+    drafts or queued actions — naming the counts and the remedy."""
+    f = live
+    assert f.round().rc == 0
+    gid = next(c["id"] for c in f("scope", "list", json=True).json["scope"]
+               if c["key"].startswith("groups/"))
+    gkey = next(c["key"] for c in f("scope", "list", json=True).json["scope"]
+                if c["id"] == gid)
+    r = f("scope", "remove", gid, json=True)
+    assert r.rc != 0, r
+    assert "live work" in (r.out + r.err), (r.out, r.err)
+    for _ in range(3):
+        mine = [t for t in f.tasks() if t.get("container") == gkey]
+        if not mine:
+            break
+        for t in mine:
+            if t["order_kind"] == "triage":
+                f.answer(t["order_id"], verdict="skip",
+                         reason="test cleanup")
+            elif t["order_kind"] == "notables":
+                f.answer(t["order_id"], notable_status="verified_normal",
+                         evidence="test cleanup")
+    r2 = f("scope", "remove", gid, json=True)
+    assert r2.rc == 0, r2
+    assert all(c["key"] != gkey
+               for c in f("scope", "list", json=True).json["scope"])
+    assert f("scope", "remove", gid, json=True).rc != 0
+
+
 def test_pipeline_refuses_the_bot_tells(live):
     f = live
     f.round()

@@ -360,6 +360,23 @@ class State:
             row.update(self.container_notes(row["key"]))
         return row
 
+    def delete_container(self, cid):
+        """Remove one allow-list row and its classification notes.
+
+        History stays: events, orders and drafts keep their rows (they are
+        the audit trail trace reads). The scope remove verb refuses while
+        live work still references the container; this method only deletes
+        the two rows that define the container itself. Returns the removed
+        row, or None when there was no such container.
+        """
+        row = self.container(cid)
+        if not row:
+            return None
+        self._run("DELETE FROM container_notes WHERE container_key=?",
+                  (row["key"],))
+        self._run("DELETE FROM containers WHERE id=?", (cid,))
+        return row
+
     def container_notes(self, key):
         """Classification of one container key: topic, tags, confidence.
 

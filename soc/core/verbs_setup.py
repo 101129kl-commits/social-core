@@ -491,6 +491,44 @@ def cmd_scope(app, a):
         _show(a, {"found": found, "applied": applied,
                   "source_errors": source_errors}, *lines)
         return 0
+    if a.action == "remove":
+        c = st.container(a.id)
+        if not c:
+            die(f"no container {a.id}", 1, reason="not_found")
+        # Refuse while live work still points at this container: deleting
+        # the allow-list row under a queued send or an open order would
+        # orphan it (the send guard would then refuse it at drain time
+        # for a reason the queue cannot show). History rows stay either
+        # way; this only protects work that has not finished yet.
+        blockers = []
+        open_orders = [o for o in st.orders(status="open", limit=1000)
+                       if (st.event(o["event_id"]) or {}).get("container_id")
+                       == a.id]
+        if open_orders:
+            blockers.append(f"{len(open_orders)} open work order(s)")
+        pending = [d for d in st.drafts(status="pending", limit=1000)
+                   if (st.event(d["event_id"]) or {}).get("container_id")
+                   == a.id]
+        if pending:
+            blockers.append(f"{len(pending)} pending draft(s)")
+        queued = [x for x in app.store.list_actions(
+            app.cfg.identity,
+            statuses=["queued", "retrying", "scheduled", "running"],
+            limit=1000)
+            if (x.payload or {}).get("container") == c["key"]]
+        if queued:
+            blockers.append(f"{len(queued)} queued action(s)")
+        if blockers:
+            die(f"container {a.id} ({c['key']}) still has live work: "
+                + ", ".join(blockers)
+                + " — finish or reject those first, or use "
+                  "`@PROG@ scope off` to stop patrolling without deleting",
+                1, reason="precondition")
+        st.delete_container(a.id)
+        _show(a, {"id": a.id, "key": c["key"], "removed": True},
+              f"removed container {a.id} ({c['key']}): patrols stop; "
+              f"history (events, orders, drafts) is kept for trace")
+        return 0
     if a.action == "classify":
         c = st.container(a.id)
         if not c:
@@ -820,6 +858,10 @@ def register(sub, common):
     p = nsub(ssub, "risk")
     p.add_argument("id", type=int)
     p.add_argument("level", choices=("normal", "high"))
+    p = nsub(ssub, "remove", help="delete a container from scope (refuses "
+                                  "while live work references it; history "
+                                  "is kept)")
+    p.add_argument("id", type=int)
     p = nsub(ssub, "classify", help="say what a container is about: a topic "
                                     "and tags that prompts may use")
     p.add_argument("id", type=int)
