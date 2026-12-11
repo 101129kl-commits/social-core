@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 from soc.core import browser_session
 from soc.core.providers.base import (Blocked, NeedsHuman, Permanent, ProviderError,
-                    ReadUnavailable, RetryLater, SelectorDrift)
+                    ReadUnavailable, RetryLater, SelectorDrift, WriteUnsupported)
 from soc.core.util import trunc
 from . import selectors_default as SD
 from .driver import session as sess
@@ -222,7 +222,11 @@ class _Browser:
                 "role": self.role,
                 "profile_dir": str(self.profile_dir),
                 "shared_session": bool(self.plan.get("shared_browser", False)),
-                "logged_in_profile": login,
+                # NOT the module-level `login` function below: this row used
+                # to name it bare, so it always reported the function object
+                # (truthy, unserializable) instead of whether a profile is
+                # actually logged in. `st` above already answered that.
+                "logged_in_profile": bool(st.get("logged_in")),
                 "selectors_from": str(self.ctx.paths.selectors)
                 if Path(self.ctx.paths.selectors).exists() else "defaults",
                 "last_problem": self._last_problem}

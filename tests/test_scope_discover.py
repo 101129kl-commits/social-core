@@ -274,6 +274,26 @@ def test_the_verb_reports_a_partial_source_failure_without_losing_found(fb,
         human.out
 
 
+def test_discover_human_table_carries_the_source_column(fb, monkeypatch):
+    """Fixed presentation (docs/deploy.md 呈現規格): the human table always
+    shows name / kind / found_on / url so a reviewer can tell a joined
+    group from a managed Page from a followed candidate at a glance —
+    without it, the following source's people-shaped false positives are
+    indistinguishable from real Pages in the printed list."""
+    found = [{"key": "groups/5", "kind": "group",
+              "url": "https://www.facebook.com/groups/5/", "name": "爬山社",
+              "membership": "joined", "found_on": "groups"},
+             {"key": "page/somepage", "kind": "page",
+              "url": "https://www.facebook.com/somepage/", "name": "某粉專",
+              "membership": "followed", "found_on": "following"}]
+    monkeypatch.setattr(packs, "discover_containers", lambda spec: found)
+    human = fb("scope", "discover")
+    header, *rows = [ln for ln in human.out.splitlines() if ln.strip()]
+    assert "found_on" in header, human.out
+    assert any("爬山社" in r and "groups" in r for r in rows), human.out
+    assert any("某粉專" in r and "following" in r for r in rows), human.out
+
+
 def test_a_pack_without_discovery_says_so(fb, monkeypatch):
     monkeypatch.setattr(packs, "discover_containers", lambda spec: None)
     r = fb("scope", "discover")

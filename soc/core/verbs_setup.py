@@ -462,9 +462,16 @@ def cmd_scope(app, a):
                                     "key": c["key"]})
                 except ValueError as e:
                     applied.append({"key": c["key"], "error": str(e)})
-        table = [{"key": c["key"], "kind": c["kind"],
-                  "membership": c["membership"],
-                  "name": trunc(c["name"], 36), "url": c["url"]}
+        # Fixed presentation (docs/deploy.md 呈現規格): the human table is
+        # name / kind / source / url, in that order, for every deployment —
+        # agents relay it as a markdown table with the same columns instead
+        # of paraphrasing into a sentence list, so every user's scan of a
+        # discover result looks the same. `found_on` is the source the
+        # candidate came from; `membership` says the same thing in the
+        # scope vocabulary and stays in --json only.
+        table = [{"name": trunc(c["name"], 36), "kind": c["kind"],
+                  "found_on": c.get("found_on") or "",
+                  "url": c["url"], "key": c["key"]}
                  for c in found]
         lines = [fmt_table(table) or
                  "(nothing found: is the profile logged in, and are the lists "
