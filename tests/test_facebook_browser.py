@@ -69,6 +69,61 @@ def _health_browser(tmp_path, logged_in):
     return _Browser(ctx)
 
 
+class _FakeLocator:
+    def count(self):
+        return 0
+
+    @property
+    def first(self):
+        return self
+
+
+class _FakeMouse:
+    def wheel(self, x, y):
+        pass
+
+
+class _FakePage:
+    """Just enough surface for navigate()+collect_items on an empty feed."""
+
+    def __init__(self):
+        self.url = ""
+        self.mouse = _FakeMouse()
+
+    def goto(self, url, wait_until=None):
+        self.url = url
+
+    def wait_for_timeout(self, ms):
+        pass
+
+    def wait_for_selector(self, *a, **kw):
+        pass
+
+    def content(self):
+        return ""
+
+    def locator(self, sel):
+        return _FakeLocator()
+
+
+def test_fetcher_live_fetches_import_what_they_use():
+    """Regression (live 2026-12-11): fetcher's live fetches lazy-imported
+    `navigate` from `.actions.base`, a path the layer restructure moved to
+    write/actions/base.py. Import-time walks stayed green (the import is
+    deferred), so every live read.feed failed with ModuleNotFoundError:
+    soc.platforms.facebook.browser.actions while offline tests passed.
+    Calling fetch_feed on a fake page exercises the lazy import."""
+    import random
+
+    from soc.platforms.facebook.browser import fetcher
+
+    sel = {fetcher.ROOT_KEYS["feed"]: "div[role=article]"}
+    recs = fetcher.fetch_feed(_FakePage(), sel, random.Random(1),
+                              "https://www.facebook.com/groups/1/",
+                              limit=5, scrolls=1)
+    assert recs == []
+
+
 def test_health_reports_logged_in_profile_as_a_real_bool(tmp_path):
     h = _health_browser(tmp_path, logged_in=False).health()
     assert h["logged_in_profile"] is False

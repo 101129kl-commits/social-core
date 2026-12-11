@@ -173,7 +173,7 @@ def extract_cards(page, items, sel, text_field_key, author_field_key,
 # ------------------------------------------------------------- live fetches --
 
 def fetch_feed(page, sel, rng, url, limit=20, scrolls=3):
-    from .actions.base import navigate
+    from ..write.actions.base import navigate
     root = sel[ROOT_KEYS["feed"]]
     navigate(page, url, rng)
     _wait_for_root(page, root)
@@ -192,7 +192,7 @@ def fetch_feed(page, sel, rng, url, limit=20, scrolls=3):
 
 
 def fetch_comments(page, sel, rng, url, limit=40, more_rounds=2):
-    from .actions.base import navigate
+    from ..write.actions.base import navigate
     from .driver import human_input as hi
     navigate(page, url, rng)
     root = sel[ROOT_KEYS["comments"]]
@@ -222,7 +222,7 @@ def fetch_comments(page, sel, rng, url, limit=40, more_rounds=2):
 
 
 def fetch_profile(page, sel, rng, url):
-    from .actions.base import navigate
+    from ..write.actions.base import navigate
     navigate(page, url, rng)
     root = sel[ROOT_KEYS["profile"]]
     head = _safe(lambda: page.locator(root).first.inner_text(timeout=5000))
@@ -244,7 +244,7 @@ def fetch_notifications(page, sel, rng, url, limit=25):
     """Notifications (all kinds; fbarmy filters to replies/mentions).
     2026-11-05: /notifications/replies is dead (page removed); the plain
     /notifications page works and ?filter=replies is ignored."""
-    from .actions.base import navigate
+    from ..write.actions.base import navigate
     navigate(page, url or "https://www.facebook.com/notifications",
              rng)
     root = sel[ROOT_KEYS["notifications"]]
