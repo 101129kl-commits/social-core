@@ -129,6 +129,38 @@ class Ledger:
             name = str((cfg.identity_cfg() or {}).get("name") or "")
         except Exception:
             pass
+        db_path = str(cfg.paths.db)
+        # One deployment, one database: a registration whose db_path is
+        # already bound to a DIFFERENT deployment must not steal it. That
+        # pairing happens when a caller passes --config from one deployment
+        # with a state dir resolved from somewhere else (the old paths
+        # default sent it to the repo's state/): the upsert below used to
+        # cross-wire the two rows, and every cross-deployment view then
+        # showed one deployment's config beside the other's database. The
+        # seen-touch still lands; only the pairing is refused. A first
+        # registration claiming another deployment's db is recorded with no
+        # db_path (readable=false downstream) instead of pointing at it.
+        clash = any(
+            dep != key and dbp and _norm(dbp) == _norm(db_path)
+            for dep, dbp in self._db.execute(
+                "SELECT deployment, db_path FROM identities"))
+        if clash:
+            cur = self._db.execute(
+                "SELECT deployment FROM identities WHERE deployment=?",
+                (key,))
+            if cur.fetchone():
+                self._db.execute(
+                    "UPDATE identities SET last_seen_at=? WHERE deployment=?",
+                    (now, key))
+            else:
+                self._db.execute(
+                    "INSERT INTO identities(deployment, platform, identity,"
+                    " name, db_path, config_path, registered_at, last_seen_at)"
+                    " VALUES(?,?,?,?,?,?,?,?)",
+                    (key, str(cfg.platform or ""), ident, name, "",
+                     str(cfg.paths.config), now, now))
+            self._db.commit()
+            return key
         self._db.execute(
             "INSERT INTO identities(deployment, platform, identity, name,"
             " db_path, config_path, registered_at, last_seen_at)"
@@ -138,7 +170,7 @@ class Ledger:
             " db_path=excluded.db_path, config_path=excluded.config_path,"
             " last_seen_at=excluded.last_seen_at",
             (key, str(cfg.platform or ""), ident, name,
-             str(cfg.paths.db), str(cfg.paths.config), now, now))
+             db_path, str(cfg.paths.config), now, now))
         self._db.commit()
         return key
 

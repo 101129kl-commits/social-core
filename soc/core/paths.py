@@ -131,14 +131,30 @@ class Paths:
 
 def discover(config=None, state=None, data=None):
     """Resolve the directory layout; --config/--state/--data win over the
-    self-located defaults so a container/VM mount point can be explicit."""
+    self-located defaults so a container/VM mount point can be explicit.
+
+    An explicit --config without --state defaults to the deployment's own
+    state folder (the sibling of the folder holding config.toml: the layout
+    `init` creates), NOT to the repo's state/. Defaulting to repo/state
+    paired one deployment's config with another deployment's database
+    whenever a caller passed --config alone — the common agent shorthand —
+    and the ledger then recorded that hybrid pairing, so cross-deployment
+    views (the dashboard) showed the wrong deployment's state under the
+    right deployment's name.
+    """
     repo = _repo_root()
+    config_path = (Path(config).expanduser().resolve() if config
+                   else repo / "config" / "config.toml")
+    if state:
+        state_path = Path(state).expanduser().resolve()
+    elif config:
+        state_path = config_path.parent.parent / "state"
+    else:
+        state_path = repo / "state"
     return Paths(
         repo=repo,
-        config=Path(config).expanduser().resolve() if config
-        else repo / "config" / "config.toml",
+        config=config_path,
         data=Path(data).expanduser().resolve() if data
         else repo / "data",
-        state=Path(state).expanduser().resolve() if state
-        else repo / "state",
+        state=state_path,
     )

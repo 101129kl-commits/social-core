@@ -643,7 +643,8 @@ def build_parser(prog="facebook"):
                    help="config.toml to use (default: this repo's "
                         "config/config.toml, or $SOC_HOME)")
     g.add_argument("--state", default=argparse.SUPPRESS,
-                   help="state dir (default: this repo's state/)")
+                   help="state dir (default: the state/ sibling of the "
+                        "config's folder, or this repo's state/)")
     g.add_argument("--data", default=argparse.SUPPRESS,
                    help="data dir (default: this repo's data/)")
     g.add_argument("--no-send", dest="no_send", action="store_true",

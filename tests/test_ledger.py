@@ -64,6 +64,51 @@ def _rows(led):
     return rows
 
 
+def _fake_cfg(config_path, db_path):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        identity="personal-1", platform="facebook",
+        identity_cfg=lambda: {},
+        paths=SimpleNamespace(config=Path(config_path), db=Path(db_path)))
+
+
+def test_register_refuses_to_bind_another_deployments_database(tmp_path):
+    """Regression (live 2026-12-11): a run pairing deployment A's config
+    with deployment B's state dir (the old paths default sent a bare
+    --config to the repo's state/) re-pointed A's ledger row at B's
+    database, so cross-deployment views showed B's state under A's name.
+    One deployment, one database: the seen-touch lands, the pairing does
+    not change."""
+    clock = [1000.0]
+    led = L.Ledger(tmp_path / "ledger.db", now_fn=lambda: clock[0])
+    cfg_a = _fake_cfg(tmp_path / "alpha" / "config" / "config.toml",
+                      tmp_path / "alpha-state" / "facebook.db")
+    cfg_b = _fake_cfg(tmp_path / "beta" / "config" / "config.toml",
+                      tmp_path / "beta-state" / "facebook.db")
+    led.register(cfg_a)
+    led.register(cfg_b)
+    key_a, key_b = L.deployment_key(cfg_a), L.deployment_key(cfg_b)
+
+    clock[0] = 2000.0
+    mixed = _fake_cfg(cfg_a.paths.config, cfg_b.paths.db)
+    led.register(mixed)
+    rows = {r["deployment"]: r for r in led.identities()}
+    assert rows[key_a]["db_path"] == str(cfg_a.paths.db)
+    assert rows[key_a]["last_seen_at"] == 2000.0
+
+    # A first registration claiming another deployment's db is recorded
+    # with no db_path (unreadable downstream), never pointing at the db.
+    clock[0] = 3000.0
+    cfg_c = _fake_cfg(tmp_path / "gamma" / "config" / "config.toml",
+                      cfg_b.paths.db)
+    led.register(cfg_c)
+    rows = {r["deployment"]: r for r in led.identities()}
+    assert rows[L.deployment_key(cfg_c)]["db_path"] == ""
+    assert rows[key_b]["db_path"] == str(cfg_b.paths.db)
+    led.close()
+
+
 def test_registering_is_not_something_only_init_does(tmp_path):
     """Opening the App is enough, so a deployment created before this file
     existed still shows up instead of staying invisible forever."""

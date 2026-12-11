@@ -98,7 +98,7 @@ tools/               搬遷與節奏定價用的腳本
 | M5 | skill 與文件 | 已重寫為可讀的繁體中文文件 |
 | M6 | 合併 pySocialMediaScrapper 的 Facebook 讀取引擎；Facebook 帳號模式 A/C；Threads pack；三平台 read/write/process 分層 | 完成（瀏覽器行為仍待實機） |
 
-今日實測：`pytest -q` 為 **525 通過、0 失敗**（共 527 項；2 項跳過：它們需要只在
+今日實測：`pytest -q` 為 **529 通過、0 失敗**（共 531 項；2 項跳過：它們需要只在
 合併工作區才有的備份／樣本檔）；`python -m soc.core doctor` 在本樹的範例
 設定上是 Facebook 27 項、PTT 27 項、Threads 26 項（檢查數會隨 scope、
 persona、provider 增減；重點是紅的那幾項）。剛 checkout 的樹上有 5 項紅是
