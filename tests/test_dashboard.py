@@ -121,6 +121,17 @@ def test_the_server_serves_the_page_and_the_deployment_table(server):
     assert table["deployments"] and table["deployments"][0]["deployment"]
 
 
+def test_the_dashboard_token_survives_a_restart(fb):
+    """A per-process token orphaned every open tab at each restart (its
+    auto-loaded tasks POSTs failed token checks forever). The token is
+    persisted beside the shared ledger and reused."""
+    httpd1, t1 = dashboard.make_server(cfg_of(fb), port=0)
+    httpd1.server_close()
+    httpd2, t2 = dashboard.make_server(cfg_of(fb), port=0)
+    httpd2.server_close()
+    assert t1 == t2 and len(t1) >= 32
+
+
 def test_a_write_without_the_token_is_refused(server):
     port, _ = server
     with pytest.raises(urllib.error.HTTPError) as e:

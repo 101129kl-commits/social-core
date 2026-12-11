@@ -31,7 +31,7 @@ status / trace。
 | M6.3 | 完成：D4 三項債（`facebook.ai_tell` hold atom、verdict 膨脹檢查、prompt 提案措辭）、webhook 通知送達、`ledger --prune`、`status` 的 `round_stall_s`；DuckDuckGo 端點實機驗證（瀏覽器 UA） |
 | M6.4 | 完成：結構收尾——schema 加法補欄位、版本單一來源（`soc.__version__`）、儀表板頁面拆至 `soc/core/dashboard_page.html`、GitHub Actions CI |
 
-今日實測（可直接重跑）：**546 passed / 0 failed**（548 項收集），另有 2 項 skipped
+今日實測（可直接重跑）：**547 passed / 0 failed**（549 項收集），另有 2 項 skipped
 （它們需要只在合併工作區才有的備份／樣本檔）；
 `doctor` 在本樹的範例設定上是 Facebook 27 項、PTT 27 項、Threads 26 項
 （含 `briefing` 一列；數字隨 scope、persona、provider 增減）。

@@ -14,8 +14,9 @@ Two consequences worth stating rather than leaving to be discovered:
 * A page that can run `ok` and `step` is as powerful as a shell on this
   machine. It listens on 127.0.0.1 by default; a non-loopback address needs
   `--allow-remote` said out loud, the Host header must be the address we bound,
-  and every write carries a per-process token (a random page on the internet
-  cannot post to localhost and approve a draft).
+  and every write carries the dashboard token stored beside the shared
+  ledger (stable across restarts, so open tabs keep working; a random page
+  on the internet still cannot post to localhost and approve a draft).
 * The deployment is addressed by its shared-ledger key, never by a path in the
   request: a dashboard that could be told where to run would be a remote shell
   with buttons.
@@ -604,9 +605,40 @@ def _make_handler(cfg, token):
     return Handler
 
 
+def _stable_token():
+    """The write token, stable across serve restarts.
+
+    A per-process random token orphaned every already-open tab at each
+    restart: its POSTs (the tasks auto-load runs on every refresh) failed
+    with "the dashboard token is missing or wrong" forever. The token
+    lives beside the shared ledger; an unwritable location falls back to
+    an ephemeral per-process token — the old behaviour, never a hard
+    failure to start serving.
+    """
+    try:
+        path = Path(ledger.shared_path()).parent / "dashboard-token"
+    except Exception:
+        path = None
+    if path is not None:
+        try:
+            existing = path.read_text(encoding="utf-8").strip()
+            if len(existing) >= 32:
+                return existing
+        except OSError:
+            pass
+    token = secrets.token_urlsafe(32)
+    if path is not None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(token + "\n", encoding="utf-8")
+        except OSError:
+            pass
+    return token
+
+
 def make_server(cfg, host="127.0.0.1", port=8765):
     """(httpd, token) - a server the verb can run and a test can stop."""
-    token = secrets.token_urlsafe(18)
+    token = _stable_token()
     httpd = ThreadingHTTPServer((host, port), _make_handler(cfg, token))
     return httpd, token
 
