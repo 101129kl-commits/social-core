@@ -134,6 +134,9 @@ facebook ack --all                # 通知已轉達，把它們關掉
 再送一則測試通知驗證，確認到得了才算設定完成，不要只憑步驟跑完就宣稱
 會送達（細節見 `docs/deploy.md` 步驟 6）。
 `[notify] provider = "webhook"` 直送不經 harness，不受此限（LINE 除外）。
+工具直送時可用 `[[notify.routes]]` 依通知種類分流到不同頻道（例如
+`pending`/`needs_human`/`manual` 走需要你決定的頻道，`digest`/`read_budget`
+走營運摘要頻道），各組各自合併與節流，未設定 routes 時維持單一管道。
 
 ## 背景簡報（briefing）
 

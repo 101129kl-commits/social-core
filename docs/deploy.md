@@ -228,7 +228,12 @@ facebook consent grant
 （agent）的排程能力完成——或者設定 `[notify] provider = "webhook"`，
 讓工具直接 POST 到你宣告的端點（Discord 與 Telegram 可用內建格式，
 URL 只以環境變數名進設定，送達會自動 ack，就不需要 agent 代送）；
-LINE 需要專用轉接，仍由 agent 代送。設定好之後要告訴他：哪個管道、多久一次。
+LINE 需要專用轉接，仍由 agent 代送。
+工具直送時可用 `[[notify.routes]]` 把通知依種類分到不同頻道（要人處理的
+（草稿被壓住、送出失敗待救援）與營運摘要（每日 digest、額度停巡）分開，
+重要的事才不會被大量營運訊息洗掉；未設定 routes 時維持單一管道。
+設定好之後要告訴他：
+哪個管道、多久一次。
 
 **設定 agent 代送之前，先確認你這個 harness 的通知規則。** 排程通知通常只會
 送到 harness 設定的「家」聊天室，不是現在這個對話——每個 harness 不同。

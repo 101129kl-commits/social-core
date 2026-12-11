@@ -500,6 +500,10 @@ TABLE = {
                          False, NOTIFY_MOD),
         "merge_after": k(INT, "after this many pending items the notification "
                               "merges into one", False, NOTIFY_MOD),
+        "routes": k(LIST, "per-kind delivery routes ([[notify.routes]] "
+                          "entries with kinds=[...] plus format/url_env/"
+                          "token_env/...); splits action-required items "
+                          "from operational chatter", False, NOTIFY_MOD),
     },
     "consent": {
         "require": k(BOOL, "off = this deployment opts out of the consent "

@@ -24,6 +24,7 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from . import providers
 from .util import one_line, trunc
@@ -220,10 +221,67 @@ def _spend(cfg, st, now, n=1):
     st.kv_set("notif_sent", st.kv_int("notif_sent", 0) + n)
 
 
+_ROUTE_FIELDS = ("format", "url", "url_env", "token_env", "chat_id",
+                 "chat_id_env", "timeout_s")
+
+
+def _routes(cfg, st, default_notifier):
+    """[[notify.routes]] -> [(name, kinds, notifier)].
+
+    Each route overrides the webhook provider's opts for the kinds it
+    claims (first match wins; an empty kinds list is a catch-all). A route
+    that cannot build degrades to a state-only notifier carrying the
+    problem in its note (surfaced by `problems()`), never an exception
+    into the round: its rows simply stay pending, like agent-delivered
+    ones. With no routes configured this returns [] and `emit` behaves
+    exactly as the single-notifier version always did.
+    """
+    defs = (cfg.notify.get("routes") or []) if cfg is not None else []
+    out = []
+    for i, rd in enumerate(defs):
+        if not isinstance(rd, dict):
+            continue
+        rname = str(rd.get("name") or f"route{i + 1}")
+        kinds = {str(k) for k in (rd.get("kinds") or [])}
+        pname = str(rd.get("provider") or "webhook")
+        try:
+            base_opts = dict(cfg.provider_opts(pname) or {})
+        except Exception:
+            base_opts = {}
+        try:
+            base_secrets = dict(cfg.secrets(pname) or {})
+        except Exception:
+            base_secrets = {}
+        merged = {**base_opts,
+                  **{k: rd[k] for k in _ROUTE_FIELDS if k in rd}}
+        rctx = SimpleNamespace(opts=merged, secrets=base_secrets,
+                               identity=cfg.identity)
+        try:
+            nt = providers.build("notify", pname, rctx)
+        except Exception as e:
+            nt = JsonNotifier(rctx, note=f"route {rname}: {e}")
+        out.append((rname, kinds, nt))
+    return out
+
+
+def _route_for(routes, kind, default_notifier):
+    for rname, kinds, nt in routes:
+        if not kinds or kind in kinds:
+            return rname, nt
+    return "", default_notifier
+
+
 def emit(cfg, st, notifier=None, now=None, force=False):
-    """Hand pending notifications to the notifier, honouring merge+throttle.
-    Returns what happened; state-only deliveries stay pending (the agent
-    acks them after it delivers on its own channel)."""
+    """Hand pending notifications to the notifier(s), honouring
+    merge+throttle. Returns what happened; state-only deliveries stay
+    pending (the agent acks them after it delivers on its own channel).
+
+    With `[[notify.routes]]` configured, rows are grouped by delivery
+    route first (e.g. action-required kinds to one channel, operational
+    chatter to another) and merge/throttle apply WITHIN each group, so an
+    urgent item is never folded into an ops digest or vice versa. The
+    throttle budget itself stays global across routes.
+    """
     import time
     now = now or time.time()
     notifier = notifier or build(cfg, st)
@@ -239,32 +297,53 @@ def emit(cfg, st, notifier=None, now=None, force=False):
                  "delivered": False,
                  "note": f"max_per_min {cfg.notify.get('max_per_min')} "
                          f"reached; {len(rows)} still pending"}]
-    if len(rows) >= max(2, merge_after):
-        body = " ｜ ".join(f"{i + 1}) {trunc(r['text'], 120)}"
-                           for i, r in enumerate(rows[:merge_after * 2]))
-        text = f"{len(rows)} things need attention (merged so you are not " \
-               f"spammed): {body}"
-        ids = [r["id"] for r in rows[:merge_after * 2]]
-        _deliver(cfg, st, notifier, text, ids, "merged", out, now,
-                 force=force)
-        return out
+    routes = _routes(cfg, st, notifier)
+    groups = {}
+    order = []
     for r in rows:
-        if left <= 0:
-            out.append({"ids": [r["id"]], "text": r["text"],
-                        "kind": r["kind"], "channel": notifier.channel,
-                        "delivered": False, "note": "throttled this minute"})
+        rname, nt = _route_for(routes, r["kind"], notifier)
+        key = id(nt)
+        if key not in groups:
+            groups[key] = (rname, nt, [])
+            order.append(key)
+        groups[key][2].append(r)
+    for key in order:
+        rname, nt, grows = groups[key]
+        if len(grows) >= max(2, merge_after):
+            body = " ｜ ".join(f"{i + 1}) {trunc(r['text'], 120)}"
+                               for i, r in enumerate(grows[:merge_after * 2]))
+            text = f"{len(grows)} things need attention (merged so you are not " \
+                   f"spammed): {body}"
+            ids = [r["id"] for r in grows[:merge_after * 2]]
+            if left > 0:
+                _deliver(cfg, st, nt, text, ids, "merged", out, now,
+                         force=force, route=rname)
+                left -= 1
+            else:
+                out.append({"ids": ids, "text": text, "kind": "merged",
+                            "channel": nt.channel, "route": rname,
+                            "delivered": False,
+                            "note": "throttled this minute"})
             continue
-        _deliver(cfg, st, notifier, r["text"], [r["id"]], r["kind"], out, now,
-                 force=force)
-        left -= 1
+        for r in grows:
+            if left <= 0:
+                out.append({"ids": [r["id"]], "text": r["text"],
+                            "kind": r["kind"], "channel": nt.channel,
+                            "route": rname,
+                            "delivered": False, "note": "throttled this minute"})
+                continue
+            _deliver(cfg, st, nt, r["text"], [r["id"]], r["kind"], out, now,
+                     force=force, route=rname)
+            left -= 1
     return out
 
 
-def _deliver(cfg, st, notifier, text, ids, kind, out, now, force=False):
+def _deliver(cfg, st, notifier, text, ids, kind, out, now, force=False,
+             route=""):
     try:
         ref = notifier.send(text)
     except Exception as e:
-        out.append({"ids": ids, "text": text, "kind": kind,
+        out.append({"ids": ids, "text": text, "kind": kind, "route": route,
                     "channel": getattr(notifier, "channel", "?"),
                     "delivered": False,
                     "note": f"notifier failed: {type(e).__name__}: {e}"})
@@ -273,7 +352,7 @@ def _deliver(cfg, st, notifier, text, ids, kind, out, now, force=False):
     _spend(cfg, st, now)
     if delivered:
         st.ack_notifs(ids=ids)
-    out.append({"ids": ids, "text": text, "kind": kind,
+    out.append({"ids": ids, "text": text, "kind": kind, "route": route,
                 "channel": getattr(notifier, "channel", "?"),
                 "delivered": delivered, "note": str(ref or "state-only; "
                                                     "agent must deliver "
@@ -284,6 +363,8 @@ def problems(cfg, st, notifier=None):
     """Doctor/risk: is the notify path configured sensibly?"""
     notifier = notifier or build(cfg, st)
     out = list(notifier.check() or [])
+    for rname, _kinds, nt in _routes(cfg, st, notifier):
+        out.extend(f"route {rname}: {p}" for p in (nt.check() or []))
     oldest = st.oldest_pending_notif_age_s()
     if oldest > 86400:
         out.append(f"oldest unacknowledged notification is {oldest // 3600}h "
