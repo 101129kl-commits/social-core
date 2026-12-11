@@ -1605,7 +1605,8 @@ function renderDetailSections(j, opts) {
   const qspan = (txt) => { const s = el('span'); s.textContent = txt; return s; };
   const qbold = (txt) => { const b = el('b'); b.textContent = txt; return b; };
   const wf = j.waiting || {};
-  const queuedN = Object.values(j.queue || {}).reduce((a, n) => a + (Number(n) || 0), 0);
+  const queuedN = ['queued', 'retrying', 'scheduled', 'running']
+    .reduce((a, k) => a + (Number((j.queue || {})[k]) || 0), 0);
   if (j.paused) {
     qbar.append(qspan(t('quotaPaused') + (j.pause_reason ? '：' + j.pause_reason : '')));
   } else if (queuedN > 0 && Number(wf.until) > 0) {
