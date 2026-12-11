@@ -385,8 +385,9 @@ TABLE = {
         "daily_fetch_cap": k(INT, "how many page loads per day the read side "
                                   "may do; reads stop at the cap, sends do "
                                   "not", True, READERS_MOD, "fetches"),
-        "median_gap_s": k(SECONDS, "median wait between two reads", True,
-                          READERS_MOD, "seconds"),
+        "median_gap_s": k(SECONDS, "median wait between two reads (one "
+                                   "sleep is capped at 180 s regardless)",
+                          True, READERS_MOD, "seconds"),
         "gap_sigma": k(FLOAT, "spread of read gaps", True, READERS_MOD),
         "floor_s": k(SECONDS, "never read faster than this", True,
                      READERS_MOD, "seconds"),
@@ -410,6 +411,10 @@ TABLE = {
         "max_new_events_per_fetch": k(INT, "how many new items one fetch may "
                                            "create; a flood is throttled, not "
                                            "swallowed", True, SCOUT_MOD),
+        "max_age_days": k(INT, "patrol only looks at items newer than this "
+                               "many days (0 = no cutoff); older rows are "
+                               "skipped, not stored", True, SCOUT_MOD,
+                         "days"),
         "reply_limit": k(INT, "how many replies to your own comments one "
                               "patrol reads", False, SCOUT_MOD),
         "replies": k(BOOL, "off = stop looking for replies to what you wrote",

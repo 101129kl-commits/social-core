@@ -311,7 +311,7 @@ def _pipeline(d, pending, notifs):
          else None,
          "facts": {"waiting": w_state,
                    "wait_s": int(waiting.get("wait_s") or 0),
-                   "reason": str(waiting.get("reason") or "")[:200],
+                   "reason": str(waiting.get("reason") or "")[:600],
                    "dropped": int(queue.get("dropped") or 0),
                    "needs_human": int(queue.get("needs_human") or 0)}},
         {"key": "consent", "state": c_state,
@@ -336,8 +336,8 @@ def _provider_rows(src):
         if isinstance(h, dict):
             out[str(name)] = {
                 "ok": bool(h.get("ok", True)),
-                "problems": [str(x)[:200] for x in (h.get("problems") or [])],
-                "warnings": [str(x)[:200] for x in (h.get("warnings") or [])],
+                "problems": [str(x)[:600] for x in (h.get("problems") or [])],
+                "warnings": [str(x)[:600] for x in (h.get("warnings") or [])],
                 "purposes": [str(x) for x in (h.get("purposes") or [])]}
     return out
 
@@ -447,13 +447,13 @@ def deployment_detail(entry):
             "goal": str(persona.get("goal") or ""),
             "brief": str(persona.get("brief") or "")[:300],
             "source": str(persona.get("source") or ""),
-            "problems": [str(x)[:200] for x in (persona.get("problems") or [])],
+            "problems": [str(x)[:600] for x in (persona.get("problems") or [])],
         },
         "counts": d.get("counts") or {},
         "config_problems": [str(x)[:300] for x in (d.get("config_problems") or [])],
         "gate_detail": {
-            "problems": [str(x)[:200] for x in (gate.get("problems") or [])],
-            "warnings": [str(x)[:200] for x in (gate.get("warnings") or [])],
+            "problems": [str(x)[:600] for x in (gate.get("problems") or [])],
+            "warnings": [str(x)[:600] for x in (gate.get("warnings") or [])],
             "atoms_off": [str(x) for x in (gate.get("atoms_off") or [])],
             "block_possible": bool(gate.get("block_possible")),
             "allow_block_override": bool(gate.get("allow_block_override", True)),
@@ -462,6 +462,7 @@ def deployment_detail(entry):
             "budget_left_today": p.get("budget_left_today"),
             "daily_comment_cap": p.get("daily_comment_cap"),
             "total_daily_cap": p.get("total_daily_cap"),
+            "hourly_soft_cap": p.get("hourly_soft_cap"),
             "caps_left_today": p.get("caps_left_today") or {},
             "send_caps": p.get("send_caps") or {},
         },

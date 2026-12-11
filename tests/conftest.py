@@ -255,6 +255,8 @@ gap_sigma = 0.4
 floor_s = 1
 active_hours = "00:00-23:59"
 inter_fetch_s = "0-0"
+# tests patrol historical fixtures; shipped default is 5 days
+max_age_days = 0
 {scout_extra}
 
 [gate]

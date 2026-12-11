@@ -131,6 +131,10 @@
   .kpi-l { font-size:12px; color:var(--dim); }
   .kpi-s { font-size:11px; color:var(--faint); }
   .kpi.alert .kpi-n { color:var(--amber); }
+  .quota-bar { display:flex; flex-wrap:wrap; gap:4px 20px; padding:8px 18px 10px;
+               font-size:12.5px; color:var(--dim); }
+  .quota-bar b { font-variant-numeric:tabular-nums; }
+  .quota-bar [data-countdown] { color:var(--amber); font-weight:700; }
   .kpi.bad .kpi-n { color:var(--red); }
   .pipe-wrap { padding:14px 18px 4px; }
   .pipe-wrap h3 { font-size:13px; color:var(--dim); margin:0 0 10px; font-weight:650; }
@@ -336,6 +340,9 @@ const I18N = {
     stageNoConsentReq: '未要求同意', stageChanged: (n) => '有 ' + n + ' 項設定改過，需重新同意',
     kpiSent: '今日送出', kpiDrafts: '等批草稿', kpiOrders: '工作單待處理',
     kpiNotif: '未確認通知', kpiScope: '巡邏範圍', kpiBudget: '讀取額度剩餘',
+    quotaNext: '下一則可送', quotaDue: '已到期，下一輪巡邏送出',
+    quotaIdle: '沒有排隊中的送出', quotaHourly: '每小時上限',
+    quotaRead: '讀取剩餘', quotaReset: '午夜重置', quotaPaused: '已暫停',
     capOf: (n) => '上限 ' + n, usedOf: (n) => '已用 ' + n,
     problemsTitle: '需要注意', noProblems: '目前沒有警示。',
     personaTitle: '語氣與目標', goalLabel: '目標', personaLabel: '語氣',
@@ -460,6 +467,9 @@ const I18N = {
     stageNoConsentReq: 'consent not required', stageChanged: (n) => n + ' setting(s) changed; re-agree needed',
     kpiSent: 'Sent today', kpiDrafts: 'Drafts to approve', kpiOrders: 'Open orders',
     kpiNotif: 'Unacknowledged', kpiScope: 'Patrol scope', kpiBudget: 'Read budget left',
+    quotaNext: 'Next send in', quotaDue: 'due — sends next round',
+    quotaIdle: 'Nothing queued to send', quotaHourly: 'Hourly cap',
+    quotaRead: 'Reads left', quotaReset: 'resets at midnight', quotaPaused: 'Paused',
     capOf: (n) => 'cap ' + n, usedOf: (n) => 'used ' + n,
     problemsTitle: 'Needs attention', noProblems: 'No warnings right now.',
     personaTitle: 'Voice & goal', goalLabel: 'Goal', personaLabel: 'Voice',
@@ -1336,20 +1346,9 @@ function renderControls() {
   const att = el('div', 'tabpane'); att.id = 'tab-attention'; att.hidden = true;
   att.appendChild(el('h3', null, t('pendingTitle')));
   const pendBox = el('div'); pendBox.id = 'pending-box'; att.appendChild(pendBox);
-  att.appendChild(el('h3', null, t('notifTitle')));
-  const notifBox = el('div'); notifBox.id = 'notif-box'; att.appendChild(notifBox);
-  const tasksHead = el('div', 'row');
-  tasksHead.appendChild(el('h3', null, t('tasksTitle')));
-  tasksHead.querySelector('h3').style.margin = '0';
-  const reload = el('button', 'act small', t('reloadTasks'));
-  reload.onclick = () => loadTasks(false);
-  tasksHead.appendChild(reload);
-  const thWrap = el('div'); thWrap.style.margin = '16px 0 9px';
-  thWrap.appendChild(tasksHead);
-  att.appendChild(thWrap);
-  const tasksBox = el('div'); tasksBox.id = 'tasks-box'; att.appendChild(tasksBox);
   att.appendChild(el('h3', null, t('manualTitle')));
   const manual = el('div', 'row');
+  manual.style.margin = '10px 0 4px';
   const mid = document.createElement('input');
   mid.type = 'number'; mid.min = '1'; mid.placeholder = t('draft'); mid.id = 'manual-id';
   const mreason = el('input');
@@ -1369,6 +1368,18 @@ function renderControls() {
   mno.onclick = () => act('no', {draft: Number(mid.value), reason: mreason.value.trim()}, {btn: mno});
   manual.append(mid, mreason, mok, mno);
   att.appendChild(manual);
+  att.appendChild(el('h3', null, t('notifTitle')));
+  const notifBox = el('div'); notifBox.id = 'notif-box'; att.appendChild(notifBox);
+  const tasksHead = el('div', 'row');
+  tasksHead.appendChild(el('h3', null, t('tasksTitle')));
+  tasksHead.querySelector('h3').style.margin = '0';
+  const reload = el('button', 'act small', t('reloadTasks'));
+  reload.onclick = () => loadTasks(false);
+  tasksHead.appendChild(reload);
+  const thWrap = el('div'); thWrap.style.margin = '16px 0 9px';
+  thWrap.appendChild(tasksHead);
+  att.appendChild(thWrap);
+  const tasksBox = el('div'); tasksBox.id = 'tasks-box'; att.appendChild(tasksBox);
   box.appendChild(att);
 
   /* scope pane */
@@ -1588,6 +1599,41 @@ function renderDetailSections(j, opts) {
           (j.active || {}).described || '', '', 'overview'),
   );
   detail.appendChild(kpis);
+
+  /* quota bar: how much is left, and how long until the next send is due */
+  const qbar = el('div', 'quota-bar');
+  const qspan = (txt) => { const s = el('span'); s.textContent = txt; return s; };
+  const qbold = (txt) => { const b = el('b'); b.textContent = txt; return b; };
+  const wf = j.waiting || {};
+  const queuedN = Object.values(j.queue || {}).reduce((a, n) => a + (Number(n) || 0), 0);
+  if (j.paused) {
+    qbar.append(qspan(t('quotaPaused') + (j.pause_reason ? '：' + j.pause_reason : '')));
+  } else if (queuedN > 0 && Number(wf.until) > 0) {
+    const cd = el('b'); cd.dataset.countdown = String(Math.round(Number(wf.until) * 1000));
+    cd.textContent = '--:--';
+    qbar.append(qspan(t('quotaNext') + ' '), cd);
+  } else if (queuedN > 0) {
+    qbar.append(qspan(t('quotaNext') + ' '), qbold(t('quotaDue')));
+  } else {
+    qbar.append(qspan(t('quotaIdle')));
+  }
+  const qleft = cap.budget_left_today, qtot = cap.total_daily_cap;
+  if (qleft != null && qtot) qbar.append(qspan(t('kpiSent') + ' '), qbold((qtot - qleft) + '/' + qtot));
+  if (cap.hourly_soft_cap != null) qbar.append(qspan(t('quotaHourly') + ' '), qbold(String(cap.hourly_soft_cap)));
+  qbar.append(qspan(t('quotaRead') + ' '),
+              qbold(j.read_budget_left == null ? '?' : String(j.read_budget_left)),
+              qspan('（' + t('quotaReset') + '）'));
+  detail.appendChild(qbar);
+  if (!window._quotaTicker) {
+    window._quotaTicker = setInterval(() => {
+      document.querySelectorAll('[data-countdown]').forEach((elm) => {
+        const leftS = Math.round((Number(elm.dataset.countdown) - Date.now()) / 1000);
+        if (leftS <= 0) { elm.textContent = t('quotaDue'); return; }
+        const h = Math.floor(leftS / 3600), m = Math.floor((leftS % 3600) / 60), s = leftS % 60;
+        elm.textContent = (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(s).padStart(2, '0');
+      });
+    }, 1000);
+  }
 
   /* pipeline */
   const pipeWrap = el('div', 'pipe-wrap');

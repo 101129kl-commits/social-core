@@ -31,6 +31,14 @@ from .shared.pacing.budget import Budget
 from .shared.pacing.lognormal import LogNormalInterval
 from .util import day_str
 
+#: Hard cap on one pace sleep, whatever the configured median says. Without
+#: it a deployment whose [read_budget] median_gap_s is 900 s spends every
+#: round asleep between reads (measured live 2026-12-11: a group patrol sat
+#: in _pace for most of 8.5 minutes while the fetch itself took 14 s). The
+#: cap bounds a round's worst case; spacing closer than the cap is still
+#: governed by the configured median.
+PACE_SLEEP_CAP_S = 180.0
+
 
 @dataclass
 class ReadResult:
@@ -144,7 +152,7 @@ class Readers:
         now = time.time()
         next_at = self.st.kv_float("read_next_at", 0.0)
         if now < next_at:
-            self._sleep(max(0.5, next_at - now))
+            self._sleep(max(0.5, min(next_at - now, PACE_SLEEP_CAP_S)))
         self.st.kv_set("read_next_at",
                        time.time() + self._interval.sample())
 

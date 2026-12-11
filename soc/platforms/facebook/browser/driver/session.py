@@ -69,6 +69,19 @@ def guard_page(page, NeedsHuman, Blocked, time_fn=time.time):
                       "for credentials)")
     if kind == "logged_out":
         raise NeedsHuman("logged out: run `facebook login` (headed) once")
+    # FB also serves the login wall INLINE on the target URL (no redirect):
+    # classify_url sees a normal post URL while the body is the login form.
+    # The email/password inputs are distinctive enough to call it logged
+    # out here, instead of letting the caller burn a 30 s timeout on a
+    # composer that will never appear (measured live 2026-12-11: an expired
+    # write-profile session reported as "composer never appeared").
+    try:
+        if page.locator('input[name="email"], input[name="pass"]').count():
+            raise NeedsHuman("logged out: run `facebook login` (headed) once")
+    except NeedsHuman:
+        raise
+    except Exception:
+        pass
     block = find_block_text(page.content())
     if block:
         # temporary feature block: behavioral velocity -> wait it out

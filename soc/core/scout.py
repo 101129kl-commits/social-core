@@ -27,6 +27,24 @@ from .shared.pacing.windows import ActiveWindow
 from .util import rnd_range, trunc
 
 
+def _is_stale(row, max_age_days, now=None):
+    """True when the row's own timestamp is older than the patrol window.
+
+    Rows without a usable ts (0/missing — some providers cannot date a
+    card) are kept: an unknown age is not evidence of age. The window is
+    the operator's relevance horizon ([scout] max_age_days, default 5;
+    0 disables it), independent of the gate's reply window, which governs
+    stored events instead of what patrol picks up.
+    """
+    days = float(max_age_days or 0)
+    if days <= 0:
+        return False
+    ts = float(row.get("ts") or 0)
+    if not ts:
+        return False
+    return ts < (time.time() if now is None else now) - days * 86400
+
+
 class Scout:
     def __init__(self, cfg, st, readers, sleep_fn=time.sleep, rng=None):
         self.cfg = cfg
@@ -79,7 +97,8 @@ class Scout:
                only_containers=None):
         """One patrol pass. Returns a summary dict (never raises)."""
         out = {"patrolled": [], "events_new": 0, "orders_opened": 0,
-               "ignored": 0, "errors": [], "replies": None, "dry": dry,
+               "ignored": 0, "stale": 0, "errors": [], "replies": None,
+               "dry": dry,
                "skipped": [], "expired_events": 0, "read_budget_left":
                    self.readers.budget_left(), "stopped": "",
                "stop_kind": ""}
@@ -131,6 +150,7 @@ class Scout:
             out["events_new"] += entry["new"]
             out["orders_opened"] += entry["orders"]
             out["ignored"] += entry["ignored"]
+            out["stale"] += entry.get("stale", 0)
             if entry.get("error") and not entry.get("stopped"):
                 out["errors"].append(f"{c['key']}: {entry['error']}")
             if entry.get("stopped"):
@@ -144,6 +164,7 @@ class Scout:
             out["events_new"] += out["replies"]["new"]
             out["orders_opened"] += out["replies"]["orders"]
             out["ignored"] += out["replies"]["ignored"]
+            out["stale"] += out["replies"].get("stale", 0)
             if out["replies"].get("stopped") and not out["stopped"]:
                 out["stopped"] = out["replies"]["error"]
                 out["stop_kind"] = out["replies"].get("stop_kind") or "budget"
@@ -152,14 +173,15 @@ class Scout:
                         len(out["patrolled"]), "new_events":
                             out["events_new"], "orders":
                             out["orders_opened"], "ignored": out["ignored"],
+                        "stale": out["stale"],
                         "errors": out["errors"], "dry": dry,
                         "budget_left": out["read_budget_left"]})
         return out
 
     def _patrol_container(self, c, dry, cap):
         entry = {"id": c["id"], "key": c["key"], "rows": 0, "new": 0,
-                 "orders": 0, "ignored": 0, "error": "", "stopped": False,
-                 "cursor": ""}
+                 "orders": 0, "ignored": 0, "stale": 0, "error": "",
+                 "stopped": False, "cursor": ""}
         res = self.readers.read("feed", self._target(c), limit=cap * 2,
                                 force=bool(dry))
         entry["cursor"] = res.cursor
@@ -189,6 +211,13 @@ class Scout:
                                 c["id"], "why": why,
                                 "author": trunc(row.get("author") or "", 60)})
                 continue
+            if _is_stale(row, self.cfg.scout.get("max_age_days")):
+                entry["stale"] += 1
+                self.log.write({"event": "scout_stale", "container_id":
+                                c["id"], "key": c["key"],
+                                "author": trunc(row.get("author") or "", 60),
+                                "ts": row.get("ts")})
+                continue
             if dry:
                 entry["new"] += 1
                 entry["orders"] += 1
@@ -214,8 +243,8 @@ class Scout:
         return entry
 
     def _patrol_replies(self, dry, cap, force=False):
-        entry = {"rows": 0, "new": 0, "orders": 0, "ignored": 0, "error": "",
-                 "stopped": False}
+        entry = {"rows": 0, "new": 0, "orders": 0, "ignored": 0, "stale": 0,
+                 "error": "", "stopped": False}
         res = self.readers.read("replies", Target(),
                                 limit=int(self.cfg.scout.get("reply_limit")
                                           or 25), force=bool(force))
@@ -233,6 +262,9 @@ class Scout:
             why = self._ignored(row)
             if why:
                 entry["ignored"] += 1
+                continue
+            if _is_stale(row, self.cfg.scout.get("max_age_days")):
+                entry["stale"] += 1
                 continue
             if dry:
                 entry["new"] += 1

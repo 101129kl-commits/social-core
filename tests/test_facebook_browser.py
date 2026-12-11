@@ -124,6 +124,147 @@ def test_fetcher_live_fetches_import_what_they_use():
     assert recs == []
 
 
+def test_two_browser_sessions_share_one_playwright(monkeypatch, tmp_path):
+    """Regression (live 2026-12-11): a second sync_playwright().start() in
+    one process fails ("Sync API inside the asyncio loop"), so a mode-A
+    round — read session on <id>-read, writer on <id> — could never start
+    its writer and every drain send bounced into retry. All sessions now
+    share one refcounted instance; contexts stay per-profile."""
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    from soc.platforms.facebook.browser.driver import browser as driver_mod
+
+    starts = []
+
+    class FakeContext:
+        pages = []
+
+        def set_default_timeout(self, ms):
+            pass
+
+        def close(self):
+            pass
+
+    class FakeChromium:
+        def launch_persistent_context(self, **kw):
+            return FakeContext()
+
+    class FakePW:
+        def __init__(self):
+            self.chromium = FakeChromium()
+            self.stopped = False
+
+        def stop(self):
+            self.stopped = True
+
+    def fake_start():
+        starts.append(1)
+        return FakePW()
+
+    fake_mod = types.ModuleType("playwright.sync_api")
+    fake_mod.sync_playwright = lambda: SimpleNamespace(start=fake_start)
+    pw_pkg = types.ModuleType("playwright")
+    pw_pkg.sync_api = fake_mod
+    monkeypatch.setitem(sys.modules, "playwright", pw_pkg)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", fake_mod)
+    monkeypatch.setattr(driver_mod, "_PW", None)
+    monkeypatch.setattr(driver_mod, "_PW_REFS", 0)
+
+    def cfg(name):
+        return SimpleNamespace(user_data_dir=str(tmp_path / name),
+                               headless=True, locale="zh-TW",
+                               timezone="Asia/Taipei", channel="")
+
+    a = driver_mod.BrowserSession(cfg("a")).start()
+    b = driver_mod.BrowserSession(cfg("b")).start()
+    assert len(starts) == 1
+    assert a._pw is b._pw
+    pw = a._pw
+    a.stop()
+    assert not pw.stopped          # b still holds the shared instance
+    b.stop()
+    assert pw.stopped
+    assert driver_mod._PW is None
+    b.stop()                        # idempotent: no double release
+    assert driver_mod._PW_REFS == 0
+
+
+class _GuardPage:
+    def __init__(self, url, login_form=False, content=""):
+        self.url = url
+        self._login = login_form
+        self._content = content
+
+    def locator(self, sel):
+        return SimpleNamespace(count=lambda: 1 if self._login else 0)
+
+    def content(self):
+        return self._content
+
+
+def test_guard_page_calls_an_inline_login_wall_logged_out():
+    """FB serves the login form inline on the post URL when the session
+    died server-side (no redirect), so classify_url alone misses it and
+    sends used to surface as 'composer never appeared' after a 30 s
+    timeout. The email/pass inputs are the tell."""
+    from soc.platforms.facebook.browser.driver.session import guard_page
+
+    class NH(Exception):
+        pass
+
+    class Bl(Exception):
+        pass
+
+    url = "https://www.facebook.com/groups/1/posts/2/"
+    with pytest.raises(NH):
+        guard_page(_GuardPage(url, login_form=True), NH, Bl)
+    guard_page(_GuardPage(url, login_form=False), NH, Bl)   # no raise
+
+
+def test_patrol_time_window():
+    """[scout] max_age_days: rows older than the window are stale (skipped
+    before storage); undated rows are kept, and 0 disables the cutoff."""
+    from soc.core.scout import _is_stale
+
+    now = 1_800_000_000.0
+    day = 86400
+    assert _is_stale({"ts": now - 6 * day}, 5, now)
+    assert not _is_stale({"ts": now - 4 * day}, 5, now)
+    assert not _is_stale({"ts": 0}, 5, now)
+    assert not _is_stale({}, 5, now)
+    assert not _is_stale({"ts": now - 99 * day}, 0, now)
+
+
+def test_read_pace_sleep_is_capped(fb):
+    """Regression (live 2026-12-11): with [read_budget] median_gap_s=900 a
+    patrol sat in Readers._pace asleep between reads for most of 8.5
+    minutes while the fetch itself took 14 s (A/B measured). One pace
+    sleep is capped at PACE_SLEEP_CAP_S whatever the median says; a read
+    whose window already passed does not sleep at all."""
+    import time
+
+    from soc.core import config as config_mod, readers as readers_mod
+    from soc.core import state as state_mod
+
+    cfg = config_mod.load(fb.config, state=fb.state)
+    cfg.read_limits["median_gap_s"] = 900.0   # the fixture ships 0 (no pace)
+    st = state_mod.State(cfg.paths.db, tz=cfg.tz, platform=cfg.platform)
+    try:
+        slept = []
+        readers = readers_mod.Readers(cfg, st, sleep_fn=slept.append)
+        st.kv_set("read_next_at", time.time() + 900)
+        readers._pace()
+        assert slept and slept[0] <= readers_mod.PACE_SLEEP_CAP_S, slept
+        slept.clear()
+        st.kv_set("read_next_at", time.time() - 10)
+        readers._pace()
+        assert slept == [], slept
+    finally:
+        st.close()
+
+
 def test_health_reports_logged_in_profile_as_a_real_bool(tmp_path):
     h = _health_browser(tmp_path, logged_in=False).health()
     assert h["logged_in_profile"] is False

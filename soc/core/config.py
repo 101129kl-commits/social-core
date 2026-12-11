@@ -32,7 +32,7 @@ DEFAULT_READ = {"daily_cap": 120, "median_gap_s": 900.0, "gap_sigma": 0.7,
 DEFAULT_SCOUT = {"patrol_median_s": 1800.0, "gap_sigma": 0.7, "floor_s": 300.0,
                  "active_hours": "08:00-23:00", "inter_fetch_s": "20-75",
                  "max_new_events_per_fetch": 25, "reply_limit": 25,
-                 "ignore_authors": [], "replies": True}
+                 "ignore_authors": [], "replies": True, "max_age_days": 5}
 
 # M0.2 ⑤: the voice the output speaks. Empty means "follow the active platform
 # pack's own voice", which for Facebook is facebook's — so an unset value keeps every

@@ -280,7 +280,7 @@ def test_the_detail_carries_lists_and_the_pipeline(server, fb):
                                           "dry_run", "why"}
     assert d["persona_detail"].keys() >= {"id", "goal", "problems"}
     assert d["caps"].keys() >= {"budget_left_today", "daily_comment_cap",
-                                "total_daily_cap"}
+                                "total_daily_cap", "hourly_soft_cap"}
     assert isinstance(d["waiting"], dict)
     stages = {s["key"]: s for s in d["pipeline"]}
     assert set(stages) == {"briefing", "scope", "orders", "drafts", "queue",
