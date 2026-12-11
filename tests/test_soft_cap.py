@@ -418,3 +418,26 @@ def test_the_soft_state_payload_carries_every_key_in_every_answer(
     assert [a["answer"] for a in answers[:3]] == ["off", "under", "over"], \
         [a["answer"] for a in answers]
     assert answers[3]["answer"] == "unknown", answers[3]
+
+
+def test_send_budget_totals_exclude_read_spends(tmp_path):
+    """Regression (live 2026-12-11): send and read budgets share one spends
+    table, and the send budget's TOTAL counters (daily total + hourly soft
+    cap) counted kind="read" rows — a busy patrol hour parked due sends
+    behind its own reads. The send budget excludes "read"; the read budget
+    instance is unchanged."""
+    from soc.core.shared.pacing.budget import Budget
+
+    db = str(tmp_path / "budget.db")
+    send = Budget(db, "personal-1", daily_cap=40, hourly_soft_cap=2,
+                  exclude_kinds=("read",))
+    read = Budget(db, "personal-1", daily_cap=120)
+    now = time.time()
+    for _ in range(3):
+        assert read.try_consume(now, "read")
+    assert send.used_today(now) == 0
+    assert send.block_reason(now, "group_comment") == ""
+    assert send.try_consume(now, "group_comment")
+    assert send.try_consume(now, "group_comment")
+    # third send: hourly cap (2) reached by SENDS only, reads never counted
+    assert not send.try_consume(now, "group_comment")

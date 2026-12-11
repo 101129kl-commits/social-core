@@ -27,7 +27,7 @@ def _localdate(ts):
 
 class Budget:
     def __init__(self, db_path, identity, daily_cap=60, hourly_soft_cap=None,
-                 day_fn=None, caps=None, total_cap=None):
+                 day_fn=None, caps=None, total_cap=None, exclude_kinds=()):
         # a "day" is the operator's calendar day, not the host clock's. facebook
         # passes its configured [tz]; the default keeps the upstream behaviour
         # for anything that does not care. Rolling on the host clock while the
@@ -41,6 +41,12 @@ class Budget:
         self.total_cap = int(total_cap) if total_cap else self.daily_cap
         self.caps = _clean(caps)
         self.hourly_soft_cap = hourly_soft_cap
+        # Kinds this instance's TOTAL counters ignore. The send budget
+        # shares one spends table with the read budget, whose rows carry
+        # kind="read": without the exclusion, patrol reads ate the send
+        # daily/hourly allowances and parked due sends for tens of minutes
+        # (measured live 2026-12-11). Per-kind counts are unaffected.
+        self._exclude = tuple(str(k) for k in (exclude_kinds or ()))
         self._db = sqlite3.connect(db_path, timeout=30.0,
                                    isolation_level=None)
         self._db.execute("PRAGMA busy_timeout=30000")
@@ -54,14 +60,22 @@ class Budget:
         self._db.commit()
 
     # ---- counting ---------------------------------------------------------
+    def _kind_sql(self):
+        if not self._exclude:
+            return "", []
+        marks = ",".join("?" * len(self._exclude))
+        return f" AND kind NOT IN ({marks})", list(self._exclude)
+
     def used_today(self, now=None, kind=None):
-        """Spend rows for today. `kind=None` counts every kind together,
-        which is what the platform-wide total is measured against."""
+        """Spend rows for today. `kind=None` counts every non-excluded kind
+        together, which is what the platform-wide total is measured against."""
         now = now or time.time()
         if kind is None:
+            frag, params = self._kind_sql()
             return self._db.execute(
-                "SELECT COUNT(*) FROM spends WHERE identity=? AND day=?",
-                (self.identity, self.day_fn(now))).fetchone()[0]
+                f"SELECT COUNT(*) FROM spends WHERE identity=? AND day=?"
+                f"{frag}", (self.identity, self.day_fn(now), *params)
+            ).fetchone()[0]
         return self._db.execute(
             "SELECT COUNT(*) FROM spends WHERE identity=? AND day=? "
             "AND kind=?", (self.identity, self.day_fn(now),
@@ -131,9 +145,10 @@ class Budget:
         return True
 
     def _used_last_hour(self, now):
+        frag, params = self._kind_sql()
         return self._db.execute(
-            "SELECT COUNT(*) FROM spends WHERE identity=? AND ts>?",
-            (self.identity, now - 3600)).fetchone()[0]
+            f"SELECT COUNT(*) FROM spends WHERE identity=? AND ts>?"
+            f"{frag}", (self.identity, now - 3600, *params)).fetchone()[0]
 
 
 def _clean(caps):

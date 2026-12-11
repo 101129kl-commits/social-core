@@ -149,7 +149,8 @@ class Pacer:
                              daily_cap=int(self.limits.daily_comment_cap),
                              hourly_soft_cap=int(self.limits.hourly_soft_cap),
                              day_fn=lambda ts: day_str(ts, cfg.tz),
-                             caps=caps, total_cap=total)
+                             caps=caps, total_cap=total,
+                             exclude_kinds=("read",))
         self.window = ActiveWindow(hours=self.limits.active_hours,
                                    tz=cfg.tz,
                                    weekend_rest=bool(
