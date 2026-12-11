@@ -65,6 +65,7 @@ ACTIONS = {
     "scope list": {},
     "knowledge list": {},
     "research list": {},
+    "wind show": {},
 }
 
 

@@ -9,6 +9,10 @@ Order kinds (state.work_orders; one open order per (kind, event)):
   gen       write the comment (persona prompt is carried in the payload)
   notables  look a person up (research request; usually folded into triage)
   risk      react to a risk finding
+  wind      read the stock-topic heat board (soc/core/wind.py): the tool's
+            counts of discussion per declared symbol; the answer is the
+            brain's judgement, recorded and nothing else — like risk, it is
+            a global ticket (event_id NULL, one open, refreshed per scan)
 
 Answers close implicitly: doing the right thing closes the order, a refused
 gen answer reopens it with a softer frame (refusals.LADDER), and a rejected
@@ -26,7 +30,7 @@ from . import (briefing as briefing_mod, gate as gate_mod, humanize,
 from .providers.base import NeedsHuman, Target
 from .util import norm_name, trunc
 
-ORDER_KINDS = ("triage", "gen", "notables", "risk")
+ORDER_KINDS = ("triage", "gen", "notables", "risk", "wind")
 VERDICTS = ("ai_auto", "ai_notify", "manual", "skip")
 NOTABLE_STATUSES = ("notable", "public_person", "watch", "verified_normal")
 
@@ -172,6 +176,11 @@ def order_payload(st, cfg, order):
     elif kind == "risk":
         payload.setdefault("findings", [])
         payload.setdefault("answer_with", "--reason (what you did about it)")
+    elif kind == "wind":
+        # the payload IS the board: wind.py assembled the counts at scan
+        # time and stored them here, so a re-read stays audit-stable (the
+        # next scan refreshes it, nothing else does)
+        payload.setdefault("symbols", [])
     payload["order_id"] = order.get("id")
     payload["attempt"] = order.get("attempt") or 1
     payload["status"] = order.get("status")
@@ -189,7 +198,9 @@ def _answer_with(kind):
                       "rejected)",
             "gen": '--text "the comment"',   # noqa: Q000
             "notables": "--notable-status + --evidence",
-            "risk": "--reason (what you did about it)"}.get(kind, "")
+            "risk": "--reason (what you did about it)",
+            "wind": '--reason (your read of the counts; the core does '
+                    "nothing either way)"}.get(kind, "")
 
 
 def tasks(st, cfg, kind=None, limit=20):
@@ -255,6 +266,27 @@ def order_line(p, prompt=True):
         line += (f"\n      -> @PROG@ answer {oid} --reason \"what you did "
                  f"about it\" (or @PROG@ pause --reason \"...\" / "
                  f"@PROG@ resume)")
+        return line
+    if kind == "wind":
+        rows = p.get("symbols") or []
+        rising = [r for r in rows if r.get("rising")]
+        line = (f"[{oid}] WIND {p.get('day') or '?'} — {len(rising)} rising "
+                f"of {len(rows)} watched symbol(s), "
+                f"{p.get('scanned_rows', 0)} row(s) read")
+        for r in rows[:12]:
+            flag = " RISING" if r.get("rising") else ""
+            base = ("no baseline" if r.get("no_baseline")
+                    else f"baseline {r.get('baseline_mean')}x{r.get('ratio')}")
+            line += (f"\n      {r.get('symbol')}: {r.get('events_n')} 討論 "
+                     f"({r.get('comments_n')} 回應, {r.get('authors_n')} 作者)"
+                     f" · {base}{flag}")
+            if r.get("samples"):
+                line += f"\n        samples: " + " ".join(
+                    f"e{i}" for i in (r["samples"][:3]))
+        if p.get("unknown_ts"):
+            line += f"\n      {p['unknown_ts']} 列沒有時間戳記，未計入任何一日"
+        line += (f"\n      -> @PROG@ answer {oid} --reason \"你的判讀\" "
+                 f"(數字是工具算的；回答本身不發送任何東西)")
         return line
     return f"[{oid}] {kind.upper()} {p}"
 
@@ -338,6 +370,28 @@ def open_gen(st, cfg, event, verdict="ai_auto", notable_status=""):
     return oid, created
 
 
+def open_wind(st, cfg, payload):
+    """The heat board's job ticket, shaped exactly like observe.open_risk_order
+    (risk is the precedent for the non-event kind): at most one open at a
+    time, refreshed in place instead of stacked, mirrored only when first
+    opened. The refresh keeps it alive the same way risk's does — patrol's
+    expire_stale sweeps event_id-NULL orders older than [work] stale_claim_h,
+    and the per-scan reopen is what turns that sweep into a no-op for a
+    feature that is deliberately standing work."""
+    existing = [o for o in st.orders(kind="wind", status="open", limit=3)]
+    if existing:
+        st.reopen_order(existing[0]["id"], payload,
+                        int(existing[0].get("attempt") or 1), "")
+        return existing[0]["id"], False
+    oid, created = st.open_order("wind", None, payload)
+    if created:
+        mirror(cfg, "task_open", order_id=oid, kind="wind",
+               rising=[r.get("symbol") for r in
+                       (payload or {}).get("symbols") or []
+                       if r.get("rising")])
+    return oid, created
+
+
 # -------------------------------------------------------------------- answer
 def answer(st, cfg, writers, order_id, *, verdict=None, text=None,
            reason="", notable_status="", notable_category="",
@@ -389,6 +443,21 @@ def answer(st, cfg, writers, order_id, *, verdict=None, text=None,
                result=result[:200])
         return R(True, 0, f"risk order {order_id} closed",
                  {"result": result})
+    if kind == "wind":
+        # the answer is judgement, kept for the record: unlike triage it
+        # opens no gen order and enqueues nothing, because "this symbol is
+        # heating up" is not a comment to write — it is context the brain
+        # may act on through the normal triage/gate/pacer chain, later.
+        if not reason:
+            return R(False, 1, "a wind order needs --reason \"your read\" "
+                               "(numbers without a judgement are not an "
+                               "answer)")
+        st.answer_order(order_id, result=reason)
+        mirror(cfg, "task_done", order_id=order_id, kind="wind",
+               result=reason[:200])
+        return R(True, 0, f"wind order {order_id} closed (judgement "
+                          f"recorded; nothing was sent)",
+                 {"result": reason})
     return R(False, 1, f"unknown order kind {kind!r}")
 
 

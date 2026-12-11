@@ -502,6 +502,35 @@ weight = 1.0
 # summary_path = "text"
 
 
+# ---------------------------------------------------------------------- wind
+# 股票話題熱度監測（soc/core/wind.py，branch feature/market-wind）。預設關閉。
+# 開了之後每一輪（依 refresh_every_s 節流）會「重數已經抓回的貼文/留言」裡
+# 出現的 [[wind.symbol]]：每個符號每日計數（討論、留言、作者數），對比過去
+# baseline_days 天的自身基線；只有「量夠、倍數夠、作者不止一人」同時成立才標
+# 升溫，並開一張 wind 工作單讓外面的大腦判讀（數字的意義由回答決定，核心
+# 不會因升溫發送任何東西）。不抓網頁、不发消息、不做語意判斷。
+#
+# 股票辨識是純字串比對：符號本身加 aliases（簡稱、俗稱）都列出來才數得到；
+# 「統一」「開發金」這類與日常詞重疊的名稱，誤入的列會連同樣本 event id
+# 放進工作單，由判讀的人過濾 —— 這是刻意留給大腦的部分，不是工具的疏漏。
+# [wind]
+# enabled = false
+# refresh_every_s = 3600       # 掃描間隔；0 = 每輪都掃
+# lookback_days = 7            # 一次重數最近幾天（晚到的列會被補計）
+# baseline_days = 28           # 拿過去幾天的每日計數當基線
+# min_events = 3               # 當日至少幾則討論才可能被標升溫
+# min_ratio = 2.0              # 當日 >= ratio x (基線均值 + 1)
+# max_samples = 3              # 每個升溫符號帶幾個樣本 event id（trace eN 看原文）
+#
+# [[wind.symbol]]
+# symbol = "2330"
+# aliases = ["台積電", "臺積電", "tsmc"]
+#
+# [[wind.symbol]]
+# symbol = "2408"
+# aliases = ["南亞科"]
+
+
 # ------------------------------------------------------------------- rules
 # Declarative policy, in this one file: no DSL, no separate binary, no
 # daemon. Atoms (facebook/config.RULE_ATOMS):

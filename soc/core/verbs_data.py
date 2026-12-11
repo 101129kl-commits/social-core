@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 from . import (briefing, consent, doctor, knowledge, knobs, observe, packs,
-               research, upkeep)
+               research, upkeep, wind)
 from .config import load as load_config
 from .state import State
 from .util import die, fmt_table, human_ts, parse_ts, trunc
@@ -354,6 +354,103 @@ def cmd_briefing(app, a):
              "--- the prompt block drafts receive ---",
              snap["prompt"] or "(empty: briefing is off)"]
     _show(a, snap, *lines)
+    return 0
+
+
+def _wind_board_lines(cfg, board, scanned_rows=None, unknown_ts=None):
+    """Shared rendering of one heat board (scan result or open order):
+    counts, baseline comparison, sample ids a reader can `trace`. Numbers
+    only — no verdict words, because the verdict is the order's answer."""
+    w = cfg.wind
+    lines = [f"[wind] 已掃描 "
+             f"{scanned_rows if scanned_rows is not None else '?'} 列"
+             + (f"；{unknown_ts} 列無時間戳記未計入" if unknown_ts else ""),
+             f"升溫條件：當日 >= {w['min_events']} 討論 且 >= "
+             f"{w['min_ratio']}x(基線+1) 且 >= 2 位作者；基線 = 過去 "
+             f"{w['baseline_days']} 天的每日計數"]
+    rows = [{"symbol": r.get("symbol"), "今日": r.get("events_n"),
+             "回應": r.get("comments_n"), "作者": r.get("authors_n"),
+             "板": r.get("containers_n"),
+             "基線": ("無歷史" if r.get("no_baseline")
+                      else r.get("baseline_mean")),
+             "倍數": r.get("ratio"),
+             "升溫": "是" if r.get("rising") else ""}
+            for r in board]
+    lines.append(fmt_table(rows) if rows
+                 else "(沒有任何被聲明的 [[wind.symbol]])")
+    for r in board:
+        if r.get("rising") and r.get("samples"):
+            lines.append("  樣本: " + " ".join(f"e{i}"
+                                               for i in r["samples"][:3])
+                         + f"  (`@PROG@ trace e{r['samples'][0]}` 看原文)")
+    return lines
+
+
+def cmd_wind(app, a):
+    """The stock-topic heat board (`soc/core/wind.py`).
+
+    `scan` re-counts the stored rows now; `show` prints the current board —
+    the open wind order's payload when one exists, otherwise today's stored
+    observations without a verdict; `list` is the raw observation ledger.
+    Nothing here fetches, sends, or judges: the rising flag is arithmetic,
+    the meaning belongs to the wind order's answer.
+    """
+    cfg, st = app.cfg, app.st
+    w = cfg.wind
+    if a.action == "scan":
+        out = wind.scan_if_due(cfg, st, force=True)
+        lines = [f"[wind] enabled = {str(out.get('enabled')).lower()}"]
+        if out.get("skipped"):
+            lines.append(f"沒有掃描：{out['skipped']}")
+        if out.get("error"):
+            lines.append(f"FAILED: {out['error']}")
+        if out.get("scanned"):
+            lines += _wind_board_lines(cfg, out.get("board") or [],
+                                       out.get("scanned_rows"),
+                                       out.get("unknown_ts"))
+            if out.get("order_id"):
+                lines.append(f"wind 工作單 #{out['order_id']}"
+                             + ("（新開）" if out.get("order_created")
+                                else "（已刷新）"))
+        _show(a, out, *lines)
+        return 0 if not out.get("error") else 1
+    if a.action == "list":
+        days = int(a.days or 14)
+        since = wind._shift_day(st.today_str(), -max(1, days))
+        rows = st.wind_observations(symbol=a.symbol, since_day=since)
+        table = [{"day": r["day"], "symbol": r["symbol"],
+                  "events": r["events_n"], "comments": r["comments_n"],
+                  "authors": r["authors_n"], "containers": r["containers_n"]}
+                 for r in rows]
+        _show(a, {"rows": rows, "count": len(rows)},
+              f"[wind] {len(rows)} observation row(s) since {since}"
+              + (f" symbol={a.symbol!r}" if a.symbol else ""),
+              fmt_table(table) or "(empty: 還沒掃過，或 [wind] 沒開)")
+        return 0
+    # show: the board from the open order if there is one, else raw today
+    order = (st.orders(kind="wind", status="open", limit=1) or [None])[0]
+    payload = (order or {}).get("payload") or {}
+    board = payload.get("symbols") or []
+    if not board:
+        today = st.today_str()
+        board = [{"symbol": r["symbol"], "events_n": r["events_n"],
+                  "comments_n": r["comments_n"],
+                  "authors_n": r["authors_n"],
+                  "containers_n": r["containers_n"], "no_baseline": True,
+                  "samples": []}
+                 for r in st.wind_observations(since_day=today)]
+    last_scan = st.kv_float(wind.KV_SCAN_KEY, 0.0)
+    lines = [f"[wind] enabled = {str(w['enabled']).lower()}; 掃描間隔 "
+             f"{int(w['refresh_every_s'])}s; 聲明 {len(w['symbol'])} 個符號; "
+             f"回溯 {w['lookback_days']} 天",
+             "上次掃描: " + (human_ts(last_scan, cfg.tz) if last_scan
+                              else "never"),
+             (f"開着的 wind 工作單: #{order['id']}" if order
+              else "開着的 wind 工作單: 無（沒有升溫，或已有人回答）")]
+    lines += _wind_board_lines(cfg, board, payload.get("scanned_rows"),
+                               payload.get("unknown_ts"))
+    _show(a, {"enabled": w["enabled"], "order_id": (order or {}).get("id"),
+              "board": board, "last_scan_at": last_scan}, *lines)
     return 0
 
 
@@ -1044,6 +1141,19 @@ def register(sub, common):
     p.add_argument("--all", action="store_true",
                    help="ignore refresh_every_s and fetch every enabled source")
     bp.set_defaults(func=cmd_briefing)
+
+    wp = sub.add_parser("wind", parents=[common],
+                        help="股票話題熱度板：數已存的討論、對比每日基線、"
+                             "開 wind 工作單給大腦判讀（不抓不送）")
+    wsub = wp.add_subparsers(dest="action", required=True)
+    nsub(wsub, "show", help="當前的熱度板：升溫數字、基線對比、樣本 event id")
+    nsub(wsub, "scan", help="立即重數已存的列（無視 refresh_every_s；"
+                            "只計數，不讀平台不發送）")
+    p = nsub(wsub, "list", help="逐日觀察帳（wind_observations）")
+    p.add_argument("--symbol", default="", help="只看這個股票代號/名稱")
+    p.add_argument("--days", type=int, default=14,
+                   help="往回列幾天（預設 14）")
+    wp.set_defaults(func=cmd_wind)
 
     kp = sub.add_parser("knowledge", parents=[common],
                         help="durable tagged notes kept between rounds: add, "

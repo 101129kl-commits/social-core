@@ -87,6 +87,12 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_tag ON knowledge(tag);
 CREATE INDEX IF NOT EXISTS idx_knowledge_topic ON knowledge(topic);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_url ON knowledge(url)
   WHERE url != '';
+CREATE TABLE IF NOT EXISTS wind_observations(
+  symbol TEXT NOT NULL, day TEXT NOT NULL, events_n INTEGER DEFAULT 0,
+  comments_n INTEGER DEFAULT 0, authors_n INTEGER DEFAULT 0,
+  containers_n INTEGER DEFAULT 0, sample_json TEXT DEFAULT '[]',
+  scanned_at REAL DEFAULT 0, PRIMARY KEY(symbol, day));
+CREATE INDEX IF NOT EXISTS idx_wind_day ON wind_observations(day);
 """
 
 
@@ -641,6 +647,53 @@ class State:
         return {r[status_col]: r["n"] for r in
                 self._all(f"SELECT {status_col}, COUNT(*) n FROM {table} "
                           f"GROUP BY {status_col}")}
+
+    # ------------------------------------------------------- wind (heat watch)
+    def wind_events(self, ts_cut):
+        """Rows a wind scan may read: anything with text whose ts (or, for
+        rows whose platform never gave a ts, whose arrival) is inside the
+        window. ts<=0 rows are INCLUDED — scan_events keeps them out of the
+        daily buckets but counts them as unknown_ts, which is the same
+        honesty rule the process layers use for `ts_missing`."""
+        return self._all(
+            "SELECT id, kind, author_norm, text, ts, container_id FROM events"
+            " WHERE text IS NOT NULL AND text != '' AND "
+            "((ts > 0 AND ts >= ?) OR (ts <= 0 AND created_at >= ?)) "
+            "ORDER BY id", (float(ts_cut), float(ts_cut)))
+
+    def upsert_wind_obs(self, symbol, day, *, events_n, comments_n,
+                        authors_n, containers_n, samples=(), scanned_at=0.0):
+        """One symbol-day, rewritten in place (a re-scan of a recent day
+        replaces the older count: it read the same rows plus any that
+        arrived since). History is per DAY, not per scan — this is an
+        observation ledger, not an audit log."""
+        self._run(
+            "INSERT INTO wind_observations(symbol,day,events_n,comments_n,"
+            "authors_n,containers_n,sample_json,scanned_at) "
+            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(symbol,day) DO UPDATE SET "
+            "events_n=excluded.events_n, comments_n=excluded.comments_n, "
+            "authors_n=excluded.authors_n, containers_n=excluded.containers_n,"
+            " sample_json=excluded.sample_json, scanned_at=excluded.scanned_at",
+            (str(symbol), str(day), int(events_n), int(comments_n),
+             int(authors_n), int(containers_n),
+             json.dumps(list(samples)[:5]), float(scanned_at)))
+
+    def wind_observations(self, *, symbol="", since_day="", until_day="",
+                          limit=1000):
+        """The observation ledger, newest day first; the filters are exactly
+        what wind's baseline query and the dashboard table need."""
+        sql, args = "SELECT * FROM wind_observations WHERE 1=1", []
+        if symbol:
+            sql += " AND symbol=?"
+            args.append(str(symbol))
+        if since_day:
+            sql += " AND day>=?"
+            args.append(str(since_day))
+        if until_day:
+            sql += " AND day<=?"
+            args.append(str(until_day))
+        return self._all(sql + " ORDER BY day DESC, symbol LIMIT ?",
+                         (*args, int(limit)))
 
     # -------------------------------------------------------------- drafts
     def add_draft(self, event_id, text, gate, reasons, notify, status,

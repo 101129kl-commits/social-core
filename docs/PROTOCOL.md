@@ -22,17 +22,21 @@
    lognormal 計時器，抓取之間有抖動，還要通過活躍時段視窗。
 3. **對帳**：有事件但沒有工作單的補開。巡邏中途死掉或匯入的列
    不能在這裡無聲地永遠沒人讀。
-4. **過期**：超過 `[gate] reply_window_h` 的事件連同工作單一起關掉。
-5. **排水 (drain)**：pacer 送出到期的動作。沒有東西到期就**回傳**
+4. **熱度掃描 (wind)**（`[wind] enabled` 才跑，預設 off）：重數已存 events
+   裡 `[[wind.symbol]]` 的每日討論量，對比自身基線；有升溫就開（或刷新）
+   一張全域 `wind` 工作單。只讀本機 DB、失敗只記一筆，不影響這一輪；
+   排程節律與失敗契約比照 briefing。
+5. **過期**：超過 `[gate] reply_window_h` 的事件連同工作單一起關掉。
+6. **排水 (drain)**：pacer 送出到期的動作。沒有東西到期就**回傳**
    `waiting_for`，不在輪裡睡覺。
-6. **同步**：佇列結果折回草稿與事件。只有**成功的送出**才寫入 dedup 記憶。
-7. **風險與每日摘要**：risk 只列 findings，不會自己改上限或 resume。
+7. **同步**：佇列結果折回草稿與事件。只有**成功的送出**才寫入 dedup 記憶。
+8. **風險與每日摘要**：risk 只列 findings，不會自己改上限或 resume。
    摘要一天一次，附在輪次的 `digest` 欄位；`digest` 動詞只是再印一次，
    它不是工作單，等工作單的 agent 永遠不會轉達它。
-8. **通知**：寫進 state 後交給 notifier——`json` 只存待 agent 轉達、
+9. **通知**：寫進 state 後交給 notifier——`json` 只存待 agent 轉達、
    `stdout` 印出 `NOTIFY|` 行、`webhook` POST 到操作者宣告的端點並在 2xx
    時由 emit 自行 ack；在有人 `ack`（或 webhook 已送達）之前一直是 pending。
-9. **工作單**：這一輪的 payload 就是還沒回答的單子。
+10. **工作單**：這一輪的 payload 就是還沒回答的單子。
 
 背景的完整契約（來源格式、prompt 規則、失敗處理）在
 `docs/BRIEFING.md`；`briefing show` 印出的就是模型會看到的那一段。
@@ -43,8 +47,8 @@
 ## 2. 動詞
 
 頂層動詞的清單以 `--help` 為準（文件不複製一份，免得又漂）。原本 facebook 的
-動詞保留原義；後來增加了 `status-all`、`ledger`、`briefing`、`mode`、`serve`
-與 `knowledge`。`scope`、`persona`、`goal`、`notable`、`db`、`config`、
+動詞保留原義；後來增加了 `status-all`、`ledger`、`briefing`、`mode`、`serve`、
+`knowledge` 與 `wind`。`scope`、`persona`、`goal`、`notable`、`db`、`config`、
 `consent`、`briefing` 下面還有子命令。
 
 每天會用到的熱路徑只有五個：
@@ -191,7 +195,9 @@ argparse 自己印的 `--help` 吃不到 `%`（那是它自己的格式化字元
 
 ## 4. 工作單
 
-`triage` → `gen` 是主線；`notables`、`risk` 是旁支。同一個
+`triage` → `gen` 是主線；`notables`、`risk` 是旁支；`wind` 也是旁支，
+而且是**非事件型**的全域單（比照 `risk`：`event_id` 為 NULL、同一時間
+最多一張、每輪掃描刷新 payload 而不是疊單）。同一個
 `(kind, event_id)` 最多一張開著的單子，回答就關掉。`no`（拒絕草稿）
 會重開 `gen` 單，把操作者的原因當成改寫指示，並把 `attempt` 加一；
 UI 失敗超過 `[work] max_send_attempts` 之後，對象變成 `dropped`，
@@ -202,7 +208,10 @@ payload 帶 `order_id`、`order_kind`、`answer_with`；`gen` 另有當場
 render 出來的 `prompt`、`persona`、`goal`、`notable_status`，以及
 `briefing`（排程蒐集的背景區塊原文）與 `briefing_items`（來源、標題、
 年齡；不含 URL）。prompt 每次讀取都重新 render，所以批量回答中途改
-persona、goal 或背景，下一題就會看到。
+persona、goal 或背景，下一題就會看到。`wind` 單的 payload 是掃描當下的
+熱度板（`symbols`：每符號每日計數、基線、倍數、升溫旗標、樣本 event id），
+掃一次刷新一次、不逐讀重算；回答只要 `--reason` 記判讀，核心不因回答
+做任何事——要發文仍走 triage→gen→gate→pacer 正路。
 
 prompt 會大聲說出平台的名詞：「你看到一則 {post}（來自 {place}）」、
 「只輸出 {comment} 本身」。這些字由 `packs.nouns()` 回答，也就是由

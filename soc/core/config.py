@@ -90,6 +90,17 @@ DEFAULT_RESEARCH_ENDPOINTS = [
      "url": "https://html.duckduckgo.com/html/?q={q}", "token_env": ""},
 ]
 
+# Wind (soc/core/wind.py): the stock-topic heat watch. Off by default like
+# briefing — a fresh deployment must not start reading its own history for
+# stock talk nobody asked about. The symbols it watches are operator rows
+# ([[wind.symbol]]), because the core refuses to guess which four digits or
+# which company name a deployment means: 統一 without a declared alias list
+# is a convenience store as often as it is a ticker.
+DEFAULT_WIND = {"enabled": False, "refresh_every_s": 3600.0,
+                "lookback_days": 7, "baseline_days": 28,
+                "min_events": 3, "min_ratio": 2.0, "max_samples": 3,
+                "symbol": []}
+
 BRIEFING_SOURCE_KEYS = ("name", "kind", "url", "path", "weight", "enabled",
                         "items_path", "title_path", "url_path", "summary_path",
                         "published_path", "score_path", "format")
@@ -310,6 +321,65 @@ def _briefing_sources(raw):
     return out
 
 
+def _wind_symbols(raw):
+    """`[[wind.symbol]]` rows: one watched ticker + its aliases.
+
+    Deliberately NOT fuzzy: the loader checks the shape (a row is a table,
+    the symbol is non-empty, the symbol is unique — it is the row's id in
+    wind_observations, a duplicate would silently overwrite), and the
+    matching itself is wind.py's deterministic string work. Deciding whether
+    「統一」 in a given post means the ticker is the wind order's question.
+    """
+    rows = (raw or {}).get("symbol") or []
+    if isinstance(rows, dict):              # a lone table is one row
+        rows = [rows]
+    out, seen = [], set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ConfigError("[[wind.symbol]] rows must be tables "
+                              "(symbol = \"...\", aliases = [...])")
+        sym = str(row.get("symbol") or "").strip()
+        if not sym:
+            raise ConfigError("[[wind.symbol]] needs a symbol — the row "
+                              "watches something; say what")
+        if sym in seen:
+            raise ConfigError(
+                f"[[wind.symbol]] symbol {sym!r} is declared twice; the "
+                f"symbol is the row's id in wind_observations, so the "
+                f"second would overwrite the first")
+        seen.add(sym)
+        aliases = row.get("aliases") or []
+        if isinstance(aliases, str):
+            aliases = [a for a in aliases.split(",") if a.strip()]
+        aliases = [str(a).strip() for a in aliases if str(a).strip()]
+        out.append({"symbol": sym, "aliases": aliases})
+    return out
+
+
+def _wind_settings(raw):
+    """`[wind]` -> typed dials, refusing a typo or a string-of-a-number
+    (same rule as `[briefing]`/`[research]`: an untyped "2" that reached the
+    heat math as text would turn "double the baseline" into "always")."""
+    if raw is not None and not isinstance(raw, dict):
+        raise ConfigError("[wind] must be a table, not a scalar")
+    raw = dict(raw or {})
+    known = set(DEFAULT_WIND)
+    unknown = sorted(set(raw) - known)
+    if unknown:
+        raise ConfigError(f"[wind]: unknown key(s) {unknown} "
+                          f"(known: {sorted(known)})")
+    out = dict(DEFAULT_WIND)
+    out["enabled"] = _toml_bool(raw.get("enabled", out["enabled"]))
+    for key, integer, minimum in (
+            ("refresh_every_s", False, 0.0), ("lookback_days", True, 1),
+            ("baseline_days", True, 2), ("min_events", True, 1),
+            ("min_ratio", False, 1.0), ("max_samples", True, 1)):
+        out[key] = _briefing_number(key, raw.get(key, out[key]),
+                                    integer=integer, minimum=minimum)
+    out["symbol"] = _wind_symbols(raw)
+    return out
+
+
 def _research_settings(raw):
     """`[research]` -> typed dials.
 
@@ -492,6 +562,10 @@ class Config:
     # operator-declared search endpoints in the order they are tried.
     research: dict = field(default_factory=DEFAULT_RESEARCH.copy)
     research_endpoints: list = field(default_factory=list)
+    # Wind (soc/core/wind.py): the heat-watch dials, with the parsed
+    # [[wind.symbol]] rows living under ["symbol"] so one dict carries the
+    # whole feature (and `config explain wind.symbol` shows what was parsed).
+    wind: dict = field(default_factory=DEFAULT_WIND.copy)
     rules: list = field(default_factory=list)
 
     # ------------------------------------------------------------- bindings
@@ -820,6 +894,7 @@ def load(config=None, state=None, data=None, env=True):
     c.briefing_sources = _briefing_sources(raw.get("briefing"))
     c.research = _research_settings(raw.get("research"))
     c.research_endpoints = _research_endpoints(raw.get("research"), c.research)
+    c.wind = _wind_settings(raw.get("wind"))
     for r in raw.get("rule", []):
         when = r.get("when") or []
         if isinstance(when, str):

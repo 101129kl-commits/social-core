@@ -170,7 +170,10 @@ prompt 已經包含事件、container、notables 記錄、persona 與背景；�
 
 工作種類：`triage`（要不要回？`--verdict ai_auto|ai_notify|manual|skip`
 ＋`--reason`）、`gen`（寫文字：`--text`）、`notables`（這個人是誰：
-`--notable-status` ＋`--evidence`）、`risk`（你做了什麼：`--reason`）。
+`--notable-status` ＋`--evidence`）、`risk`（你做了什麼：`--reason`）、
+`wind`（股票話題熱度板：讀每符號的討論量/基線/升溫旗標，`--reason` 記
+你的判讀就好——數字的意義归你，核心不因回答發送任何東西；誤入的同名詞
+靠 payload 裡的樣本 event id `trace eN` 查原文）。
 
 **`gen` 工作單：角色帶入交給子代理。** 內容是「用 persona 的身分寫一則
 回覆」。如果環境允許子代理，就派一個去做角色帶入與草稿：給它 persona、

@@ -27,7 +27,7 @@ import time
 
 from . import account_mode
 from . import briefing, consent, dialect, flow, ledger, notify, observe, packs
-from . import result, upkeep, writers as writers_mod
+from . import result, upkeep, wind, writers as writers_mod
 from .config import load as load_config
 from .lock import LockHeld, acquire, release
 from .pacer import Pacer
@@ -218,6 +218,10 @@ class App:
         # an event with no job is a hole, not a detail: the patrol that found
         # it may have died halfway, or the row may predate this deployment
         out["reconciled"] = flow.reconcile(self.st, self.cfg)
+        # ---- wind (stock-topic heat watch) AFTER the patrol and the heal:
+        # it only reads what is already stored, so it wants this round's new
+        # rows in scope. Same never-fails-the-round contract as briefing.
+        out["wind"] = wind.scan_if_due(self.cfg, self.st)
         # A previous round killed mid-send leaves its action in RUNNING
         # forever without this sweep (due() only sees queued/retrying);
         # recover before draining so the queue can never wedge silently.

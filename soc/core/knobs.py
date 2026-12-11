@@ -27,7 +27,7 @@ from . import account_mode, packs, providers
 from .config import (DEFAULT_BRIEFING, DEFAULT_CONSENT, DEFAULT_DIGEST,
                      DEFAULT_GATE, DEFAULT_NOTIFY, DEFAULT_OUTPUT, DEFAULT_READ,
                      DEFAULT_RESEARCH, DEFAULT_RETENTION, DEFAULT_SCOUT,
-                     DEFAULT_WORK, READ_ALIAS)
+                     DEFAULT_WIND, DEFAULT_WORK, READ_ALIAS)
 from .shared.pacing.config import Limits
 
 # ---------------------------------------------------------------- types
@@ -66,6 +66,8 @@ STATE_MOD = "soc/core/state.py, soc/core/step.py"
 BRIEFING_MOD = "soc/core/briefing.py, soc/core/step.py, soc/core/flow.py"
 RESEARCH_MOD = ("soc/core/research.py, soc/core/verbs_data.py, "
                 "soc/core/knowledge.py")
+WIND_MOD = ("soc/core/wind.py, soc/core/step.py, soc/core/flow.py, "
+            "soc/core/state.py")
 PACKS_MOD = "soc/core/packs.py, soc/core/writers.py, soc/core/state.py"
 DIALECT_MOD = "soc/core/dialect.py, soc/core/cli.py"
 
@@ -581,6 +583,43 @@ TABLE = {
         "max_results": k(INT, "at most this many results stored per order",
                          False, RESEARCH_MOD, "results"),
     },
+    "wind": {
+        "enabled": k(BOOL, "on = each round may re-count the stored rows for "
+                           "the declared [[wind.symbol]] list and open a "
+                           "`wind` work order when a symbol's discussion "
+                           "heats up against its own baseline; off = nothing "
+                           "is counted and no order opens. Counts only — "
+                           "wind never sends", False, WIND_MOD),
+        "symbol": k(LIST, "the [[wind.symbol]] array of tables (symbol, "
+                          "aliases). Hand-edited in config.toml: one row's "
+                          "alias list is not expressible in `config set`. "
+                          "The tool matches these strings and nothing else — "
+                          "deciding whether a name in a post means the "
+                          "ticker is the wind order's question", False,
+                    WIND_MOD),
+        "refresh_every_s": k(SECONDS, "minimum seconds between two scans of "
+                                      "the stored rows; 0 = scan every round",
+                             False, WIND_MOD, "seconds"),
+        "lookback_days": k(INT, "how many days back one scan re-counts "
+                                "events for (recent days are recomputed as "
+                                "late rows arrive; older days are read from "
+                                "the stored observations)", False, WIND_MOD,
+                          "days"),
+        "baseline_days": k(INT, "days of stored daily counts a symbol's "
+                                "today is compared against; a symbol with "
+                                "no history is reported without a baseline, "
+                                "never flagged", False, WIND_MOD, "days"),
+        "min_events": k(INT, "a symbol needs at least this many matched "
+                             "posts+comments today before it may be called "
+                             "rising (a 100%-ratio from 1 post to 2 posts is "
+                             "noise)", False, WIND_MOD, "events"),
+        "min_ratio": k(FLOAT, "today's count must reach this multiple of "
+                              "(baseline mean + 1) to be called rising",
+                       False, WIND_MOD),
+        "max_samples": k(INT, "how many example event ids per symbol ride in "
+                              "the order payload (`@PROG@ trace e<id>` reads "
+                              "them)", False, WIND_MOD, "events"),
+    },
     "read": {p: k(PROVIDER, "which provider reads this purpose; no silent "
                             "fallback — if it cannot do the purpose, doctor "
                             "goes red", True, READERS_MOD)
@@ -678,6 +717,7 @@ def default_of(section, key):
                         ("work", DEFAULT_WORK), ("consent", DEFAULT_CONSENT),
                         ("briefing", DEFAULT_BRIEFING),
                         ("research", DEFAULT_RESEARCH),
+                        ("wind", DEFAULT_WIND),
                         ("retention", DEFAULT_RETENTION)):
         if sect == section and key in table:
             return table[key]
@@ -731,6 +771,7 @@ def allowed(section):
              "notify": DEFAULT_NOTIFY, "digest": DEFAULT_DIGEST,
              "work": DEFAULT_WORK, "consent": DEFAULT_CONSENT,
              "briefing": DEFAULT_BRIEFING, "research": DEFAULT_RESEARCH,
+             "wind": DEFAULT_WIND,
              "retention": DEFAULT_RETENTION}.get(section)
     if table is None:
         # A section the registry documents but which has no shipped default table,

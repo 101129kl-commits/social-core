@@ -743,6 +743,7 @@ function renderStructured(verb, data, box, answer) {
   if (verb === 'scope list') { renderScopeInto(box, d.scope || []); return true; }
   if (verb === 'knowledge list') return renderKnowledgeInto(box, d.rows || []);
   if (verb === 'research list') return renderResearchInto(box, d.orders || [], d);
+  if (verb === 'wind show') return renderWindShow(box, d);
   if (verb === 'briefing show') return renderBriefingShow(box, d);
   if (verb === 'briefing refresh') {
     const lines = [];
@@ -1099,6 +1100,45 @@ function renderResearchInto(box, rows, meta) {
   box.appendChild(wrap);
   return true;
 }
+function renderWindShow(box, d) {
+  box.textContent = '';
+  if (d.enabled === false) {
+    box.appendChild(el('div', 'warn', '[wind] enabled = false — 沒有在數任何話題'));
+  }
+  if (d.last_scan_at) {
+    box.appendChild(el('div', 'muted', '上次掃描: ' + fmtClock(d.last_scan_at)));
+  }
+  box.appendChild(el('div', 'muted', d.order_id
+    ? ('開着的 wind 工作單: #' + d.order_id)
+    : '開着的 wind 工作單: 無（沒有升溫，或已有人回答）'));
+  const rows = d.board || [];
+  if (!rows.length) {
+    box.appendChild(el('div', 'empty', '(沒有資料：聲明 [[wind.symbol]] 後跑 wind scan)'));
+    return true;
+  }
+  const wrap = el('div', 'tblwrap');
+  const tableEl = document.createElement('table'); tableEl.className = 'tbl';
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['symbol', '今日', '留言', '作者', '板', '基線', '倍數', '升溫']) hr.appendChild(el('th', null, h));
+  thead.appendChild(hr); tableEl.appendChild(thead);
+  const tbody = document.createElement('tbody');
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    tr.appendChild(el('td', null, r.symbol || ''));
+    tr.appendChild(el('td', null, String(r.events_n == null ? '?' : r.events_n)));
+    tr.appendChild(el('td', null, String(r.comments_n == null ? '?' : r.comments_n)));
+    tr.appendChild(el('td', null, String(r.authors_n == null ? '?' : r.authors_n)));
+    tr.appendChild(el('td', null, String(r.containers_n == null ? '?' : r.containers_n)));
+    tr.appendChild(el('td', 'muted', r.no_baseline ? '無歷史' : String(r.baseline_mean == null ? '?' : r.baseline_mean)));
+    tr.appendChild(el('td', null, r.ratio == null ? '—' : String(r.ratio)));
+    tr.appendChild(el('td', r.rising ? 'bad' : 'muted', r.rising ? 'RISING' : ''));
+    tbody.appendChild(tr);
+  }
+  tableEl.appendChild(tbody); wrap.appendChild(tableEl);
+  box.appendChild(wrap);
+  return true;
+}
 function renderBriefingShow(box, d) {
   box.textContent = '';
   const items = d.items || [];
@@ -1441,6 +1481,15 @@ function renderControls() {
   const rBox = el('div'); rBox.id = 'research-box'; rBox.style.marginTop = '10px';
   rBox.appendChild(el('div', 'empty', '—'));
   kn.appendChild(rBox);
+  kn.appendChild(el('h3', null, '股票話題熱度 (wind)'));
+  const wRow = el('div', 'row');
+  const wBtn = button('wind show', 'wind show', null, null, '數已存的討論：每符號計數與升溫標記');
+  wBtn.onclick = () => loadWindBox(wBtn);
+  wRow.appendChild(wBtn);
+  kn.appendChild(wRow);
+  const wBox = el('div'); wBox.id = 'wind-box'; wBox.style.marginTop = '10px';
+  wBox.appendChild(el('div', 'empty', '—'));
+  kn.appendChild(wBox);
   box.appendChild(kn);
 
   /* records pane */
@@ -1493,6 +1542,10 @@ async function loadResearchBox(btn) {
   const res = await act('research list', {}, {silent: true, btn: btn});
   if (res) renderResearchInto($('research-box'), (res.data || {}).orders || [], res.data || {});
 }
+async function loadWindBox(btn) {
+  const res = await act('wind show', {}, {silent: true, btn: btn});
+  if (res) renderWindShow($('wind-box'), res.data || {});
+}
 
 function switchTab(key) {
   activeTab = key;
@@ -1508,7 +1561,11 @@ function switchTab(key) {
   if (key === 'attention') loadTasks(false);
   if (key === 'knowledge' && !loadedOnce.knowledge) {
     loadedOnce.knowledge = true;
-    (async () => { await loadKnowledgeBox(null); await loadResearchBox(null); })();
+    (async () => {
+      await loadKnowledgeBox(null);
+      await loadResearchBox(null);
+      await loadWindBox(null);
+    })();
   }
 }
 
