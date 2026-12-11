@@ -252,6 +252,23 @@ def fetch_notifications(page, sel, rng, url, limit=25):
     items = collect_items(page, root, limit)
     recs = extract_cards(page, items, sel, "notif_text", "notif_author",
                          "notif_href", "notif_href", "notification")
+    # Normalize the unread marker FB prefixes notification text with
+    # ("未讀林佳澄在…提及你。"): left alone it lands in the author slot or
+    # splits one notification into two differently-keyed rows that dedup
+    # cannot collapse (measured live 2026-12-11: the same mention opened
+    # two triage orders, author "" and author "未讀"). The actor name is
+    # recoverable from the sentence itself.
+    for r in recs:
+        t = re.sub(r"^未讀\s*", "", r.get("text") or "")
+        a = (r.get("author") or "").strip()
+        if a in ("", "未讀", "已讀") or a.startswith("未讀"):
+            m = re.search(r"([^\s·，。]{2,24}?)在[^。]*?"
+                          r"(?:提及你|回覆了你的留言|回覆你的留言)", t)
+            if m:
+                a = re.sub(r"^(未讀|已讀)\s*", "", m.group(1)).strip()
+        r["text"] = t
+        if a:
+            r["author"] = a
     # The page shows ALL notification kinds; keep only reply/mention-like
     # rows (text hint, or a permalink carrying comment_id). Welcome /
     # friend-suggestion rows would otherwise become junk events in fbarmy.

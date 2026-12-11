@@ -223,6 +223,74 @@ def test_guard_page_calls_an_inline_login_wall_logged_out():
     guard_page(_GuardPage(url, login_form=False), NH, Bl)   # no raise
 
 
+class _FakeItemLocator(_FakeLocator):
+    def __init__(self, text):
+        self._text = text
+
+    def evaluate(self, js, timeout=None):
+        return self._text
+
+    def inner_text(self, timeout=None):
+        return self._text
+
+    def locator(self, sel):
+        return _FakeLocator()
+
+
+class _FakeRootLocator(_FakeLocator):
+    def __init__(self, items):
+        self._items = items
+
+    def count(self):
+        return len(self._items)
+
+    def nth(self, i):
+        return self._items[i]
+
+
+class _NotifPage(_FakePage):
+    def __init__(self, items):
+        super().__init__()
+        self._items = items
+
+    def locator(self, sel):
+        if sel == "div[role='listitem']:has(a[href])":
+            return _FakeRootLocator(self._items)
+        return _FakeLocator()
+
+
+def test_notifications_normalize_unread_marker_and_author():
+    """Regression (live 2026-12-11): one mention notification arrived as
+    two rows — author "" and author "未讀" — so dedup keyed them apart and
+    two triage orders opened for one reply. The unread prefix is stripped
+    and the actor recovered from the sentence, collapsing both shapes."""
+    import random
+
+    from soc.platforms.facebook.browser import fetcher
+
+    items = [
+        _FakeItemLocator("未讀林佳澄在 Social test101129 的 1 則留言中提及你。\n15分鐘"),
+        _FakeItemLocator("未讀\n林佳澄在 Social test101129 的 1 則留言中提及你。\n15分鐘"),
+    ]
+    # _FakeItemLocator.inner_text raises by design; give these items a
+    # working inner_text returning the same card text (navigate's guard
+    # and href heuristics do not call it on the item itself).
+    for it in items:
+        it.inner_text = lambda timeout=None, _t=it._text: _t
+    recs = fetcher.fetch_notifications(_NotifPage(items),
+                                       dict(fetcher.SD.DEFAULT_SELECTORS)
+                                       if hasattr(fetcher, "SD") else
+                                       {"fetch_notif_root":
+                                        "div[role='listitem']:has(a[href])"},
+                                       random.Random(1),
+                                       "https://www.facebook.com/notifications",
+                                       limit=25)
+    assert len(recs) == 2
+    assert [r["author"] for r in recs] == ["林佳澄", "林佳澄"]
+    assert recs[0]["text"] == recs[1]["text"]
+    assert not recs[0]["text"].startswith("未讀")
+
+
 def test_patrol_time_window():
     """[scout] max_age_days: rows older than the window are stale (skipped
     before storage); undated rows are kept, and 0 disables the cutoff."""
