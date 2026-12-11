@@ -223,9 +223,22 @@ def test_guard_page_calls_an_inline_login_wall_logged_out():
     guard_page(_GuardPage(url, login_form=False), NH, Bl)   # no raise
 
 
+class _FakeAnchors:
+    def __init__(self, hrefs):
+        self._hrefs = hrefs
+
+    def count(self):
+        return len(self._hrefs)
+
+    def nth(self, i):
+        href = self._hrefs[i]
+        return SimpleNamespace(get_attribute=lambda name, _h=href: _h)
+
+
 class _FakeItemLocator(_FakeLocator):
-    def __init__(self, text):
+    def __init__(self, text, anchors=None):
         self._text = text
+        self._anchors = anchors
 
     def evaluate(self, js, timeout=None):
         return self._text
@@ -234,6 +247,8 @@ class _FakeItemLocator(_FakeLocator):
         return self._text
 
     def locator(self, sel):
+        if sel == "a[href]" and self._anchors is not None:
+            return _FakeAnchors(self._anchors)
         return _FakeLocator()
 
 
@@ -289,6 +304,57 @@ def test_notifications_normalize_unread_marker_and_author():
     assert [r["author"] for r in recs] == ["林佳澄", "林佳澄"]
     assert recs[0]["text"] == recs[1]["text"]
     assert not recs[0]["text"].startswith("未讀")
+
+
+def test_notification_url_uses_comment_permalink():
+    """Notification rows link with ?post_id=&comment_id= (not /posts/<id>/);
+    the permalink markers must recognise that form or the reply event
+    arrives with no target URL to answer to (measured live 2026-12-11)."""
+    import random
+
+    from soc.platforms.facebook.browser import fetcher
+
+    href = ("https://www.facebook.com/groups/978383955135083/"
+            "?post_id=978384818468330&comment_id=978885888418223"
+            "&reply_comment_id=978911051749040&notif_id=1")
+    items = [_FakeItemLocator(
+        "未讀林佳澄在 Social test101129 的 1 則留言中提及你。\n15分鐘",
+        anchors=[href])]
+    recs = fetcher.fetch_notifications(
+        _NotifPage(items),
+        {"fetch_notif_root": "div[role='listitem']:has(a[href])"},
+        random.Random(1), "https://www.facebook.com/notifications",
+        limit=25)
+    assert len(recs) == 1
+    assert recs[0]["url"] == href
+    assert recs[0]["author"] == "林佳澄"
+
+
+def test_add_event_dedup_ignores_text_when_id_present(tmp_path):
+    """Identity-first dedup: same external_id with changed text (a comment
+    landed inside the post snapshot) is the SAME event — judged work must
+    not reopen. Different ids stay different events, and id-less rows
+    still key on text (the same-hand-twelve-pushes case)."""
+    from soc.core.state import State
+
+    st = State(str(tmp_path / "s.db"))
+    try:
+        row = {"kind": "post", "author": "甲", "text": "原始內文",
+               "external_id": "123",
+               "url": "https://www.facebook.com/groups/1/posts/123/"}
+        id1, c1 = st.add_event(dict(row))
+        id2, c2 = st.add_event({**row, "text": "原始內文（多了新留言）"})
+        assert c1 and not c2 and id1 == id2
+        id3, c3 = st.add_event({**row, "external_id": "124"})
+        assert c3 and id3 != id1
+        bare = {"kind": "comment", "author": "乙", "text": "嗨", "url": ""}
+        a1, _ = st.add_event(dict(bare))
+        a2, c_again = st.add_event(dict(bare))
+        a3, c_new = st.add_event({**bare, "text": "嗨again"})
+        assert a1 == a2 and not c_again
+        assert c_new and a3 != a1
+    finally:
+        st.close()
 
 
 def test_patrol_time_window():

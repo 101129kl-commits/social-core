@@ -439,9 +439,18 @@ class State:
         now = time.time()
         raw = f.get("raw") if isinstance(f.get("raw"), dict) else {}
         text = (f.get("text") or "").strip()
+        ident = f.get("external_id") or f.get("url") or ""
+        # Identity-first dedup (the scraper writer's dedup_key already works
+        # this way): when the row carries a stable id/url, the text must NOT
+        # join the key — a post's text changes whenever a comment lands
+        # inside it and a notification's age wording changes every patrol,
+        # both of which re-opened already-judged work as "new" events.
+        # Text joins the key only for id-less rows, where content is the
+        # only identity there is.
         dedup = "|".join((
-            f.get("kind") or "", f.get("external_id") or f.get("url") or "",
-            norm_name(f.get("author") or ""), text[:120]))
+            f.get("kind") or "", ident,
+            norm_name(f.get("author") or ""),
+            "" if ident else text[:120]))
         if not (text or f.get("url") or f.get("external_id")):
             return 0, False
         try:

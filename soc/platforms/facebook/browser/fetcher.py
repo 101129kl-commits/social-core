@@ -45,7 +45,11 @@ FIELD_KEYS = {
 }
 
 PERMALINK_MARKERS = ("/posts/", "/posts/10", "/p/", "/photos/", "/videos/",
-                     "/notes/", "story_fbid=", "href_composer")
+                     "/notes/", "story_fbid=", "href_composer",
+                     # group/notification links take the ?post_id=&comment_id=
+                     # form instead of /posts/<id>/ (measured live on
+                     # /notifications, 2026-12-11)
+                     "post_id=", "comment_id=")
 
 
 def split_card_text(text):
