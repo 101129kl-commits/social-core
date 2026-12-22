@@ -154,8 +154,8 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 | M5 | skill 與文件 | 已重寫為可讀文件 |
 | M6 | Facebook scraper 合併、帳號模式 A/C、Threads pack、三平台 read/write/process 分層 | 完成（瀏覽器行為待實機） |
 | M6.1 | 排程背景簡報：RSS / JSON / 本機筆記、每來源節奏、prompt 區塊、`briefing show|refresh`、`doctor` 四態 | 完成 |
-| M7.1 | campaign 層第一步：定義檔、共用 DB、`soc campaign new/show/status/phase`、發文引用、階段經同意快照重新對齊（設計契約見 `docs/PLAN-army.md`） | 完成（分支 `army-stock-narrative`） |
-| M7.0 | `soc campaign screen`：價量快照的確定性目標篩選（四個門檻帶＋易動×不顯眼分數＋槓桿排序） | 完成（分支 `army-stock-narrative`） |
+| M7.1 | campaign 層第一步：定義檔、共用 DB、`soc campaign` 的 new/show/status/phase 四個動詞、發文引用、階段經同意快照重新對齊（設計契約見 `docs/PLAN-army.md`） | 完成（分支 `army-stock-narrative`） |
+| M7.0 | `soc campaign screen`：價量快照的確定性目標篩選——四條門檻帶、「易動」與「不顯眼」兩個分數、槓桿排序 | 完成（分支 `army-stock-narrative`） |
 
 今日實測：571 項離線檢查全綠；本樹範例設定上 Facebook 28 項 doctor 檢查、
 PTT 28 項、Threads 27 項（含 `briefing` 與 `campaign`）；

@@ -21,17 +21,17 @@ thesis = """
 # 是紅線也可能不是，所以詞表跟著轄區走（ARMY-EVIDENCE F6）。
 jurisdiction = "tw"
 
-# 交易日誌檔路徑：價量快照由人或外部工具以 JSON 餵入（briefing 式
-# 檔案來源，不新增網路端點）。M7.0 的篩選器、M7.4 的
-# campaign.near_trade 與 M7.5 的歸因都讀這個。
-# 相對路徑以 repo 根為底；絕對路徑直接用。
-# 檔案形狀：JSON 陣列（或 {"rows": [...]}），每列一檔：
+# 交易日誌檔路徑：價量快照由人或外部工具以 JSON 格式餵入（briefing 式的
+# 檔案來源，不新增網路端點）。M7.0 的篩選器、M7.4 的 campaign.near_trade
+# 與 M7.5 的歸因都讀這個檔案。相對路徑以 repo 根為底，絕對路徑直接使用。
+# 檔案是 JSON 陣列（或是含有 "rows" 鍵的物件），每一列代表一档股票：
 #   {"ticker": "2330", "name": "台積電", "price": 1200,
 #    "float_ratio": 0.053, "avg_turnover": 2500000000,
 #    "baseline_posts_day": 300}
-# 必填：ticker、price、float_ratio（流通比 0–1）、avg_turnover（日均
-# 成交額）、baseline_posts_day（每日討論量基線）；name 選填。缺欄位的
-# 列會被跳過並点名，不會猜。
+# 必填欄位：ticker、price、float_ratio（流通比，0 到 1 之間）、
+# avg_turnover（日均成交額）、baseline_posts_day（每日討論量基線）；
+# name 選填。缺少必填欄位的列會被篩選器跳過，而且會點名是那一列缺了
+# 哪個欄位；篩選器不會自行補上數值。
 journal_path = "state/trades.json"
 
 # 紅線詞：M7.4 的 campaign.redline atom 拿它們檢查草稿。

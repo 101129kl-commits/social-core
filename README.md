@@ -97,7 +97,7 @@ tools/               搬遷與節奏定價用的腳本
 | M4 | mastodon 骨架 pack，證明新增平台不必改核心 | 2026-12-09 依指示移除 |
 | M5 | skill 與文件 | 已重寫為可讀的繁體中文文件 |
 | M6 | 合併 pySocialMediaScrapper 的 Facebook 讀取引擎；Facebook 帳號模式 A/C；Threads pack；三平台 read/write/process 分層 | 完成（瀏覽器行為仍待實機） |
-| M7 | campaign 層：N 個部署共享敘事、節奏與歸因（網軍矩陣） | M7.0、M7.1 完成（定義＋共用 DB＋五動詞＋確定性篩選）；其餘見 `docs/PLAN-army.md` |
+| M7 | campaign 層：N 個部署共享敘事、節奏與歸因（網軍矩陣） | M7.0 與 M7.1 完成（campaign 定義、共用 DB、五個動詞、確定性目標篩選）；其餘見 `docs/PLAN-army.md` |
 
 今日實測：`pytest -q` 為 **571 通過、0 失敗**（共 574 項；3 項跳過：它們需要只在
 合併工作區才有的備份／樣本檔）；`python -m soc.core doctor` 在本樹的範例
