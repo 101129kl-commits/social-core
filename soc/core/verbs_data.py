@@ -19,8 +19,8 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import (briefing, consent, doctor, knowledge, knobs, observe, packs,
-               research, upkeep)
+from . import (briefing, campaign, consent, doctor, knowledge, knobs, observe,
+               packs, research, upkeep)
 from .config import load as load_config
 from .state import State
 from .util import die, fmt_table, human_ts, parse_ts, trunc
@@ -476,6 +476,141 @@ def cmd_research(app, a):
     _show(a, out, f"[research] queue at {out['path']}"
           + (f"  PROBLEM: {out['problem']}" if out["problem"] else ""),
           fmt_table(table) or "(empty)")
+    return 0
+
+
+def cmd_campaign(app, a):
+    """The shared campaign layer: join, read, move the phase.
+
+    `new` writes a definition from the template and declares this
+    deployment in it; `show` prints one definition with its phase and
+    history (and lists what exists when nothing is declared); `status` is
+    the machine-wide view over the shared db — each deployment's last post
+    time and reference count; `phase` is the human-typed move that writes
+    the phase history. The phase rides in the consent snapshot, so every
+    deployment that declared it re-arms its dry run on its next round —
+    the same path a persona or goal change takes (PLAN-army §3).
+    """
+    act = a.action
+    if act == "new":
+        try:
+            cid = campaign.check_id(a.id)
+        except campaign.CampaignError as e:
+            die(str(e), 1, reason="usage_argument")
+        target_dir = (Path(app.cfg.paths.repo) / "data" / "campaigns"
+                      if a.repo else Path(app.cfg.paths.state) / "campaigns")
+        target = target_dir / f"{cid}.toml"
+        if target.exists():
+            die(f"campaign definition {target} already exists", 1,
+                reason="precondition")
+        template = campaign.template_path(app.cfg)
+        if not template.exists():
+            die(f"campaign template not found ({template})", 1,
+                reason="precondition")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(template.read_text(encoding="utf-8"),
+                          encoding="utf-8")
+        app.cfg.update_local("campaign", "id", cid)
+        script = campaign.phase_script(app.cfg, cid)
+        state = campaign.get_state(cid)
+        phase = str((state or {}).get("phase") or "")
+        if state is None:
+            try:
+                phase = campaign.set_phase(app.cfg, cid, script[0],
+                                           note="campaign created")["phase"]
+            except campaign.CampaignError as e:
+                die(str(e), 1, reason="precondition")
+        _show(a, {"id": cid, "definition": str(target),
+                  "declared": "local.toml [campaign] id", "phase": phase,
+                  "script": list(script)},
+              f"campaign {cid!r} created: {target}",
+              "this deployment declared in it ([campaign] id -> local.toml)",
+              f"phase: {phase or '(not entered)'} — fill in the definition, "
+              f"then `soc campaign phase ...` to move it")
+        return 0
+    if act == "show":
+        cid = str(a.id or "").strip() or campaign.declared_id(app.cfg)
+        rows = campaign.list_definitions(app.cfg)
+        if not cid:
+            table = [{"id": r["id"], "ticker": r["ticker"],
+                      "thesis": trunc(r["thesis"], 40),
+                      "problems": "; ".join(r["problems"])} for r in rows]
+            _show(a, {"definitions": rows},
+                  "campaign definitions this machine can see"
+                  + (" (none declared: join one with `soc campaign new <id>`)"
+                     if not rows else
+                     " (none declared — `soc campaign show <id>` to read "
+                     "one)"),
+                  fmt_table(table) or "(empty)")
+            return 0
+        path, data, problems = campaign.resolve_definition(app.cfg, cid)
+        if not path:
+            die(f"no campaign definition {cid!r} (visible: "
+                f"{', '.join(r['id'] for r in rows) or 'none'})", 1,
+                reason="precondition")
+        state = campaign.get_state(cid) or {}
+        hist = campaign.history(cid)
+        lines = [f"campaign {cid}: {path}"]
+        if problems:
+            lines.append(f"  BROKEN: {'; '.join(problems)}")
+        lines.append(f"  ticker: {data.get('ticker') or '-'}   "
+                     f"jurisdiction: {data.get('jurisdiction') or '-'}")
+        lines.append(f"  thesis: "
+                     f"{str(data.get('thesis') or '').strip()[:120]}")
+        phase = str(state.get("phase") or "")
+        if phase:
+            lines.append(f"  phase: {phase} since "
+                         + human_ts(float(state.get("entered_at") or 0),
+                                    app.cfg.tz)[:16])
+        else:
+            lines.append("  phase: (not entered — `soc campaign phase "
+                         "<name>` to start)")
+        for h in hist[:5]:
+            lines.append(f"    {human_ts(h['entered_at'], app.cfg.tz)[:16]}"
+                         f"  {h['phase']}  by {trunc(h['said_by'], 30)}"
+                         + (f"  {h['note']}" if h["note"] else ""))
+        _show(a, {"id": cid, "definition": data, "path": path,
+                  "problems": problems, "state": state, "history": hist},
+              *lines)
+        return 0
+    if act == "status":
+        out = campaign.status()
+        lines = [f"[campaign] shared state at {out['path']}"
+                 + (f"  PROBLEM: {out['problem']}" if out["problem"] else "")]
+        table = []
+        for c in out["campaigns"]:
+            last = max((float(d["last_post_at"] or 0)
+                        for d in c["deployments"]), default=0.0)
+            lines.append(
+                f"  {c['id']}: phase {c['phase'] or '(not entered)'} since "
+                f"{human_ts(c['entered_at'], app.cfg.tz)[:16]}, "
+                f"{c['refs']} reference(s) from "
+                f"{len(c['deployments'])} deployment(s)")
+            for d in c["deployments"]:
+                lines.append(
+                    f"    {trunc(d['deployment'], 40)}"
+                    f" [{d['platform'] or '-'}/{d['identity'] or '-'}]: "
+                    f"{d['refs']} post(s), last "
+                    f"{human_ts(d['last_post_at'], app.cfg.tz)[:16]}")
+            table.append({"campaign": c["id"], "phase": c["phase"] or "-",
+                          "refs": c["refs"],
+                          "deployments": len(c["deployments"]),
+                          "last_post": (human_ts(last, app.cfg.tz)[:16]
+                                        if last else "-")})
+        _show(a, out, *lines, fmt_table(table) or "(no campaign has entered)")
+        return 0
+    cid = campaign.declared_id(app.cfg)
+    if not cid:
+        die("this deployment declares no campaign: set [campaign] id or "
+            "run `soc campaign new <id>`", 1, reason="precondition")
+    try:
+        out = campaign.set_phase(app.cfg, cid, a.name, note=a.note)
+    except campaign.CampaignError as e:
+        die(str(e), 1, reason="usage_argument")
+    _show(a, out,
+          f"campaign {cid!r}: {out['before'] or '(none)'} -> {out['phase']}",
+          "every deployment that declared it re-arms its dry run on its next "
+          "round (the phase rides in the consent snapshot, like persona)")
     return 0
 
 
@@ -1102,6 +1237,32 @@ def register(sub, common):
                                   "orders")
     p.add_argument("id", type=int)
     rp.set_defaults(func=cmd_research)
+
+    mp = sub.add_parser("campaign", parents=[common],
+                        help="the shared campaign layer: one narrative across "
+                             "N deployments — definitions in data/campaigns/, "
+                             "phase and post references in the shared "
+                             "campaign db")
+    msub = mp.add_subparsers(dest="action", required=True)
+    p = nsub(msub, "new", help="create a campaign definition from the "
+                               "template and declare this deployment in it")
+    p.add_argument("id")
+    p.add_argument("--repo", action="store_true",
+                   help="write the definition into the repo's data/campaigns "
+                        "instead of this deployment's state/campaigns")
+    p = nsub(msub, "show", help="one definition with its phase and history "
+                                "(no id: what this deployment declares, or "
+                                "what exists)")
+    p.add_argument("id", nargs="?", default="")
+    p = nsub(msub, "status", help="machine-wide: each campaign's phase and "
+                                  "each deployment's last post time and "
+                                  "reference count")
+    p = nsub(msub, "phase", help="move the campaign to a phase (human-typed; "
+                                 "deployments re-arm dry run next round)")
+    p.add_argument("name", help="one of the campaign's script phases")
+    p.add_argument("--note", default="", help="why, in your words (goes into "
+                                              "the phase history)")
+    mp.set_defaults(func=cmd_campaign)
 
     cp = sub.add_parser("config", parents=[common], help="read, change and "
                         "explain settings through the knob registry "

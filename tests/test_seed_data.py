@@ -28,6 +28,16 @@ def test_packaged_seed_matches_the_repo_data():
         want = (ROOT / "data" / "presets" / name).read_bytes()
         got = (packaged_seed("presets") / name).read_bytes()
         assert got == want, f"presets/{name} drifted from data/presets/"
+    # the campaign template ships the same way (M7.1): a wheel install has
+    # no repo data/ folder, and `soc campaign new` needs the template to
+    # write a definition from
+    repo_campaigns = {p.name for p in (ROOT / "data" / "campaigns").glob("*.toml")}
+    packaged = {p.name for p in packaged_seed("campaigns").glob("*.toml")}
+    assert packaged == repo_campaigns, (packaged ^ repo_campaigns)
+    for name in sorted(repo_campaigns):
+        want = (ROOT / "data" / "campaigns" / name).read_bytes()
+        got = (packaged_seed("campaigns") / name).read_bytes()
+        assert got == want, f"campaigns/{name} drifted from data/campaigns/"
 
 
 def test_paths_fall_back_to_the_packaged_seed(tmp_path):

@@ -26,7 +26,8 @@ it holds the lock the whole time, so `facebook step` refuses to run alongside it
 import time
 
 from . import account_mode
-from . import briefing, consent, dialect, flow, ledger, notify, observe, packs
+from . import briefing, campaign, consent, dialect, flow, ledger, notify
+from . import observe, packs
 from . import result, upkeep, writers as writers_mod
 from .config import load as load_config
 from .lock import LockHeld, acquire, release
@@ -225,6 +226,13 @@ class App:
         out["drain"] = (self.pacer.drain(max_actions=max_actions) if drain
                         else {"skipped": [{"why": "--no-drain"}]})
         out["sync"] = self.pacer.sync()
+        # campaign layer (M7.1): reference this deployment's sent posts in
+        # the shared campaign db — references only, never text (law 5). Only
+        # when this deployment declares a campaign, so a plain deployment's
+        # round grows no new key. A campaign db that cannot be opened is a
+        # line in the record, never a failed round.
+        if campaign.declared_id(self.cfg):
+            out["campaign"] = campaign.record_sends(self.cfg, self.st)
         if risk:
             items = self.findings()
             out["findings"] = items

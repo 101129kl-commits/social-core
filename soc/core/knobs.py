@@ -24,10 +24,11 @@ import re
 from dataclasses import MISSING, fields as dc_fields
 
 from . import account_mode, packs, providers
-from .config import (DEFAULT_BRIEFING, DEFAULT_CONSENT, DEFAULT_DIGEST,
-                     DEFAULT_GATE, DEFAULT_NOTIFY, DEFAULT_OUTPUT, DEFAULT_READ,
-                     DEFAULT_RESEARCH, DEFAULT_RETENTION, DEFAULT_SCOUT,
-                     DEFAULT_WORK, READ_ALIAS)
+from .config import (DEFAULT_BRIEFING, DEFAULT_CAMPAIGN, DEFAULT_CONSENT,
+                     DEFAULT_DIGEST, DEFAULT_GATE, DEFAULT_NOTIFY,
+                     DEFAULT_OUTPUT, DEFAULT_READ, DEFAULT_RESEARCH,
+                     DEFAULT_RETENTION, DEFAULT_SCOUT, DEFAULT_WORK,
+                     READ_ALIAS)
 from .shared.pacing.config import Limits
 
 # ---------------------------------------------------------------- types
@@ -66,6 +67,8 @@ STATE_MOD = "soc/core/state.py, soc/core/step.py"
 BRIEFING_MOD = "soc/core/briefing.py, soc/core/step.py, soc/core/flow.py"
 RESEARCH_MOD = ("soc/core/research.py, soc/core/verbs_data.py, "
                 "soc/core/knowledge.py")
+CAMPAIGN_MOD = ("soc/core/campaign.py, soc/core/verbs_data.py, "
+                "soc/core/consent.py, soc/core/step.py")
 PACKS_MOD = "soc/core/packs.py, soc/core/writers.py, soc/core/state.py"
 DIALECT_MOD = "soc/core/dialect.py, soc/core/cli.py"
 
@@ -581,6 +584,20 @@ TABLE = {
         "max_results": k(INT, "at most this many results stored per order",
                          False, RESEARCH_MOD, "results"),
     },
+    "campaign": {
+        # which shared narrative this deployment speaks under. Non-guarded:
+        # it changes the background drafts are written in, not what may go
+        # out. The phase moves that re-arm the dry run are not this knob —
+        # they ride in the consent snapshot as state keys, like persona.
+        "id": k(STR, "the campaign this deployment speaks under: a definition "
+                     "file in data/campaigns/<id>.toml (or this deployment's "
+                     "state/campaigns/). Declaring it puts this deployment's "
+                     "sent posts into the shared campaign db as references "
+                     "only (never text), and a `soc campaign phase` move "
+                     "re-arms the dry run on the next round like a persona "
+                     "change. Empty = no campaign",
+                 False, CAMPAIGN_MOD),
+    },
     "read": {p: k(PROVIDER, "which provider reads this purpose; no silent "
                             "fallback — if it cannot do the purpose, doctor "
                             "goes red", True, READERS_MOD)
@@ -678,7 +695,8 @@ def default_of(section, key):
                         ("work", DEFAULT_WORK), ("consent", DEFAULT_CONSENT),
                         ("briefing", DEFAULT_BRIEFING),
                         ("research", DEFAULT_RESEARCH),
-                        ("retention", DEFAULT_RETENTION)):
+                        ("retention", DEFAULT_RETENTION),
+                        ("campaign", DEFAULT_CAMPAIGN)):
         if sect == section and key in table:
             return table[key]
     if section == "platform":
@@ -731,7 +749,8 @@ def allowed(section):
              "notify": DEFAULT_NOTIFY, "digest": DEFAULT_DIGEST,
              "work": DEFAULT_WORK, "consent": DEFAULT_CONSENT,
              "briefing": DEFAULT_BRIEFING, "research": DEFAULT_RESEARCH,
-             "retention": DEFAULT_RETENTION}.get(section)
+             "retention": DEFAULT_RETENTION,
+             "campaign": DEFAULT_CAMPAIGN}.get(section)
     if table is None:
         # A section the registry documents but which has no shipped default table,
         # because its values live on the loaded Config rather than in a DEFAULT

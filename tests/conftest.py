@@ -162,6 +162,26 @@ def shared_personas_off_the_machine(tmp_path_factory):
 
 
 @pytest.fixture(scope="module", autouse=True)
+def shared_campaign_off_the_machine(tmp_path_factory):
+    """The same fence for the shared campaign state as for the ledger.
+
+    A deployment that declares `[campaign] id` records its sent posts as
+    references in `~/.soc/campaign.db` on every round; left alone, a suite
+    run would leave rows in the operator's real shared file, and their own
+    `soc campaign status` would then report deployments they ran once in a
+    test. Same two-step rule as the ledger, so the same fence shape.
+    """
+    was = os.environ.get("SOC_CAMPAIGN")
+    os.environ["SOC_CAMPAIGN"] = str(
+        tmp_path_factory.mktemp("shared-campaign") / "campaign.db")
+    yield
+    if was is None:
+        os.environ.pop("SOC_CAMPAIGN", None)
+    else:
+        os.environ["SOC_CAMPAIGN"] = was
+
+
+@pytest.fixture(scope="module", autouse=True)
 def fake_clock():
     """One pacer clock per test module, installed where the queue is decided.
 

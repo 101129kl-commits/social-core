@@ -81,7 +81,7 @@ include = ["soc*"]
 # that serves them (soc/core/dashboard.py loads the page by path; paths.py
 # falls back to seed_data when a wheel install has no repo data/ folder).
 "soc.core" = ["dashboard_page.html", "seed_data/*.csv", "seed_data/*.txt",
-              "seed_data/presets/*.toml"]
+              "seed_data/presets/*.toml", "seed_data/campaigns/*.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -502,6 +502,19 @@ weight = 1.0
 # summary_path = "text"
 
 
+# ------------------------------------------------------------------ campaign
+# The shared campaign layer (soc/core/campaign.py): one narrative across N
+# deployments. `soc campaign new <id>` writes a definition from
+# data/campaigns/_template.toml and sets this line for you; the phase and
+# the post references live in the shared campaign db (~/.soc/campaign.db,
+# or $SOC_CAMPAIGN), never in this file. Non-guarded: declaring a campaign
+# changes the background drafts are written in, not what may go out — but a
+# `soc campaign phase ...` move re-arms every deployment's dry run on its
+# next round, like a persona change (docs/PLAN-army.md §3).
+# [campaign]
+# id = ""                    # the definition's file name without .toml
+
+
 # ------------------------------------------------------------------- rules
 # Declarative policy, in this one file: no DSL, no separate binary, no
 # daemon. Atoms (facebook/config.RULE_ATOMS):

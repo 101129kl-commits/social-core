@@ -13,7 +13,8 @@ from pathlib import Path
 
 import time
 
-from . import account_mode, atoms, briefing, dialect, packs, providers
+from . import account_mode, atoms, briefing, campaign, dialect, packs
+from . import providers
 from .lock import holder
 
 
@@ -252,6 +253,17 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
               row["warnings"], row["notes"])
     except Exception as e:
         check("briefing", False, f"cannot read: {e}", [str(e)])
+
+    # ---- the shared campaign layer (M7.1) -----------------------------------
+    # Same four states as briefing: off is honest and green, a declared
+    # campaign whose definition is missing or broken is red, and a campaign
+    # that is declared but has not entered a phase is a warning.
+    try:
+        row = campaign.doctor_row(cfg, st)
+        check(row["name"], row["ok"], row["detail"], row["problems"],
+              row["warnings"], row["notes"])
+    except Exception as e:
+        check("campaign", False, f"cannot read: {e}", [str(e)])
 
     # ---- provider bindings + capabilities ---------------------------------
     readers = readers or None

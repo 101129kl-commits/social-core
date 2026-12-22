@@ -90,6 +90,13 @@ DEFAULT_RESEARCH_ENDPOINTS = [
      "url": "https://html.duckduckgo.com/html/?q={q}", "token_env": ""},
 ]
 
+# Campaign layer (soc/core/campaign.py): the shared narrative this
+# deployment speaks under ("" = none declared). Non-guarded: it changes the
+# background drafts are written in, not what may go out; the phase moves
+# that re-arm the dry run ride in the consent snapshot as state keys, like
+# persona does.
+DEFAULT_CAMPAIGN = {"id": ""}
+
 BRIEFING_SOURCE_KEYS = ("name", "kind", "url", "path", "weight", "enabled",
                         "items_path", "title_path", "url_path", "summary_path",
                         "published_path", "score_path", "format")
@@ -492,6 +499,9 @@ class Config:
     # operator-declared search endpoints in the order they are tried.
     research: dict = field(default_factory=DEFAULT_RESEARCH.copy)
     research_endpoints: list = field(default_factory=list)
+    # Campaign layer (soc/core/campaign.py): the shared narrative this
+    # deployment speaks under ("" = none declared).
+    campaign: dict = field(default_factory=DEFAULT_CAMPAIGN.copy)
     rules: list = field(default_factory=list)
 
     # ------------------------------------------------------------- bindings
@@ -820,6 +830,7 @@ def load(config=None, state=None, data=None, env=True):
     c.briefing_sources = _briefing_sources(raw.get("briefing"))
     c.research = _research_settings(raw.get("research"))
     c.research_endpoints = _research_endpoints(raw.get("research"), c.research)
+    c.campaign = _merge(DEFAULT_CAMPAIGN, raw.get("campaign"))
     for r in raw.get("rule", []):
         when = r.get("when") or []
         if isinstance(when, str):

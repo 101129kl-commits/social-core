@@ -1,6 +1,8 @@
 # 計畫 v3.5：campaign 層——把發聲管線變成一個操縱風向的陣列
 
-狀態：**規劃中，未實作**。分支 `army-stock-narrative`，本文件是設計契約。
+狀態：**M7.1 已實作**（campaign schema＋共用 DB＋`soc campaign`
+四動詞＋同意快照的階段重新對齊），M7.0、M7.2–M7.6 未實作。
+分支 `army-stock-narrative`，本文件是設計契約。
 行為契約仍在 `docs/PROTOCOL.md`，實作里程碑時兩份要同步（第六律）。
 外部證據與能力修正見 `docs/ARMY-EVIDENCE.md`（2026-12-22 的網路研究；
 本文件的 M7.0 與各里程碑的修正欄就是照它改的）。
@@ -65,6 +67,8 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
 ## 4. 拆解：七個里程碑（M7.0–M7.6）
 
 每個里程碑的驗收都在離線層完成：fake pack + 假時鐘，不需要瀏覽器或帳號。
+實作順序照依賴而不是編號：M7.1 先做（M7.0 的驗收依賴定義檔的 `[screen]`
+門檻與 `campaign show` 讀得出定義），M7.0 是下一刀。
 
 ### M7.0 目標篩選（研究後新增，ARMY-EVIDENCE F2）
 
@@ -78,7 +82,7 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
   `campaign show` 印得出來。
 - 測試：`tests/test_campaign_screen.py`。
 
-### M7.1 campaign schema + 共用 DB + 動詞
+### M7.1 campaign schema + 共用 DB + 動詞（2026-12-22 完成）
 
 - 新增：`soc/core/campaign.py`（DB、狀態機、動詞）、
   `data/campaigns/_template.toml`。定義檔含 §2 的全部欄位：標的、命題、

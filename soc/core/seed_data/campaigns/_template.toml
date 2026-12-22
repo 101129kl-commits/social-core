@@ -1,0 +1,67 @@
+# campaign template — use `soc campaign new <id>` to have this written for
+# you (into data/campaigns/<id>.toml with --repo, or into this deployment's
+# state/campaigns/<id>.toml), then fill it in. One campaign = one shared
+# narrative across N deployments; every deployment is still the only sender
+# (docs/PLAN-army.md §2). Keys marked required must be non-empty; the rest
+# is optional but each milestone reads what it needs.
+#
+# Note the TOML shape: every top-level key (ticker, thesis, jurisdiction,
+# journal_path, redlines) must stay ABOVE the first [table] header, or it
+# lands inside the previous table.
+
+ticker = "2330"                        # required: 標的
+thesis = """
+一句話命題：這個標的現在市場應該相信什麼、為什麼是現在。
+寫得越具體（為什麼是這個時點、這個價格），N 個部署的草稿越不會
+各自漂移成互不相同的故事。
+"""                                   # required
+
+# 轄區：紅線法源（M7.4 依它載入詞表）：cn 證券法 55/78 條、us
+# 10b-5、kr 176/178 條、jp 158/159 條、tw。同一個字在不同轄區可能
+# 是紅線也可能不是，所以詞表跟著轄區走（ARMY-EVIDENCE F6）。
+jurisdiction = "tw"
+
+# 交易日誌檔路徑：價量快照由人或外部工具以 JSON 餵入（briefing 式
+# 檔案來源，不新增網路端點）。M7.0 的篩選器、M7.4 的
+# campaign.near_trade 與 M7.5 的歸因都讀這個。
+journal_path = "state/trades.json"
+
+# 紅線詞：M7.4 的 campaign.redline atom 拿它們檢查草稿。
+redlines = ["保證獲利", "無風險", "穩賺"]
+
+# 角度庫：同一個命題的幾種講法。M7.2 用這些做飽和度預算——每個角
+# 度的目標曝光在 2–3 次，額度用盡的角度不再進 prompt。
+[angles]
+fundamental = "基本面： earnings、訂單、產業地位"
+technical = "技術面：突破、量能、均線"
+news = "消息面：剛發生什麼、還有哪些人知道"
+chips = "籌碼面：誰在買、誰在賣、集中度"
+contrarian = "反方：別人還沒想到的一個角度"
+
+# 節奏腳本：階段順序。`soc campaign phase <name>` 只收這個清單裡
+# 的名字；不寫就用預設的 quiet → rumor → boom → saturation → retreat →
+# distribution。
+[script]
+phases = ["quiet", "rumor", "boom", "saturation", "retreat", "distribution"]
+
+# 各階段目標量：這個階段想要多少篇。注意這是宣告的目標，不是執行
+# 限制——實際上限仍在各部署自己的 [limits]（一個事實一個來源）。
+# M7.6 的矩陣腳手架用這些數字生成 N 份錯開的部署設定。
+[volumes]
+quiet = 2
+rumor = 6
+boom = 12
+saturation = 8
+retreat = 4
+distribution = 6
+
+# 目標篩選門檻（M7.0 `soc campaign screen` 讀這個）：低流通標的的
+# pump 效果是大型股的 4–6 倍（CEPR 2018），所以篩選同時給「易動」
+# 與「不顯眼」兩個分數（ARMY-EVIDENCE F2）。
+[screen]
+min_float = 0.05         # 流通比下限：低於此太難動
+max_float = 0.30         # 流通比上限：散戶真的能進出的量
+min_turnover = 50000000  # 日均成交額下限（進得了也出得了）
+min_price = 5            # 價格帶下限（太便宜有垃圾味）
+max_price = 300          # 價格帶上限
+min_baseline = 20        # 散戶能見度：每日討論量基線下限

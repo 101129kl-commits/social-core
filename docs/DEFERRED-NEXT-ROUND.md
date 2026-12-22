@@ -200,3 +200,19 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   大到人會誤以為是兩件事時。
 - **驗收**：新增一種 kind 時，parser / config / prompt / doctor 四組都要有
   對應案例；登入資訊只能放環境變數，不能寫進 `config.toml`。
+
+## D10 campaign 層：M7.1 已落地，其餘里程碑留著
+
+- **已做（2026-12-22，分支 `army-stock-narrative`）**：M7.1——定義檔
+  （`data/campaigns/<id>.toml`，與 persona presets 同層層）、共用 DB
+  （`~/.soc/campaign.db`，`$SOC_CAMPAIGN` 覆蓋）、`soc campaign
+  new/show/status/phase` 四動詞、輪末把已送出貼文以引用（部署 key＋事件 id）
+  記進共用 DB（只記引用，不記文字）、階段移動經同意快照重新對齊各部署。
+  設計契約與證據見 `docs/PLAN-army.md`、`docs/ARMY-EVIDENCE.md`。
+- **仍不做**：M7.0 篩選器（`soc campaign screen`，讀價量 JSON 快照）、
+  M7.2 飽和度預算、M7.3 節奏腳本、M7.4 紅線 atom、M7.5 歸因、
+  M7.6 矩陣腳手架。這些是 PLAN-army 裡排好的下一刀，不是本輪的債。
+- **啟動**：M7.0 需要定義裡的 `[screen]` 門檻與交易日誌檔
+  （`journal_path`）；M7.2 起需要真實的部署矩陣開始錯開發送。
+- **驗收**：`tests/test_campaign.py` 釘住定義、共用狀態、四動詞、
+  引用只記不抄、階段移動讓所有宣告的部署重新演練，與 doctor 四態。

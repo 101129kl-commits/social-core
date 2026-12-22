@@ -81,6 +81,18 @@ def snapshot(cfg, st):
     out["state.persona"] = pid or ""
     out["state.persona_name"] = persona.brief(pdata) if pdata else ""
     out["state.goal"] = st.kv_get("goal") or (pdata or {}).get("goal", "")
+    # The campaign this deployment speaks under, and the phase it is in
+    # (M7.1). Only present when declared, so an undeclared deployment's
+    # fingerprint does not move; a declared one re-arms its dry run when a
+    # human types `soc campaign phase ...`, because `state.*` keys are
+    # guarded by default — the same path a persona or goal change takes
+    # (docs/PLAN-army.md §3). The phase is read best-effort: a campaign db
+    # that cannot be opened reads as "" and the next round reads it again.
+    cid = str((getattr(cfg, "campaign", None) or {}).get("id") or "").strip()
+    if cid:
+        from . import campaign
+        out["state.campaign"] = cid
+        out["state.campaign_phase"] = campaign.current_phase(cid)
     out["state.identity_kind"] = (cfg.identity_cfg().get("kind") or "")
     # headless and the profile path are part of what a fingerprint looks like,
     # and login state lives under the state dir: both belong in what somebody
