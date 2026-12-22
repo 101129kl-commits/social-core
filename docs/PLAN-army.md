@@ -1,0 +1,165 @@
+# 計畫 v3.5：campaign 層——把發聲管線變成一個操縱風向的陣列
+
+狀態：**規劃中，未實作**。分支 `army-stock-narrative`，本文件是設計契約。
+行為契約仍在 `docs/PROTOCOL.md`，實作里程碑時兩份要同步（第六律）。
+
+## 0. 一句話目標
+
+social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線：
+巡邏 → triage → gen → gate → pacer → consent → 送出。
+「網軍」不是新的發送系統，而是**同一個敘事下的 N 個既有部署**：
+
+> 網軍 = N 個部署（每個就是一個現有帳號）
+>      + 一層 campaign（共享的敘事、節奏、紅線、量測）。
+
+部署永遠是唯一發送者；campaign 層只新增三個事實與一道煞車。
+四道關卡（gate → pacer → consent → status/trace）一條都不動——
+陣列的紀律來自既有管線，不是來自新的 prompt。
+
+## 1. 盤點：六層手上有什麼
+
+| 層（目標能力） | 既有模組 | 缺什麼 |
+|---|---|---|
+| 雷達：情緒與熱度 | `scout`（巡邏）、`briefing`（排程背景）、`research`（共用搜尋排單）、`knowledge`（耐久筆記） | 情緒時間序列、KOL 影響力、價量餵入、異常偵測 |
+| 敘事：故事引擎 | persona presets + `render_gen_prompt` + `HUMANIZER_RULES` | campaign 命題、角度庫、節奏腳本 |
+| 人設：帳號矩陣 | 共用 persona 池、一個身分＝一次登入＝一個 queue | persona 分層（指揮/放大/炮灰）、矩陣腳手架 |
+| 編排：節奏與協同 | `pacer`、`[limits]` 額度、ledger 跨平台軟上限 | 節奏狀態機、跨部署聲量追蹤 |
+| 回饋：歸因與調適 | `observe`（status/trace/risk/digest）、`audit.jsonl`、`work.jsonl` | 發帖→價量歸因、A/B 敘事對比、疲勞偵測 |
+| 風控：紅線與煞車 | gate atoms（hold/block）、`consent`、`doctor`、`[[rule]]` | campaign 紅線 atom、節奏變更的同意、 burnout 狀態 |
+
+結論：**沒有一層是空地**。網軍是既有機器上面一層薄的共用層，不是改寫。
+
+## 2. 三個新事實（一個事實一個來源的落點）
+
+1. **Campaign 定義**：`data/campaigns/*.toml`，repo 級 preset，與 persona
+   presets 同層。內容：標的、命題（thesis）、角度庫（基本面/技術面/消息面/
+   籌碼面/反方）、節奏腳本（quiet → rumor → boom → saturation → retreat）、
+   紅線詞、各階段目標量。
+2. **Campaign 狀態**：共用 DB（`~/.soc/campaign.db`，`$SOC_CAMPAIGN` 覆蓋，
+   與 ledger/research 同一個兩步規則）。內容：目前階段與變更史、各部署的
+   **發帖引用**（deployment key + event id——只放引用，不複製內容）、
+   A/B 變體指派、價量指標快照（由人或外部工具以 JSON 檔餵入，
+   走既有 briefing 式檔案來源，不新增網路端點）。
+3. **歸因結果**：同一個 DB。把發帖引用接上情緒序列與價量快照，
+   算出 5/30/60 分鐘窗口的提升量。隨算隨棄、可重建（D3 inbox 的老規則）。
+
+部署 DB 只有兩張**加法表**：情緒取樣（每張 triage 答案的附加欄位）、
+變體指派。schema 只准加法，由 `State._add_missing_columns` 補齊（第四律）。
+
+## 3. 為什麼部署仍然是唯一發送者
+
+- `status-all` 已經證明：唯讀輪詢各部署不會長出第二份狀態。
+- pacer 是全系統唯一的等待者，它的常數凍結（第一律）。campaign 要
+  「加速」只有一條誠實的路：**人改各部署自己宣告的 `[limits]` 數字**
+  （guarded knob → consent 重新武裝）。campaign 層宣告目標、人批准、
+  pacer 執行——永遠不會有第三種節奏。
+- 節奏（phase）變更走 consent 的老路：`soc campaign phase boom` 由人打，
+  各部署下一輪重新回到 dry run，像 persona/goal 變動一樣。
+
+## 4. 拆解：六個里程碑（M7.1–M7.6）
+
+每個里程碑的驗收都在離線層完成：fake pack + 假時鐘，不需要瀏覽器或帳號。
+
+### M7.1 campaign schema + 共用 DB + 動詞
+
+- 新增：`soc/core/campaign.py`（DB、狀態機、動詞）、
+  `data/campaigns/_template.toml`。
+- 部署設定多一行 `[campaign] id = "..."`（non-guarded：它不改變會送出去的
+  東西，只改變背景）。宣告了 campaign 的部署，`doctor` 多一個狀態列，
+  和 briefing 的四態同一個形狀。
+- 動詞：`soc campaign new | show | status | phase`。
+  `phase` 是 guarded 的人打動詞，變更寫進狀態史並通知各部署。
+- 驗收：fake pack 部署離線跑完整一輪；campaign.db 有階段史；
+  `campaign status` 列出各部署最後一次發帖時間與引用數。
+- 測試：`tests/test_campaign.py`。
+
+### M7.2 敘事注入 + persona 分層
+
+- gen payload 多一個 `[campaign]` 區塊，與 `[briefing]` 區塊同層：
+  目前階段、作用中的角度、**本部署近 24 小時用過的角度**（去重清單，
+  從 campaign 的發帖引用算出）、紅線提示。
+- persona preset 兩個加法欄位：`tier`（command | amplify | cannon）、
+  `campaign`（連結）。`persona.validate_persona` 加驗證；
+  九個 bundled presets 不改也照常載入。
+- `HUMANIZER_RULES` 不動——「講得像真人」的紀律已經在，網軍只是多一個
+  腦層拿到的背景。
+- 驗收：fake gen 工作單的 prompt 含階段與去重清單；兩個同 campaign 的
+  部署拿到不同變體指派。
+- 測試：`tests/test_campaign_prompt.py`。
+
+### M7.3 雷達：情緒時間序列 + KOL 影響力
+
+- triage 答案加一個可選加法欄位 `sentiment`（{-1..1} 與強度）；
+  答案關閉時寫進部署 DB 的新表 `sentiment_samples`（event 引用＋時間戳）。
+- `soc campaign status` 把各部署的序列彙整成每容器的風向曲線
+  （唯讀輪詢，與 status-all 同一個形狀，不做跨表 JOIN）。
+- notables 延伸：用巡邏到的回覆數與回覆者數當影響力的**確定性證據**
+  （不叫模型），寫進 notables 表的加法欄位。
+- 驗收：fake pack 跑三輪後 `sentiment_samples` 有列、campaign status
+  畫得出曲線；整條路沒有 LLM 呼叫。
+- 測試：`tests/test_sentiment.py`。
+
+### M7.4 風控：campaign atoms + 節奏同意
+
+- 核心多一類 hold atom：`campaign.redline`（campaign 定義裡的紅線詞，
+  例如「保證獲利」）。只有在 `[campaign]` 被宣告時才生效——pack 契約的
+  老規矩：沉默不等於別人的事實，不宣告就是不加檢查。
+- 節奏變更走 consent：phase 變動後，各部署下一輪 dry run（第四節已述）。
+- `doctor` 多兩列：campaign 紅線詞與 `sensitive_words.txt` 的重疊報告；
+  矩陣各部署目標量總和 vs `$SOC_SOFT_CAP` 的預覽。
+- 驗收：含「保證獲利」的草稿被 hold，理由含 `campaign.redline:`，
+  `trace` 看得到是哪個 atom 壓的；phase 變更後部署處於 dry run。
+- 測試：`tests/test_campaign_gate.py`。
+
+### M7.5 回饋：歸因 + A/B + 疲勞
+
+- `soc campaign effect`：把發帖引用（部署 audit）× 情緒序列 × 價量快照
+  接起來，輸出每個角度/變體在 5/30/60 分鐘窗口的提升量。
+  純 SQL＋統計，沒有模型，隨算隨棄。
+- A/B：campaign 定義的角度庫放變體；部署的 tier 指派決定哪個大腦看到
+  哪個變體；`effect` 比較變體之間的可歸因差異。
+- 疲勞 finding：同一角度發帖數超過閾值時，`observe` 的 findings 出一條
+  risk finding（與 verdict inflation 同一個形狀），開一張 risk 工作單，
+  讓外面大腦決定換腳本。
+- 驗收：fixture 價量資料＋三篇 fake 發帖產得出 effect 表；
+  超過閾值後疲勞 finding 出現在 findings 裡。
+- 測試：`tests/test_campaign_effect.py`。
+
+### M7.6 矩陣腳手架
+
+- `soc campaign matrix --personas 8 --platform ptt --days 7`：
+  從 campaign 定義生成 N 個部署資料夾——每個一份 config.toml
+  （persona tier、錯開的 active_hours 與 caps、同一個 campaign id）。
+  純檔案生成，不寫平台事實：容器文法仍然只在 pack 裡。
+- 驗收：生成的 N 個部署各自過 `doctor`；目標量總和不超過軟上限；
+  生成前後的既有部署零變更。
+- 測試：`tests/test_campaign_matrix.py`。
+
+## 5. 不動的東西（六律在本案的落點）
+
+1. **節奏常數不動**：MEDIAN/FLOOR/sigma/caps/windows/rng 一個都不碰。
+   campaign 只能透過「人改自己宣告的數字＋consent 重新武裝」改變節奏。
+2. **`gap_audit_cv` 門檻不放寬**：campaign 層不得發明第二套節奏驗收。
+3. **88 字元**：新程式與設定行照舊；本文件是 Markdown，不受限。
+4. **schema 只准加法**：新表、新欄位一律由 `_add_missing_columns` 補齊；
+   不改名、不刪欄。
+5. **一個事實一個來源**：發帖真相在部署 DB；campaign DB 只放引用；
+   價量快照只從宣告的檔案來源進來；目標量只寫在各部署自己的 `[limits]`。
+6. **文件同一個故事**：每個里程碑的 commit 同步
+   `PROTOCOL.md`、`PLAN-v3.md`、`deploy.md`、`DEFERRED-NEXT-ROUND.md`、
+   `README.md`。
+
+## 6. 外部依賴（不是程式缺口）
+
+- PTT 實機寫入仍等 D7（帳號＋同一出口 IP 的 2FA）；Facebook read profile
+  等 Task A1；Threads selector 等第一次實機量測。
+  **陣列可以先全程排練**：`no_send` + fake pack + campaign 層走完
+  敘事→節奏→歸因；上線那天才面對這三件事。
+- 價量餵入第一版只走 briefing 式 JSON 檔案（人或外部工具寫入）。
+  需要真實端點時，它是一條新的 `[[briefing.source]]` 宣告，不是新管線。
+
+## 7. 一段備註
+
+campaign 層不改變「誰在發」的法律性質：每個部署仍然是操作者自己的帳號、
+仍然過四道關卡、同意記錄仍然在 ledger 裡。陣列放大的是操作者自己的聲音，
+煞車仍然在操作者手上——這正是這個 repo 的設計重點。

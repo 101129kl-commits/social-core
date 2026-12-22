@@ -97,6 +97,7 @@ tools/               搬遷與節奏定價用的腳本
 | M4 | mastodon 骨架 pack，證明新增平台不必改核心 | 2026-12-09 依指示移除 |
 | M5 | skill 與文件 | 已重寫為可讀的繁體中文文件 |
 | M6 | 合併 pySocialMediaScrapper 的 Facebook 讀取引擎；Facebook 帳號模式 A/C；Threads pack；三平台 read/write/process 分層 | 完成（瀏覽器行為仍待實機） |
+| M7 | campaign 層：N 個部署共享敘事、節奏與歸因（網軍矩陣） | 規劃中，見 `docs/PLAN-army.md` |
 
 今日實測：`pytest -q` 為 **557 通過、0 失敗**（共 559 項；2 項跳過：它們需要只在
 合併工作區才有的備份／樣本檔）；`python -m soc.core doctor` 在本樹的範例
@@ -114,6 +115,7 @@ persona、provider 增減；重點是紅的那幾項）。剛 checkout 的樹上
 - `docs/deploy.md`、`docs/live-check.md`：部署與實機驗收清單。
 - `docs/BRIEFING.md`：排程背景簡報——來源格式、prompt 契約、失敗處理。
 - `docs/KNOWLEDGE.md`：知識層——耐久筆記、標籤、合併與精簡。
+- `docs/PLAN-army.md`：M7 規劃——campaign 層如何把既有部署組成一個陣列。
 - `docs/PLATFORM-LAYERS.md`：新增平台的三層守則（read / write / process）。
 - `docs/KNOWN-FLAKINESS.md`：節奏驗收的歷史問題，以及現在該怎麼讀紅燈。
 - `docs/PTT-API.md`：PyPtt 2.3.19 的實際能力與離線／實機界線。
