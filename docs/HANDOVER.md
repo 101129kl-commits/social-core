@@ -31,8 +31,9 @@ status / trace。
 | M6.3 | 完成：D4 三項債（`facebook.ai_tell` hold atom、verdict 膨脹檢查、prompt 提案措辭）、webhook 通知送達、`ledger --prune`、`status` 的 `round_stall_s`；DuckDuckGo 端點實機驗證（瀏覽器 UA） |
 | M6.4 | 完成：結構收尾——schema 加法補欄位、版本單一來源（`soc.__version__`）、儀表板頁面拆至 `soc/core/dashboard_page.html`、GitHub Actions CI |
 | M7.1 | 完成（分支 `army-stock-narrative`）：campaign 層——定義檔、共用 DB（預設在 `~/.soc` 下的 `campaign.db`，`$SOC_CAMPAIGN` 覆蓋）、`soc campaign new/show/status/phase`、發文引用、階段移動經同意快照重新對齊；設計契約見 `docs/PLAN-army.md` |
+| M7.0 | 完成（分支 `army-stock-narrative`）：`soc campaign screen` 確定性目標篩選——價量 JSON 快照、四個硬門檻帶（流通比／成交額／價格／討論基線）、易動×不顯眼兩個分數、槓桿排序；門檻在定義的 `[screen]`，`campaign show` 印得出來 |
 
-今日實測（可直接重跑）：**564 passed / 0 failed**（567 項收集），另有 3 項 skipped
+今日實測（可直接重跑）：**571 passed / 0 failed**（574 項收集），另有 3 項 skipped
 （它們需要只在合併工作區才有的備份／樣本檔）；
 `doctor` 在本樹的範例設定上是 Facebook 28 項、PTT 28 項、Threads 27 項
 （含 `briefing` 與 `campaign` 各一列；數字隨 scope、persona、provider 增減）。

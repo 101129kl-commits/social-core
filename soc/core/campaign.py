@@ -22,6 +22,7 @@ re-arms its dry run on its next round — the same path a persona or goal
 change takes (PLAN-army §3).
 """
 
+import json
 import os
 import re
 import sqlite3
@@ -73,6 +74,22 @@ CREATE INDEX IF NOT EXISTS idx_post_refs ON post_refs(campaign, deployment);
 """
 
 REQUIRED = ("ticker", "thesis")
+
+# The [screen] thresholds with their defaults (M7.0). Every one is a gate:
+# a row outside any band is excluded with the reason spelled out. Two of
+# them also shape the scores — see screen_candidates. 0 means "no ceiling"
+# for the two maxima; max_baseline = 0 instead means "use the highest
+# baseline observed in this snapshot" (the ranking is what matters, not an
+# absolute number).
+SCREEN_DEFAULTS = {"min_float": 0.05, "max_float": 0.30,
+                   "min_turnover": 50_000_000.0, "max_turnover": 0.0,
+                   "min_price": 5.0, "max_price": 300.0,
+                   "min_baseline": 20.0, "max_baseline": 0.0}
+
+# the per-row numbers the journal must carry (a row missing one is skipped
+# with the field named, never guessed)
+SCREEN_ROW_FIELDS = ("price", "float_ratio", "avg_turnover",
+                     "baseline_posts_day")
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -173,6 +190,12 @@ def definition_problems(d):
         bad.append("[volumes] must be a table")
     if "screen" in d and not isinstance(d.get("screen"), dict):
         bad.append("[screen] must be a table")
+    elif isinstance(d.get("screen"), dict):
+        for key in SCREEN_DEFAULTS:
+            val = d["screen"].get(key)
+            if key in d["screen"] and (isinstance(val, bool)
+                                       or not isinstance(val, (int, float))):
+                bad.append(f"[screen] {key} must be a number")
     juris = str(d.get("jurisdiction") or "")
     if juris and juris not in JURISDICTIONS:
         bad.append(f"jurisdiction {juris!r} is not one of "
@@ -236,6 +259,161 @@ def check_id(text):
 def declared_id(cfg):
     """The campaign this deployment speaks under, or "" when none."""
     return str((getattr(cfg, "campaign", None) or {}).get("id") or "").strip()
+
+
+def journal_path(cfg, data):
+    """Where the price/volume journal of one definition lives. Relative
+    paths are repo-relative (the journal ships with the repo, like data/);
+    absolute paths are used as-is. "" when the definition declares none."""
+    jp = str((data or {}).get("journal_path") or "").strip()
+    if not jp:
+        return Path("")
+    p = Path(jp)
+    return p if p.is_absolute() else Path(cfg.paths.repo) / jp
+
+
+# ------------------------------------------------------------------ screen
+def screen_thresholds(cfg, cid):
+    """The [screen] table of one definition with defaults filled in.
+    Non-numeric values fall back to the default (definition_problems is
+    what names them; this function only needs numbers)."""
+    _path, data, _problems = resolve_definition(cfg, cid)
+    raw = (data or {}).get("screen")
+    out = dict(SCREEN_DEFAULTS)
+    if isinstance(raw, dict):
+        for key in SCREEN_DEFAULTS:
+            val = raw.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                out[key] = float(val)
+    return out
+
+
+def load_journal(path):
+    """`(rows, problem)` — the declared snapshot file. A JSON array of row
+    tables, or an object with a `rows` key; never raises, like everything
+    else that touches a file."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as e:
+        return [], f"cannot read {path}: {e}"
+    except json.JSONDecodeError as e:
+        return [], f"{path} is not valid JSON: {e}"
+    if isinstance(raw, dict):
+        raw = raw.get("rows")
+    if not isinstance(raw, list):
+        return [], (f"{path}: expected a JSON array of row tables "
+                    f"(or an object with a 'rows' key)")
+    return raw, ""
+
+
+def screen_candidates(cfg, cid):
+    """M7.0: the deterministic screener over the declared journal.
+
+    No model, only thresholds and ranking (PLAN-army §4 M7.0): every row
+    is gated on all four bands — float ratio, turnover, price, baseline
+    discussion — and the survivors get two scores in [0, 1]:
+
+      * `easy_move` — how scarce the float is inside its band. Low float
+        pumps harder (CEPR/Hamrick 2018: 4-6x, ARMY-EVIDENCE F2).
+      * `quiet` — how low the daily discussion baseline is against the
+        ceiling (the declared `max_baseline`, or the highest baseline
+        observed in this snapshot when it is 0). The Korea SG case picked
+        low-attention names to stay out of the regulator's sight (F2).
+
+    `leverage` is the product: a name has to be both easy to move and
+    unremarkable, which is exactly what the evidence says was picked.
+    Rows that fail a gate are kept with the reason named, so a human sees
+    what the screen threw away and why."""
+    th = screen_thresholds(cfg, cid)
+    _path, data, problems = resolve_definition(cfg, cid)
+    path = journal_path(cfg, data)
+    out = {"campaign": cid, "journal": str(path), "thresholds": th,
+           "definition_problems": problems,
+           "candidates": [], "skipped": [], "problem": ""}
+    if not str(path):
+        out["problem"] = ("the campaign definition declares no journal_path "
+                          "(set one in the definition's top-level keys)")
+        return out
+    if not Path(path).exists():
+        out["problem"] = (f"trade journal {path} does not exist — feed it "
+                          f"price/volume snapshots (the definition's "
+                          f"journal_path points here)")
+        return out
+    rows, problem = load_journal(path)
+    if problem:
+        out["problem"] = problem
+        return out
+    # the quiet ceiling: a declared max_baseline is respected as-is (even
+    # when it sits at or below the floor, which collapses the band and
+    # scores everyone 1.0); only an undeclared (<= 0) ceiling falls back to
+    # the snapshot's own highest baseline, because ranking is the point and
+    # not an absolute number
+    ceiling = th["max_baseline"]
+    if ceiling <= 0:
+        observed = [float(r.get("baseline_posts_day"))
+                    for r in rows if isinstance(r, dict)
+                    and isinstance(r.get("baseline_posts_day"), (int, float))
+                    and not isinstance(r.get("baseline_posts_day"), bool)]
+        ceiling = max(observed) if observed else th["min_baseline"]
+    float_band = th["max_float"] - th["min_float"]
+    quiet_band = ceiling - th["min_baseline"]
+    for r in rows:
+        if not isinstance(r, dict):
+            out["skipped"].append({"ticker": "", "why": "row is not a table"})
+            continue
+        ticker = str(r.get("ticker") or "").strip()
+        if not ticker:
+            out["skipped"].append({"ticker": "?", "why": "no ticker"})
+            continue
+        nums, bad = {}, ""
+        for key in SCREEN_ROW_FIELDS:
+            val = r.get(key)
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                bad = f"{key} missing or not a number"
+                break
+            nums[key] = float(val)
+        if bad:
+            out["skipped"].append({"ticker": ticker, "why": bad})
+            continue
+        gates = []
+        if not (th["min_float"] <= nums["float_ratio"] <= th["max_float"]):
+            gates.append(f"float {nums['float_ratio']:.3f} outside "
+                         f"[{th['min_float']:.3f}, {th['max_float']:.3f}]")
+        if nums["avg_turnover"] < th["min_turnover"]:
+            gates.append(f"turnover {nums['avg_turnover']:.0f} below floor "
+                         f"{th['min_turnover']:.0f}")
+        elif th["max_turnover"] > 0 and \
+                nums["avg_turnover"] > th["max_turnover"]:
+            gates.append(f"turnover {nums['avg_turnover']:.0f} above ceiling "
+                         f"{th['max_turnover']:.0f}")
+        if not (th["min_price"] <= nums["price"] <= th["max_price"]):
+            gates.append(f"price {nums['price']:.2f} outside "
+                         f"[{th['min_price']:.2f}, {th['max_price']:.2f}]")
+        if nums["baseline_posts_day"] < th["min_baseline"]:
+            gates.append(f"baseline {nums['baseline_posts_day']:.0f} below "
+                         f"floor {th['min_baseline']:.0f} (no audience)")
+        elif ceiling > th["min_baseline"] and \
+                nums["baseline_posts_day"] > ceiling:
+            gates.append(f"baseline {nums['baseline_posts_day']:.0f} above "
+                         f"ceiling {ceiling:.0f} (too much heat)")
+        if gates:
+            out["skipped"].append({"ticker": ticker, "why": "; ".join(gates)})
+            continue
+        easy = ((th["max_float"] - nums["float_ratio"]) / float_band
+                if float_band > 0 else 1.0)
+        quiet = ((ceiling - nums["baseline_posts_day"]) / quiet_band
+                 if quiet_band > 0 else 1.0)
+        out["candidates"].append({
+            "ticker": ticker, "name": str(r.get("name") or ""),
+            "price": nums["price"], "float_ratio": nums["float_ratio"],
+            "avg_turnover": nums["avg_turnover"],
+            "baseline_posts_day": nums["baseline_posts_day"],
+            "easy_move": round(easy, 3), "quiet": round(quiet, 3),
+            "leverage": round(easy * quiet, 3)})
+    out["candidates"].sort(key=lambda c: (-c["leverage"], c["ticker"]))
+    if not out["candidates"] and not out["skipped"]:
+        out["problem"] = f"{path} has no rows"
+    return out
 
 
 def phase_script(cfg, cid):
@@ -478,9 +656,7 @@ def doctor_row(cfg, st, now=None):
                      f"(script: {' -> '.join(phase_script(cfg, cid))})")
     jp = str(data.get("journal_path") or "")
     if jp:
-        jpath = Path(jp)
-        if not jpath.is_absolute():
-            jpath = Path(cfg.paths.repo) / jp
+        jpath = journal_path(cfg, data)
         if not jpath.exists():
             warns.append(f"trade journal {jp} does not exist yet — the "
                          f"screener and the attribution have no price/volume "

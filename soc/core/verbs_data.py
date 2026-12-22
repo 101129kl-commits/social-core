@@ -557,6 +557,18 @@ def cmd_campaign(app, a):
                      f"jurisdiction: {data.get('jurisdiction') or '-'}")
         lines.append(f"  thesis: "
                      f"{str(data.get('thesis') or '').strip()[:120]}")
+        th = campaign.screen_thresholds(app.cfg, cid)
+        lines.append(f"  screen: float [{th['min_float']:.3f}, "
+                     f"{th['max_float']:.3f}]  turnover "
+                     f">= {th['min_turnover']:.0f}"
+                     + (f" <= {th['max_turnover']:.0f}"
+                        if th["max_turnover"] > 0 else "")
+                     + f"  price [{th['min_price']:.0f}, "
+                     f"{th['max_price']:.0f}]  baseline "
+                     f">= {th['min_baseline']:.0f}"
+                     + (f" <= {th['max_baseline']:.0f}"
+                        if th["max_baseline"] > 0 else " (ceiling: snapshot "
+                        "max)"))
         phase = str(state.get("phase") or "")
         if phase:
             lines.append(f"  phase: {phase} since "
@@ -570,7 +582,8 @@ def cmd_campaign(app, a):
                          f"  {h['phase']}  by {trunc(h['said_by'], 30)}"
                          + (f"  {h['note']}" if h["note"] else ""))
         _show(a, {"id": cid, "definition": data, "path": path,
-                  "problems": problems, "state": state, "history": hist},
+                  "problems": problems, "state": state, "history": hist,
+                  "screen_thresholds": th},
               *lines)
         return 0
     if act == "status":
@@ -598,6 +611,24 @@ def cmd_campaign(app, a):
                           "last_post": (human_ts(last, app.cfg.tz)[:16]
                                         if last else "-")})
         _show(a, out, *lines, fmt_table(table) or "(no campaign has entered)")
+        return 0
+    if act == "screen":
+        cid = campaign.declared_id(app.cfg)
+        if not cid:
+            die("this deployment declares no campaign: set [campaign] id or "
+                "run `soc campaign new <id>`", 1, reason="precondition")
+        out = campaign.screen_candidates(app.cfg, cid)
+        lines = [f"[campaign] screening {cid} from {out['journal']}"]
+        if out["problem"]:
+            lines.append(f"  PROBLEM: {out['problem']}")
+        for s in out["skipped"][:10]:
+            lines.append(f"  skipped {s['ticker'] or '?'}: {s['why']}")
+        table = [{"ticker": c["ticker"], "name": trunc(c["name"], 20),
+                  "price": c["price"], "float": round(c["float_ratio"], 3),
+                  "easy_move": c["easy_move"], "quiet": c["quiet"],
+                  "leverage": c["leverage"]} for c in out["candidates"]]
+        _show(a, out, *lines,
+              fmt_table(table) or "(no candidate passes the screen)")
         return 0
     cid = campaign.declared_id(app.cfg)
     if not cid:
@@ -1262,6 +1293,9 @@ def register(sub, common):
     p.add_argument("name", help="one of the campaign's script phases")
     p.add_argument("--note", default="", help="why, in your words (goes into "
                                               "the phase history)")
+    p = nsub(msub, "screen", help="deterministic screener over the declared "
+                                  "price/volume journal: candidates ranked by "
+                                  "leverage (easy_move x quiet)")
     mp.set_defaults(func=cmd_campaign)
 
     cp = sub.add_parser("config", parents=[common], help="read, change and "

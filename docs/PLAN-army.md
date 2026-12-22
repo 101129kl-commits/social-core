@@ -1,7 +1,7 @@
 # 計畫 v3.5：campaign 層——把發聲管線變成一個操縱風向的陣列
 
-狀態：**M7.1 已實作**（campaign schema＋共用 DB＋`soc campaign`
-四動詞＋同意快照的階段重新對齊），M7.0、M7.2–M7.6 未實作。
+狀態：**M7.0、M7.1 已實作**（campaign schema＋共用 DB＋`soc campaign`
+五動詞＋同意快照的階段重新對齊＋確定性目標篩選），M7.2–M7.6 未實作。
 分支 `army-stock-narrative`，本文件是設計契約。
 行為契約仍在 `docs/PROTOCOL.md`，實作里程碑時兩份要同步（第六律）。
 外部證據與能力修正見 `docs/ARMY-EVIDENCE.md`（2026-12-22 的網路研究；
@@ -68,9 +68,9 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
 
 每個里程碑的驗收都在離線層完成：fake pack + 假時鐘，不需要瀏覽器或帳號。
 實作順序照依賴而不是編號：M7.1 先做（M7.0 的驗收依賴定義檔的 `[screen]`
-門檻與 `campaign show` 讀得出定義），M7.0 是下一刀。
+門檻與 `campaign show` 讀得出定義），M7.0 其次；M7.2 是下一刀。
 
-### M7.0 目標篩選（研究後新增，ARMY-EVIDENCE F2）
+### M7.0 目標篩選（研究後新增，ARMY-EVIDENCE F2）（2026-12-22 完成）
 
 - `soc campaign screen`：從宣告的價量快照（JSON 檔）做**確定性**
   screener——流通比、日均成交額、價格帶、散户能見度（討論量基線），

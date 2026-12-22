@@ -24,6 +24,14 @@ jurisdiction = "tw"
 # 交易日誌檔路徑：價量快照由人或外部工具以 JSON 餵入（briefing 式
 # 檔案來源，不新增網路端點）。M7.0 的篩選器、M7.4 的
 # campaign.near_trade 與 M7.5 的歸因都讀這個。
+# 相對路徑以 repo 根為底；絕對路徑直接用。
+# 檔案形狀：JSON 陣列（或 {"rows": [...]}），每列一檔：
+#   {"ticker": "2330", "name": "台積電", "price": 1200,
+#    "float_ratio": 0.053, "avg_turnover": 2500000000,
+#    "baseline_posts_day": 300}
+# 必填：ticker、price、float_ratio（流通比 0–1）、avg_turnover（日均
+# 成交額）、baseline_posts_day（每日討論量基線）；name 選填。缺欄位的
+# 列會被跳過並点名，不會猜。
 journal_path = "state/trades.json"
 
 # 紅線詞：M7.4 的 campaign.redline atom 拿它們檢查草稿。
@@ -64,4 +72,6 @@ max_float = 0.30         # 流通比上限：散戶真的能進出的量
 min_turnover = 50000000  # 日均成交額下限（進得了也出得了）
 min_price = 5            # 價格帶下限（太便宜有垃圾味）
 max_price = 300          # 價格帶上限
-min_baseline = 20        # 散戶能見度：每日討論量基線下限
+min_baseline = 20        # 散戶能見度：每日討論量基線下限（沒人講的檔推不動）
+max_turnover = 0         # 日均成交額上限：0 = 不設上限（太高＝太顯眼）
+max_baseline = 0         # 討論量上限：0 = 用快照內觀察到的最大值當上限
