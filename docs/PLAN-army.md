@@ -2,6 +2,8 @@
 
 狀態：**規劃中，未實作**。分支 `army-stock-narrative`，本文件是設計契約。
 行為契約仍在 `docs/PROTOCOL.md`，實作里程碑時兩份要同步（第六律）。
+外部證據與能力修正見 `docs/ARMY-EVIDENCE.md`（2026-12-22 的網路研究；
+本文件的 M7.0 與各里程碑的修正欄就是照它改的）。
 
 ## 0. 一句話目標
 
@@ -33,8 +35,12 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
 
 1. **Campaign 定義**：`data/campaigns/*.toml`，repo 級 preset，與 persona
    presets 同層。內容：標的、命題（thesis）、角度庫（基本面/技術面/消息面/
-   籌碼面/反方）、節奏腳本（quiet → rumor → boom → saturation → retreat）、
-   紅線詞、各階段目標量。
+   籌碼面/反方）、節奏腳本（quiet → rumor → boom → saturation → retreat →
+   distribution）、紅線詞、各階段目標量。另外三欄是研究後加的
+   （ARMY-EVIDENCE F2/F6）：**目標篩選**（流通比、流動性、散戶佔比的
+   門檻）、**轄區**（紅線法源：中國證券法 55/78 條、美國 10b-5、
+   韓國 176/178 條、日本 158/159 條）、**交易日誌檔路徑**（價量快照
+   JSON，由人或外部工具餵入）。
 2. **Campaign 狀態**：共用 DB（`~/.soc/campaign.db`，`$SOC_CAMPAIGN` 覆蓋，
    與 ledger/research 同一個兩步規則）。內容：目前階段與變更史、各部署的
    **發帖引用**（deployment key + event id——只放引用，不複製內容）、
@@ -56,14 +62,28 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
 - 節奏（phase）變更走 consent 的老路：`soc campaign phase boom` 由人打，
   各部署下一輪重新回到 dry run，像 persona/goal 變動一樣。
 
-## 4. 拆解：六個里程碑（M7.1–M7.6）
+## 4. 拆解：七個里程碑（M7.0–M7.6）
 
 每個里程碑的驗收都在離線層完成：fake pack + 假時鐘，不需要瀏覽器或帳號。
+
+### M7.0 目標篩選（研究後新增，ARMY-EVIDENCE F2）
+
+- `soc campaign screen`：從宣告的價量快照（JSON 檔）做**確定性**
+  screener——流通比、日均成交額、價格帶、散户能見度（討論量基線），
+  輸出候選標的清單與每檔的「槓桿分數」。沒有模型，只有門檻與排序。
+- 證據：低流通標的的 pump 效果是大型股的 4–6 倍（CEPR 2018）；
+  韓國史上最大案選的是「低流通的優值股」而非垃圾股——所以篩選要
+  同時給「易動」與「不顯眼」兩個分數。
+- 驗收：fixture 價量檔產出候選清單；門檻寫在 campaign 定義裡，
+  `campaign show` 印得出來。
+- 測試：`tests/test_campaign_screen.py`。
 
 ### M7.1 campaign schema + 共用 DB + 動詞
 
 - 新增：`soc/core/campaign.py`（DB、狀態機、動詞）、
-  `data/campaigns/_template.toml`。
+  `data/campaigns/_template.toml`。定義檔含 §2 的全部欄位：標的、命題、
+  角度庫、節奏腳本（含 distribution 期）、紅線詞、目標量，以及
+  **目標篩選門檻、轄區、交易日誌檔路徑**（ARMY-EVIDENCE F2/F6）。
 - 部署設定多一行 `[campaign] id = "..."`（non-guarded：它不改變會送出去的
   東西，只改變背景）。宣告了 campaign 的部署，`doctor` 多一個狀態列，
   和 briefing 的四態同一個形狀。
@@ -76,15 +96,21 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
 ### M7.2 敘事注入 + persona 分層
 
 - gen payload 多一個 `[campaign]` 區塊，與 `[briefing]` 區塊同層：
-  目前階段、作用中的角度、**本部署近 24 小時用過的角度**（去重清單，
-  從 campaign 的發帖引用算出）、紅線提示。
+  目前階段、作用中的角度、**每個角度的使用次數與剩餘額度**（飽和度
+  預算，從 campaign 的發帖引用算出）、紅線提示。
+- 飽和度預算取代純去重清單（ARMY-EVIDENCE F4）：重複曲線是倒 U 型，
+  每個角度的目標曝光在 2–3 次；額度用盡的角度不再進 prompt。
+- **跨部署 lexical 多樣性**：同一變體分給多個部署時，prompt 明說
+  「其他部署也用這個變體，你必須換一個說法」——偵測方看的是
+  pairwise cosine > 0.8 的樣板群（AIMM 2025），獨立來源比依賴來源
+  更有說服力（Cognitive Science 2026）。
 - persona preset 兩個加法欄位：`tier`（command | amplify | cannon）、
   `campaign`（連結）。`persona.validate_persona` 加驗證；
   九個 bundled presets 不改也照常載入。
 - `HUMANIZER_RULES` 不動——「講得像真人」的紀律已經在，網軍只是多一個
   腦層拿到的背景。
-- 驗收：fake gen 工作單的 prompt 含階段與去重清單；兩個同 campaign 的
-  部署拿到不同變體指派。
+- 驗收：fake gen 工作單的 prompt 含階段與飽和度額度；兩個同 campaign 的
+  部署拿到不同變體指派；額度用盡的角度不出現在 prompt。
 - 測試：`tests/test_campaign_prompt.py`。
 
 ### M7.3 雷達：情緒時間序列 + KOL 影響力
@@ -93,8 +119,14 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
   答案關閉時寫進部署 DB 的新表 `sentiment_samples`（event 引用＋時間戳）。
 - `soc campaign status` 把各部署的序列彙整成每容器的風向曲線
   （唯讀輪詢，與 status-all 同一個形狀，不做跨表 JOIN）。
+- 曲線之上再疊**滲透率**：campaign 貼文佔該標的基線討論量的比例
+  （ARMY-EVIDENCE F3）。臨界質量的實驗值是 15–25% 的承諾少數，而且
+  造多比造空貴（負向污染 20% 滲透就臨界、正向要 40%）——所以
+  `status` 同時報「絕對量」與「相對基線的佔比」，門檻寫在 campaign 定義。
 - notables 延伸：用巡邏到的回覆數與回覆者數當影響力的**確定性證據**
-  （不叫模型），寫進 notables 表的加法欄位。
+  （不叫模型），寫進 notables 表的加法欄位。層級要分兩層：級聯靠
+  「易感關鍵多數」而非單點 KOL（JCR 2007），但 hub 帳號的閱讀量對
+  散戶跟隨仍關鍵——command 與 amplify 兩層各自量。
 - 驗收：fake pack 跑三輪後 `sentiment_samples` 有列、campaign status
   畫得出曲線；整條路沒有 LLM 呼叫。
 - 測試：`tests/test_sentiment.py`。
@@ -104,25 +136,43 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
 - 核心多一類 hold atom：`campaign.redline`（campaign 定義裡的紅線詞，
   例如「保證獲利」）。只有在 `[campaign]` 被宣告時才生效——pack 契約的
   老規矩：沉默不等於別人的事實，不宣告就是不加檢查。
+- **轄區參數化**（ARMY-EVIDENCE F6）：紅線詞表依 campaign 定義的轄區
+  載入——中國（證券法 55 條搶帽子、78 條虛假資訊）、美國（10b-5、
+  touting 披露）、韓國（176/178 條）、日本（158/159 條）。同一個字
+  在不同轄區可能是紅線也可能不是，所以詞表跟着轄區走，不是一張通用表。
+- 新增 `campaign.near_trade` hold atom：發帖標的與交易日誌裡**反向交易**
+  的時距小於門檻（當日或次日）時把草稿壓進 pending。這是中國金永榮案
+  的認定標準（發帖與反向交易緊密關聯即構成操縱，免責聲明不阻卻），
+  也是歸因窗口 +0/+1 日的同一個事實——法律紅線與量測窗口共用一個資料。
 - 節奏變更走 consent：phase 變動後，各部署下一輪 dry run（第四節已述）。
 - `doctor` 多兩列：campaign 紅線詞與 `sensitive_words.txt` 的重疊報告；
   矩陣各部署目標量總和 vs `$SOC_SOFT_CAP` 的預覽。
 - 驗收：含「保證獲利」的草稿被 hold，理由含 `campaign.redline:`，
-  `trace` 看得到是哪個 atom 壓的；phase 變更後部署處於 dry run。
+  `trace` 看得到是哪個 atom 壓的；phase 變更後部署處於 dry run；
+  交易日誌顯示某標的昨日反向賣出時，今日同標的的草稿被
+  `campaign.near_trade:` 壓住。
 - 測試：`tests/test_campaign_gate.py`。
 
 ### M7.5 回饋：歸因 + A/B + 疲勞
 
 - `soc campaign effect`：把發帖引用（部署 audit）× 情緒序列 × 價量快照
-  接起來，輸出每個角度/變體在 5/30/60 分鐘窗口的提升量。
-  純 SQL＋統計，沒有模型，隨算隨棄。
+  接起來，輸出每個角度/變體的提升量。**窗口是 +0／+1／+5／+20 日**
+  （ARMY-EVIDENCE F1/F6：當日與隔日是效果所在，+20 日確認反轉），
+  外加日內小窗（5/30/60 分鐘）給盤中即時判斷。純 SQL＋統計，沒有模型，
+  隨算隨棄。
 - A/B：campaign 定義的角度庫放變體；部署的 tier 指派決定哪個大腦看到
   哪個變體；`effect` 比較變體之間的可歸因差異。
-- 疲勞 finding：同一角度發帖數超過閾值時，`observe` 的 findings 出一條
-  risk finding（與 verdict inflation 同一個形狀），開一張 risk 工作單，
-  讓外面大腦決定換腳本。
-- 驗收：fixture 價量資料＋三篇 fake 發帖產得出 effect 表；
-  超過閾值後疲勞 finding 出現在 findings 裡。
+- 疲勞 finding：同一角度發帖數超過飽和度預算時，`observe` 的 findings
+  出一條 risk finding（與 verdict inflation 同一個形狀），開一張 risk
+  工作單，讓外面大腦決定換腳本。
+- **自我污染監測**（ARMY-EVIDENCE F7）：兩個確定性檢查——
+  (1) 樣板簽名：同 campaign 各部署近期發文的 pairwise 相似度，超過
+  閾值（偵測方用 0.8）就出 finding；(2) bot 佔比：矩陣發文量佔基線
+  討論量的比例超過上限就出 finding（bot 太多會稀釋自己的訊號，
+  Paydarzarnaghi & Rakowski 2025）。
+- 驗收：fixture 價量資料＋三篇 fake 發帖產得出 effect 表（含 +1 日
+  與 +20 日欄）；超過閾值後疲勞 finding 出現在 findings 裡；兩篇
+  近似的 fake 發帖觸發樣板簽名 finding。
 - 測試：`tests/test_campaign_effect.py`。
 
 ### M7.6 矩陣腳手架
@@ -131,8 +181,13 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
   從 campaign 定義生成 N 個部署資料夾——每個一份 config.toml
   （persona tier、錯開的 active_hours 與 caps、同一個 campaign id）。
   純檔案生成，不寫平台事實：容器文法仍然只在 pack 裡。
+- **信任階梯檢查**（ARMY-EVIDENCE F5/F7）：矩陣生成時對每個帳號欄位
+  標記「養成狀態」（新號／養成中／可用）。證據：mark2165 潛水一年多
+  才爆發；Cyabra 顯示帳號註冊時間聚集在窄窗口是破綻——所以 N 個部署
+  的 creation 欄位要**錯開**，且新號在 campaign 裡先只做旁觀型發言
+  （tier=cannon 的初期不進 gen 工作單）。
 - 驗收：生成的 N 個部署各自過 `doctor`；目標量總和不超過軟上限；
-  生成前後的既有部署零變更。
+  生成前後的既有部署零變更；標記「養成中」的新號部署不進 gen 工作單。
 - 測試：`tests/test_campaign_matrix.py`。
 
 ## 5. 不動的東西（六律在本案的落點）
