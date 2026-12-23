@@ -202,8 +202,10 @@ UI 失敗超過 `[work] max_send_attempts` 之後，對象變成 `dropped`，
 payload 帶 `order_id`、`order_kind`、`answer_with`；`gen` 另有當場
 render 出來的 `prompt`、`persona`、`goal`、`notable_status`，以及
 `briefing`（排程蒐集的背景區塊原文）與 `briefing_items`（來源、標題、
-年齡；不含 URL）。prompt 每次讀取都重新 render，所以批量回答中途改
-persona、goal 或背景，下一題就會看到。
+年齡；不含 URL）。宣告了 campaign 的部署，`gen` 也帶 `campaign`
+（共用敘事區塊原文：目前階段、這個部署負責的角度、每個角度的飽和
+度額度、紅線詞；沒宣告就是空字串）。prompt 每次讀取都重新 render，
+所以批量回答中途改 persona、goal 或背景，下一題就會看到。
 
 prompt 會大聲說出平台的名詞：「你看到一則 {post}（來自 {place}）」、
 「只輸出 {comment} 本身」。這些字由 `packs.nouns()` 回答，也就是由

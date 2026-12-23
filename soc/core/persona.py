@@ -69,6 +69,11 @@ HUMANIZER_RULES = """{comment}紀律(送件管線會擋，違反會被退回):
 
 REQUIRED_KEYS = ("name", "personality", "goal")
 CONFIRMED_NOTABLE = ("notable", "public_person", "watch")
+# Persona tiers for the campaign matrix (M7.2, an optional additive field):
+# the commander who sets the narrative, the amplifier who spreads it, and
+# the cannon who adds volume. Bundled presets declare no tier and keep
+# loading exactly as before.
+TIERS = ("command", "amplify", "cannon")
 
 
 def load_persona(path):
@@ -85,6 +90,18 @@ def validate_persona(d):
     for k in ("voice", "stance_map"):
         if not isinstance(d.get(k, {}), dict):
             bad.append(f"{k} must be a table")
+    # M7.2 additive fields. Both are optional, so the nine bundled presets
+    # validate exactly as before; a preset that declares them gets checked.
+    # `campaign` is the preset-level link to a campaign id — the declaration
+    # that actually takes effect is still `[campaign] id` in the deployment's
+    # config (one fact, one source), so this only checks the shape.
+    tier = d.get("tier")
+    if tier is not None and (not isinstance(tier, str) or tier not in TIERS):
+        bad.append(f"tier must be one of {', '.join(TIERS)}")
+    camp = d.get("campaign")
+    if camp is not None and not isinstance(camp, str):
+        bad.append("campaign must be a string (the campaign id to speak "
+                   "under, or empty)")
     return bad
 
 
@@ -219,7 +236,8 @@ def write_persona(path, fields):
 
 
 def render_gen_prompt(p, event, container=None, notable_status="unknown",
-                      style_prompt="", attempt=1, style_hint="", briefing=""):
+                      style_prompt="", attempt=1, style_hint="", briefing="",
+                      campaign=""):
     voice = p.get("voice", {}) or {}
     stance = p.get("stance_map", {}) or {}
     ev = event or {}
@@ -278,6 +296,12 @@ def render_gen_prompt(p, event, container=None, notable_status="unknown",
         # briefing.prompt_block. It goes last-but-one so the humanizer rules
         # that forbid links/markdown still have the final word on shape.
         lines.append(str(briefing).strip())
+    if campaign:
+        # The shared narrative this deployment speaks under (M7.2), at the
+        # same layer as the briefing block: campaign.for_prompt built it.
+        # Same placement rule — the humanizer rules keep the final word on
+        # shape.
+        lines.append(str(campaign).strip())
     lines.append(HUMANIZER_RULES.replace("{comment}", noun["comment"]))
     if attempt > 1 and style_hint:
         lines.append(f"(第 {attempt} 次嘗試) {style_hint}")

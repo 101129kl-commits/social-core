@@ -201,7 +201,7 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
 - **驗收**：新增一種 kind 時，parser / config / prompt / doctor 四組都要有
   對應案例；登入資訊只能放環境變數，不能寫進 `config.toml`。
 
-## D10 campaign 層：M7.0、M7.1 已落地，其餘里程碑留著
+## D10 campaign 層：M7.0、M7.1、M7.2 已落地，其餘里程碑留著
 
 - **已做（2026-12-22 至 12-23，分支 `army-stock-narrative`）**：M7.1——
   定義檔（`data/campaigns/<id>.toml`，與 persona presets 使用相同的分層
@@ -211,13 +211,21 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   以及階段移動經同意快照重新對齊各部署。M7.0——`soc campaign screen`
   確定性目標篩選：讀價量 JSON 快照，以流通比、成交額、價格與討論基線
   四條門檻淘汰，給出「易動」與「不顯眼」兩個分數，依槓桿排序；門檻寫
-  在定義的 `[screen]`，`campaign show` 會把它們印出來。設計契約與證據
-  見 `docs/PLAN-army.md`、`docs/ARMY-EVIDENCE.md`。
-- **仍不做**：M7.2 飽和度預算、M7.3 節奏腳本、M7.4 紅線 atom、M7.5 歸因、
-  M7.6 矩陣腳手架。這些里程碑已經排在 `docs/PLAN-army.md` 之中，是有
-  計畫的下一批工作，不是本輪積下的技術債。
-- **啟動**：從 M7.2 起需要真實的部署矩陣開始錯開發送，以及 gen payload
-  的 campaign 區塊（目前還沒有，見 PLAN-army M7.2）。
+  在定義的 `[screen]`，`campaign show` 會把它們印出來。M7.2——gen payload
+  多一個共用敘事區塊（與簡報區塊同層）：目前階段、這個部署負責的角度
+  與變體、每個角度的飽和度額度、紅線詞；變體指派在共用 DB，每個部署取
+  一個還沒有人用的角度，額度用盡的角度不再進 prompt，`post_refs` 在發帖
+  當下烙印角度；persona 多了可選的 `tier` 與 `campaign` 欄位。設計契約與
+  證據見 `docs/PLAN-army.md`、`docs/ARMY-EVIDENCE.md`。
+- **仍不做**：M7.3 雷達（情緒時間序列＋KOL 影響力）、M7.4 風控（紅線
+  atom、近交易日 hold）、M7.5 回饋（歸因、A/B、疲勞）、M7.6 矩陣腳手架。
+  這些里程碑已經排在 `docs/PLAN-army.md` 之中，是有計畫的下一批工作，
+  不是本輪積下的技術債。
+- **啟動**：campaign 區塊已經在 gen payload 裡（M7.2）。剩下的里程碑需要
+  真實的部署矩陣開始錯開發送；M7.3 的風向曲線要有真實的情緒樣本才彙得
+  出來。
 - **驗收**：`tests/test_campaign.py` 釘住定義、共用狀態、四個動詞、
   引用只記不抄、階段移動讓所有宣告的部署重新演練，與 doctor 四態；
-  `tests/test_campaign_screen.py` 釘住篩選的排序、門檻、缺檔與缺欄位。
+  `tests/test_campaign_screen.py` 釘住篩選的排序、門檻、缺檔與缺欄位；
+  `tests/test_campaign_prompt.py` 釘住敘事區塊進 prompt、兩個部署拿到不同
+  變體、額度用盡的角度離開 prompt，與 persona 欄位驗證。

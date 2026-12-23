@@ -20,8 +20,8 @@ import json
 import time
 from dataclasses import dataclass, field
 
-from . import (briefing as briefing_mod, gate as gate_mod, humanize,
-               notables, notify, persona,
+from . import (briefing as briefing_mod, campaign as campaign_mod,
+               gate as gate_mod, humanize, notables, notify, persona,
                refusals)
 from .providers.base import NeedsHuman, Target
 from .util import norm_name, trunc
@@ -103,6 +103,9 @@ def gen_payload(st, cfg, event, container=None, order=None,
     pid, pdata, problems = persona.active_persona(cfg, st)
     ev = dict(event or {})
     brief_text, brief_items = briefing_mod.for_prompt(cfg, st)
+    # the shared narrative this deployment speaks under (M7.2), at the same
+    # layer as the briefing block: empty when none is declared
+    camp_text, camp_data = campaign_mod.for_prompt(cfg)
     p = {
         "order_id": (order or {}).get("id"),
         "event_id": ev.get("id"),
@@ -138,6 +141,7 @@ def gen_payload(st, cfg, event, container=None, order=None,
         "briefing_items": [{"source": i["source"],
                             "title": briefing_mod.no_urls(i["title"]),
                             "age_h": i["age_h"]} for i in brief_items],
+        "campaign": camp_text,
         "prompt": "",
     }
     if pdata:
@@ -146,7 +150,7 @@ def gen_payload(st, cfg, event, container=None, order=None,
             "unknown",
             style_prompt=humanize.style_prompt(cfg, cfg.identity),
             attempt=int(p["attempt"] or 1), style_hint=p["style_hint"],
-            briefing=brief_text)
+            briefing=brief_text, campaign=camp_text)
     else:
         p["prompt"] = "no active persona — run `@PROG@ persona use <preset>`"
     return p

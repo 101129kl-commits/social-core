@@ -5,12 +5,15 @@ the brake of docs/PLAN-army.md §2:
 
   * the campaign **definition** is a TOML file (`data/campaigns/<id>.toml`,
     the same layer as the persona presets): target, thesis, angle bank,
-    phase script, red-line words, per-phase target volumes, screening
-    thresholds, jurisdiction, trade-journal path;
+    phase script, red-line words, per-phase target volumes, per-angle
+    saturation budget, screening thresholds, jurisdiction, trade-journal
+    path;
   * the campaign **state** is the shared DB (`~/.soc/campaign.db`, or
     `$SOC_CAMPAIGN` — the same two-step rule as the ledger and the
-    research queue): the current phase and its history, plus per-deployment
-    post REFERENCES (deployment key + event id, never the post text);
+    research queue): the current phase and its history, per-deployment
+    post REFERENCES (deployment key + event id, never the post text),
+    and the A/B variant assignment that gives each deployment its own
+    angle (M7.2);
   * attribution results (M7.5) will live in the same DB, computed from
     those references and discarded after computing.
 
@@ -68,9 +71,19 @@ CREATE TABLE IF NOT EXISTS post_refs(
   event_id INTEGER NOT NULL DEFAULT 0,
   draft_id INTEGER NOT NULL DEFAULT 0,
   phase TEXT NOT NULL DEFAULT '',
+  angle TEXT NOT NULL DEFAULT '',
   ts REAL NOT NULL,
   UNIQUE(campaign, deployment, draft_id));
 CREATE INDEX IF NOT EXISTS idx_post_refs ON post_refs(campaign, deployment);
+CREATE TABLE IF NOT EXISTS variant_assignments(
+  campaign TEXT NOT NULL,
+  deployment TEXT NOT NULL,
+  angle TEXT NOT NULL DEFAULT '',
+  variant INTEGER NOT NULL DEFAULT 0,
+  assigned_at REAL NOT NULL DEFAULT 0,
+  UNIQUE(campaign, deployment));
+CREATE INDEX IF NOT EXISTS idx_variant_assignments
+  ON variant_assignments(campaign, angle);
 """
 
 REQUIRED = ("ticker", "thesis")
@@ -124,9 +137,21 @@ def _open(write=True, path=None):
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA busy_timeout=30000")
         db.executescript(SCHEMA)
+        _migrate(db)
         return db, str(p), ""
     except (sqlite3.Error, OSError) as e:
         return None, str(p), f"{type(e).__name__}: {e}"
+
+
+def _migrate(db):
+    """Additive-only column growth for databases created before M7.2 (law
+    4): `CREATE TABLE IF NOT EXISTS` never touches an existing table, so a
+    pre-M7.2 `post_refs` would silently lack the `angle` column. Add it when
+    missing; never alter or drop what is already there."""
+    cols = {r["name"] for r in db.execute("PRAGMA table_info(post_refs)")}
+    if cols and "angle" not in cols:
+        db.execute("ALTER TABLE post_refs ADD COLUMN angle TEXT NOT NULL"
+                   " DEFAULT ''")
 
 
 # ------------------------------------------------------------------ definitions
@@ -196,6 +221,14 @@ def definition_problems(d):
             if key in d["screen"] and (isinstance(val, bool)
                                        or not isinstance(val, (int, float))):
                 bad.append(f"[screen] {key} must be a number")
+    if "budget" in d and not isinstance(d.get("budget"), dict):
+        bad.append("[budget] must be a table")
+    elif isinstance(d.get("budget"), dict):
+        val = d["budget"].get("per_angle")
+        if "per_angle" in d["budget"] and (isinstance(val, bool)
+                                           or not isinstance(val, int)
+                                           or val <= 0):
+            bad.append("[budget] per_angle must be a positive whole number")
     juris = str(d.get("jurisdiction") or "")
     if juris and juris not in JURISDICTIONS:
         bad.append(f"jurisdiction {juris!r} is not one of "
@@ -528,11 +561,12 @@ def record_sends(cfg, st, now=None):
 
     Law 5: the post's truth stays in the deployment's own database; this
     writes references only (deployment key + event id + draft id + the phase
-    at record time), never the text. Idempotent — the unique key on
-    (campaign, deployment, draft_id) means a round that runs twice records
-    once, and a campaign declared late backfills the posts that already went
-    out under it. A campaign db that cannot be opened is a line in the
-    returned dict, never a failed round.
+    and the angle at record time), never the text. The angle is stamped here
+    so a later reassignment does not move this post's history (M7.2).
+    Idempotent — the unique key on (campaign, deployment, draft_id) means a
+    round that runs twice records once, and a campaign declared late
+    backfills the posts that already went out under it. A campaign db that
+    cannot be opened is a line in the returned dict, never a failed round.
     """
     cid = declared_id(cfg)
     out = {"campaign": cid}
@@ -550,15 +584,19 @@ def record_sends(cfg, st, now=None):
         phase = current_phase(cid)
         dep = ledger.deployment_key(cfg)
         now = float(now) if now is not None else time.time()
+        row = db.execute("SELECT angle FROM variant_assignments"
+                         " WHERE campaign=? AND deployment=?",
+                         (cid, dep)).fetchone()
+        angle = str(row["angle"]) if row is not None else ""
         n = 0
         for d in rows:
             cur = db.execute(
                 "INSERT OR IGNORE INTO post_refs(campaign, deployment,"
-                " platform, identity, event_id, draft_id, phase, ts)"
-                " VALUES(?,?,?,?,?,?,?,?)",
+                " platform, identity, event_id, draft_id, phase, angle, ts)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
                 (cid, dep, str(cfg.platform or ""), str(cfg.identity or ""),
                  int(d.get("event_id") or 0), int(d.get("id") or 0), phase,
-                 float(d.get("updated_at") or now)))
+                 angle, float(d.get("updated_at") or now)))
             n += int(cur.rowcount or 0)
         out.update({"recorded": n, "path": path})
         return out
@@ -600,6 +638,248 @@ def status(path=None):
     finally:
         db.close()
     return out
+
+
+# ------------------------------------------------------- narrative + budget
+# M7.2: the campaign block the gen prompt carries, the per-angle saturation
+# budget, and the A/B variant assignment that keeps N deployments from
+# sounding like one template (ARMY-EVIDENCE F4: the repetition curve is an
+# inverted U — 2-3 exposures is the sweet spot, 7+ backfires; independent
+# sources persuade more than dependent ones).
+
+# Sweet-spot exposure per angle when the definition declares no [budget].
+ANGLE_BUDGET_DEFAULT = 3
+
+
+def angle_bank(cfg, cid):
+    """The definition's [angles] table as an ordered list of (key, text).
+    Declaration order wins, so the bank reads the same way in every
+    deployment's prompt."""
+    _path, data, _problems = resolve_definition(cfg, cid)
+    raw = (data or {}).get("angles")
+    if not isinstance(raw, dict):
+        return []
+    return [(str(k), str(v)) for k, v in raw.items()]
+
+
+def angle_budget(cfg, cid):
+    """How many exposures one angle gets before it is saturated. Read from
+    the definition's [budget] per_angle; the default is the sweet spot."""
+    _path, data, _problems = resolve_definition(cfg, cid)
+    raw = (data or {}).get("budget")
+    if isinstance(raw, dict):
+        val = raw.get("per_angle")
+        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+            return int(val)
+    return ANGLE_BUDGET_DEFAULT
+
+
+def _usage_of(db, cid):
+    """{angle: sent-post count} read on an open connection. The angle a post
+    was recorded under wins (stamped at send time, M7.2); a reference that
+    predates the angle column falls back to the deployment's current
+    assignment. One source (this db), no cross-deployment reads."""
+    rows = db.execute(
+        "SELECT COALESCE(NULLIF(p.angle, ''), v.angle, '') AS angle,"
+        " COUNT(p.id) AS n"
+        " FROM post_refs p"
+        " LEFT JOIN variant_assignments v ON v.campaign = p.campaign"
+        "   AND v.deployment = p.deployment"
+        " WHERE p.campaign = ? GROUP BY 1", (str(cid),)).fetchall()
+    return {str(r["angle"]): int(r["n"] or 0) for r in rows}
+
+
+def angle_usage(cid, path=None):
+    """{angle: sent-post count} for one campaign. Read-only, like
+    `status`: no second state, no cross-deployment reads."""
+    db, _, _ = _open(write=False, path=path)
+    if db is None:
+        return {}
+    try:
+        return _usage_of(db, cid)
+    except sqlite3.Error:
+        return {}
+    finally:
+        db.close()
+
+
+def assign_variant(cfg, cid):
+    """Give this deployment its angle (and A/B variant) in the campaign.
+
+    Idempotent: a deployment that already has an assignment keeps it,
+    unless its angle has used up its budget and another angle still has
+    room — then it moves, because a saturated angle must stop shaping new
+    drafts. A fresh assignment takes an angle no other deployment on this
+    campaign uses yet (declaration order), so two deployments of the same
+    campaign get different angles while the bank has room; the variant
+    index counts how many deployments already speak under that angle,
+    which is what the prompt's lexical-diversity line reports. Raises
+    CampaignError only when the shared db cannot be written."""
+    cid = str(cid or "").strip()
+    if not cid:
+        raise CampaignError("no campaign id: set [campaign] id or run "
+                            "`soc campaign new <id>`")
+    bank = [key for key, _text in angle_bank(cfg, cid)]
+    budget = angle_budget(cfg, cid)
+    dep = ledger.deployment_key(cfg)
+    db, path, problem = _open(write=True)
+    if db is None:
+        raise CampaignError(f"the shared campaign db is unavailable: {problem}")
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT angle, variant FROM variant_assignments"
+                         " WHERE campaign=? AND deployment=?",
+                         (cid, dep)).fetchone()
+        usage = _usage_of(db, cid)
+        now = time.time()
+        if row is not None:
+            angle = str(row["angle"])
+            if angle in bank and usage.get(angle, 0) < budget:
+                db.execute("COMMIT")
+                return {"angle": angle, "variant": int(row["variant"]),
+                        "shared_with": _shared_with(db, cid, angle, dep),
+                        "reassigned": False}
+            # saturated (or the definition dropped the angle): move to an
+            # angle that still has room
+            angle = _pick_angle(bank, usage, budget, db, cid, dep)
+            variant = _variant_index(db, cid, angle)
+            db.execute("UPDATE variant_assignments SET angle=?, variant=?,"
+                       " assigned_at=? WHERE campaign=? AND deployment=?",
+                       (angle, variant, now, cid, dep))
+            db.execute("COMMIT")
+            return {"angle": angle, "variant": variant,
+                    "shared_with": _shared_with(db, cid, angle, dep),
+                    "reassigned": True}
+        # fresh assignment: an angle no other deployment uses yet, else the
+        # one with the fewest assignments
+        angle = _pick_angle(bank, usage, budget, db, cid, dep,
+                            fresh_only=True)
+        variant = _variant_index(db, cid, angle)
+        db.execute("INSERT INTO variant_assignments(campaign, deployment,"
+                   " angle, variant, assigned_at) VALUES(?,?,?,?,?)",
+                   (cid, dep, angle, variant, now))
+        db.execute("COMMIT")
+        return {"angle": angle, "variant": variant,
+                "shared_with": _shared_with(db, cid, angle, dep),
+                "reassigned": False}
+    except sqlite3.Error as e:
+        try:
+            db.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise CampaignError(f"{type(e).__name__}: {e}")
+    finally:
+        db.close()
+
+
+def _pick_angle(bank, usage, budget, db, cid, dep, fresh_only=False):
+    """The angle this deployment should speak under. For a fresh
+    assignment an angle no other deployment uses yet (declaration order);
+    otherwise the angle with the fewest assignments among those that still
+    have room. Without a bank there is nothing to pick: "" it is."""
+    if not bank:
+        return ""
+    assigned = {str(r["angle"]) for r in db.execute(
+        "SELECT angle FROM variant_assignments"
+        " WHERE campaign=? AND deployment<>?", (str(cid), dep)).fetchall()}
+    counts = {str(r["angle"]): int(r["n"] or 0) for r in db.execute(
+        "SELECT angle, COUNT(*) AS n FROM variant_assignments"
+        " WHERE campaign=? GROUP BY angle", (str(cid),)).fetchall()}
+    if fresh_only:
+        for angle in bank:
+            if angle not in assigned:
+                return angle
+    # prefer an angle with room, then the fewest assignments; declaration
+    # order breaks ties
+    best, best_key = None, None
+    for angle in bank:
+        has_room = usage.get(angle, 0) < budget
+        key = (0 if has_room else 1, counts.get(angle, 0))
+        if best is None or key < best_key:
+            best, best_key = angle, key
+    return best or bank[0]
+
+
+def _variant_index(db, cid, angle):
+    """How many deployments already speak under this angle (0 when none
+    do). The variant index is what the prompt's diversity line reports."""
+    row = db.execute("SELECT COUNT(*) AS n FROM variant_assignments"
+                     " WHERE campaign=? AND angle=?",
+                     (str(cid), angle)).fetchone()
+    return int(row["n"] or 0)
+
+
+def _shared_with(db, cid, angle, dep):
+    """Deployment keys already assigned to this angle (excluding this one)."""
+    rows = db.execute("SELECT deployment FROM variant_assignments"
+                      " WHERE campaign=? AND angle=? AND deployment<>?"
+                      " ORDER BY deployment", (str(cid), angle, dep)).fetchall()
+    return [str(r["deployment"]) for r in rows]
+
+
+def for_prompt(cfg):
+    """`(text, data)` for the gen prompt — the campaign block, at the same
+    layer as the briefing block (M7.2). Empty when this deployment declares
+    no campaign. The block carries the current phase, this deployment's
+    assigned angle and A/B variant, every angle's saturation budget (an
+    angle that has used its budget stops appearing), the red-line words,
+    and the lexical-diversity line when other deployments share the angle.
+    It is background the draft is written in, never a script to recite."""
+    cid = declared_id(cfg)
+    if not cid:
+        return "", {}
+    _path, data, problems = resolve_definition(cfg, cid)
+    bank = angle_bank(cfg, cid)
+    budget = angle_budget(cfg, cid)
+    phase = current_phase(cid)
+    try:
+        assignment = assign_variant(cfg, cid)
+    except CampaignError:
+        # the shared db is unreadable: still show what is readable, so the
+        # draft at least knows the thesis and the red lines
+        assignment = {"angle": "", "variant": 0, "shared_with": [],
+                      "reassigned": False}
+    usage = angle_usage(cid)
+    angle = str(assignment.get("angle") or "")
+    shared = [str(d) for d in (assignment.get("shared_with") or [])]
+    lines = ["## campaign 敘事（背景：這個部署是一條共用敘事的一部分，"
+             "不是要逐字唸的腳本）",
+             f"標的：{data.get('ticker') or '?'} — 命題："
+             f"{str(data.get('thesis') or '').strip()[:100]}"]
+    script = phase_script(cfg, cid)
+    if phase:
+        lines.append(f"目前階段：{phase}；腳本順序：{' -> '.join(script)}")
+    else:
+        lines.append("目前階段：尚未進入（腳本："
+                     f"{' -> '.join(script)}）")
+    if angle:
+        saturated = usage.get(angle, 0) >= budget
+        line = (f"你的角度：{angle}（變體 {int(assignment.get('variant') or 0) + 1}）。"
+                f"其他部署從別的角度寫，不要寫得像樣板。")
+        if saturated:
+            line += "這個角度的額度已用盡，能換說法就換。"
+        lines.append(line)
+        if shared:
+            lines.append("其他部署也用這個變體，你必須換一個說法："
+                         + "、".join(d[-12:] for d in shared[:6]))
+    if bank:
+        room = [f"{key} {usage.get(key, 0)}/{budget}"
+                for key, _text in bank if usage.get(key, 0) < budget]
+        if room:
+            lines.append("各角度額度（用過/上限）：" + "、".join(room)
+                         + "（額度用盡的角度不列出）")
+    red = [str(w) for w in (data.get("redlines") or []) if str(w).strip()]
+    if red:
+        lines.append("紅線詞：避免 — " + "、".join(red))
+    lines.append("命題與紅線詞不要照抄，用你自己人設的語氣寫。")
+    text = "\n".join(lines)
+    out = {"id": cid, "phase": phase, "script": list(script),
+           "angle": angle, "variant": int(assignment.get("variant") or 0),
+           "budget": budget, "usage": usage, "shared_with": shared,
+           "reassigned": bool(assignment.get("reassigned")),
+           "redlines": red, "ticker": str(data.get("ticker") or ""),
+           "thesis": str(data.get("thesis") or ""), "problems": problems}
+    return text, out
 
 
 def doctor_row(cfg, st, now=None):
