@@ -82,6 +82,9 @@ def triage_payload(st, cfg, event, container=None, order=None):
         "notable_category": (_row or {}).get("category") or "",
         "proposal_note": "你只是提案，決定的人是使用者；猜錯不會"
                          "發送任何東西，請照你的判斷給 verdict。",
+        "sentiment_note": "對這則事件的情緒若有判斷，可在回答時帶 "
+                          "--sentiment（-1 到 1）與 --intensity（0 到 1）；"
+                          "它是雷達的一個樣本，可選，不給也不影響 verdict。",
         "hint": "",
     }
     if p["notable_status"] == "unknown" and \
@@ -345,7 +348,8 @@ def open_gen(st, cfg, event, verdict="ai_auto", notable_status=""):
 # -------------------------------------------------------------------- answer
 def answer(st, cfg, writers, order_id, *, verdict=None, text=None,
            reason="", notable_status="", notable_category="",
-           notable_confidence=0.0, evidence=""):
+           notable_confidence=0.0, evidence="", sentiment=None,
+           intensity=0.0):
     """One verb for every brain answer. Dispatch on the order's kind."""
     order = st.order(order_id)
     if not order:
@@ -363,7 +367,8 @@ def answer(st, cfg, writers, order_id, *, verdict=None, text=None,
                              notable_status=notable_status,
                              notable_category=notable_category,
                              notable_confidence=notable_confidence,
-                             evidence=evidence)
+                             evidence=evidence, sentiment=sentiment,
+                             intensity=intensity)
     if kind == "gen":
         ev = st.event(order["event_id"] or 0) or {}
         if notables.is_self(st, ev.get("author") or "",
@@ -437,9 +442,27 @@ def answer_notables(st, cfg, order, status, category="", confidence=0.0,
 
 
 def answer_triage(st, cfg, order, verdict, reason, *, notable_status="",
-                  notable_category="", notable_confidence=0.0, evidence=""):
+                  notable_category="", notable_confidence=0.0, evidence="",
+                  sentiment=None, intensity=0.0):
     if verdict not in VERDICTS:
         return R(False, 1, f"--verdict must be one of {'|'.join(VERDICTS)}")
+    # M7.3 radar: an optional sentiment read of the event. Validate before
+    # anything is written, so a bad number cannot half-close the order.
+    if sentiment is not None:
+        try:
+            score = float(sentiment)
+        except (TypeError, ValueError):
+            return R(False, 1, "--sentiment must be a number in -1..1")
+        if not -1.0 <= score <= 1.0:
+            return R(False, 1, f"--sentiment must be in -1..1, got {score}")
+        sentiment = score
+    try:
+        strength = float(intensity)
+    except (TypeError, ValueError):
+        return R(False, 1, "--intensity must be a number in 0..1")
+    if not 0.0 <= strength <= 1.0:
+        return R(False, 1, f"--intensity must be in 0..1, got {strength}")
+    intensity = strength
     event = st.event(order["event_id"] or 0)
     if not event:
         return R(False, 1, "the event behind this order is gone")
@@ -462,10 +485,20 @@ def answer_triage(st, cfg, order, verdict, reason, *, notable_status="",
                  policy_hit=policy_hit)
     st.answer_order(order["id"], result=f"{verdict}: {reason}"
                      + (f" [{policy_hit}]" if policy_hit else ""))
+    if sentiment is not None:
+        # The answer is closed; the sentiment read it carried becomes one
+        # sample of this deployment's radar (M7.3). It stays in the
+        # deployment's own DB — the shared campaign DB never sees the score.
+        st.record_sentiment(event["id"], event.get("container_id"),
+                            score=sentiment, intensity=intensity,
+                            verdict=verdict)
     mirror(cfg, "task_done", order_id=order["id"], kind="triage",
            event_id=event["id"], verdict=verdict, policy_hit=policy_hit)
     out = {"event_id": event["id"], "verdict": verdict,
            "policy_hit": policy_hit, "notable_status": ctx.notable_status}
+    if sentiment is not None:
+        out["sentiment"] = sentiment
+        out["intensity"] = intensity
     if policy_hit:
         notify.queue(st, "policy",
                      f"Policy overrode the verdict on event #{event['id']}: "

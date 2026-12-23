@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS notables(
   id INTEGER PRIMARY KEY, name TEXT, name_norm TEXT, url TEXT DEFAULT '',
   status TEXT, category TEXT DEFAULT '', confidence REAL DEFAULT 0,
   evidence TEXT DEFAULT '', event_id INTEGER, updated_at REAL,
+  reply_count INTEGER DEFAULT 0, replier_count INTEGER DEFAULT 0,
   UNIQUE(name_norm, url));
 CREATE TABLE IF NOT EXISTS notifications(
   id INTEGER PRIMARY KEY, kind TEXT, text TEXT, event_id INTEGER,
@@ -87,6 +88,11 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_tag ON knowledge(tag);
 CREATE INDEX IF NOT EXISTS idx_knowledge_topic ON knowledge(topic);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_url ON knowledge(url)
   WHERE url != '';
+CREATE TABLE IF NOT EXISTS sentiment_samples(
+  id INTEGER PRIMARY KEY, event_id INTEGER NOT NULL, container_id INTEGER
+  DEFAULT 0, score REAL NOT NULL DEFAULT 0, intensity REAL NOT NULL DEFAULT 0,
+  verdict TEXT DEFAULT '', ts REAL NOT NULL, UNIQUE(event_id));
+CREATE INDEX IF NOT EXISTS idx_senti_container ON sentiment_samples(container_id, ts);
 """
 
 
@@ -696,6 +702,41 @@ class State:
         return int(time.time() - (d or {}).get("created_at",
                                                time.time()))
 
+    # ---------------------------------------------------- sentiment radar
+    def record_sentiment(self, event_id, container_id=0, score=0.0,
+                         intensity=0.0, verdict="", ts=None):
+        """One sentiment sample per triaged event (M7.3 radar).
+
+        Insert-or-ignore on the unique event id: answering the same triage
+        twice does not create a second sample, and a late-declared campaign
+        backfills nothing here because the sample belongs to the deployment's
+        own DB, not the shared one. The score is the brain's {-1..1} read of
+        the event, the intensity is how strongly it holds that read; both are
+        numbers the outside brain produced, stored as given."""
+        ts = float(ts) if ts is not None else time.time()
+        self._run(
+            "INSERT OR IGNORE INTO sentiment_samples(event_id, container_id,"
+            " score, intensity, verdict, ts) VALUES(?,?,?,?,?,?)",
+            (int(event_id), int(container_id or 0), float(score),
+             float(intensity), str(verdict or ""), ts))
+
+    def sentiment_samples(self, container_id=None, since=None, limit=5000):
+        """Sentiment samples, oldest first. Filter by container or by a
+        lower time bound; the caller (campaign status) aggregates them into
+        per-container wind curves."""
+        sql, args, where = "SELECT * FROM sentiment_samples", [], []
+        if container_id is not None:
+            where.append("container_id=?")
+            args.append(int(container_id))
+        if since is not None:
+            where.append("ts>=?")
+            args.append(float(since))
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY ts, id LIMIT ?"
+        args.append(int(limit))
+        return self._all(sql, args)
+
     # ------------------------------------------------------------ notables
     def upsert_notable(self, name, status, url="", category="",
                        confidence=0.0, evidence="", event_id=None):
@@ -713,6 +754,26 @@ class State:
              evidence, event_id, now))
         self._c().commit()
         return cur.lastrowid
+
+    def record_influence(self, name, url="", replies=0, repliers=0):
+        """M7.3 notables influence: deterministic engagement evidence.
+
+        Patrol observed replies and repliers; this adds them to a notable's
+        two counters. Only a row that already exists is touched — being
+        replied to does not promote a stranger into the notable list. The
+        return is how many rows were updated (0 = no such notable), so the
+        caller can tell whether the evidence landed. The two counters are
+        the two influence layers the evidence names: `reply_count` is the
+        hub's own reach (the command layer), and `replier_count` is the
+        distinct amplifiers around it (the amplify layer); they are measured
+        separately because the cascade needs both (ARMY-EVIDENCE C3)."""
+        cur = self._run(
+            "UPDATE notables SET reply_count=reply_count+?, "
+            "replier_count=replier_count+?, updated_at=? "
+            "WHERE name_norm=? AND url=?",
+            (int(replies), int(repliers), time.time(), norm_name(name),
+             url or ""))
+        return cur.rowcount
 
     def notable(self, name, url=""):
         return (self._one("SELECT * FROM notables WHERE name_norm=? AND "

@@ -82,3 +82,11 @@ max_baseline = 0         # 討論量上限：0 = 用快照內觀察到的最大�
 # 額度的角度。不寫就是預設 3。
 [budget]
 per_angle = 3
+
+# 滲透率門檻（M7.3 雷達讀這個）：campaign 貼文佔該標的基線討論量的比例。
+# 臨界質量的實驗值是 15–25% 的承諾少數，而且造多比造空貴——負向污染
+# 20% 滲透就臨界、正向要 40%（ARMY-EVIDENCE F3）。baseline 是該標的每日
+# 討論量估計（0 = 未知，這時只報絕對量、不算佔比）；critical 是臨界佔比。
+[penetration]
+baseline = 0
+critical = 0.20

@@ -229,6 +229,14 @@ def definition_problems(d):
                                            or not isinstance(val, int)
                                            or val <= 0):
             bad.append("[budget] per_angle must be a positive whole number")
+    if "penetration" in d and not isinstance(d.get("penetration"), dict):
+        bad.append("[penetration] must be a table")
+    elif isinstance(d.get("penetration"), dict):
+        for key in ("baseline", "critical"):
+            val = d["penetration"].get(key)
+            if key in d["penetration"] and (isinstance(val, bool)
+                                            or not isinstance(val, (int, float))):
+                bad.append(f"[penetration] {key} must be a number")
     juris = str(d.get("jurisdiction") or "")
     if juris and juris not in JURISDICTIONS:
         bad.append(f"jurisdiction {juris!r} is not one of "
@@ -638,6 +646,124 @@ def status(path=None):
     finally:
         db.close()
     return out
+
+
+def _as_float(val, default):
+    """A definition number, or the default when it is missing or not one
+    (same rule `screen_thresholds` uses for the `[screen]` table)."""
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return float(val)
+    return default
+
+
+# Tipping mass for penetration (M7.3, ARMY-EVIDENCE F3): the committed-
+# minority experiments put it at 15-25%, and a negative contamination tips
+# lower (about 20%) than a positive one (about 40%). The definition declares
+# which threshold applies; this is the fallback when it declares none.
+PENETRATION_DEFAULT_CRITICAL = 0.20
+
+
+def wind_curves(cfg):
+    """Per-container sentiment wind curves across this machine's deployments.
+
+    Read-only polling, the same shape as `status-all`: discover the
+    deployments from the shared ledger, open each one's own database
+    (mode=ro), read its sentiment samples, and aggregate them here in
+    Python. No cross-database join and no second store — each deployment's
+    samples stay in the database that wrote them. Containers are grouped by
+    key, so the same place scoped by two deployments reads as one curve. A
+    database that is not here, or that predates the sentiment table,
+    contributes nothing and is named in `problems`, never silently counted
+    as zero."""
+    out = {"containers": [], "deployments": [], "problems": []}
+    cross = ledger.cross_status(cfg)
+    per_container = {}
+    for dep in cross.get("deployments", []):
+        key = str(dep.get("deployment") or "")
+        dbp = dep.get("db_path") or ""
+        if not dbp or not Path(dbp).exists():
+            out["problems"].append(f"{key}: its database is not here, so its"
+                                   " samples are unknown, not zero")
+            continue
+        try:
+            con = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True,
+                                  timeout=TIMEOUT_S)
+            con.row_factory = sqlite3.Row
+        except sqlite3.Error as e:
+            out["problems"].append(f"{key}: cannot open its database ({e})")
+            continue
+        try:
+            # Two reads, no join: the container id -> key map, then the
+            # samples. A database that predates M7.3 has no table yet, and
+            # that is an empty contribution, not an error.
+            id2key = {int(r["id"]): str(r["key"]) for r in con.execute(
+                "SELECT id, key FROM containers")}
+            try:
+                samples = con.execute(
+                    "SELECT container_id, score, ts FROM sentiment_samples"
+                    " ORDER BY ts").fetchall()
+            except sqlite3.Error:
+                samples = []
+            n = 0
+            for r in samples:
+                n += 1
+                ck = id2key.get(int(r["container_id"] or 0), "")
+                b = per_container.get(ck)
+                if b is None:
+                    b = {"container": ck, "n": 0, "sum": 0.0, "min": None,
+                         "max": None, "first_ts": None, "last_ts": None}
+                    per_container[ck] = b
+                score = float(r["score"] or 0.0)
+                ts = float(r["ts"] or 0.0)
+                b["n"] += 1
+                b["sum"] += score
+                if b["min"] is None or score < b["min"]:
+                    b["min"] = score
+                if b["max"] is None or score > b["max"]:
+                    b["max"] = score
+                if b["first_ts"] is None or ts < b["first_ts"]:
+                    b["first_ts"] = ts
+                if b["last_ts"] is None or ts > b["last_ts"]:
+                    b["last_ts"] = ts
+            out["deployments"].append({"deployment": key, "samples": n})
+        finally:
+            con.close()
+    for b in per_container.values():
+        b["mean"] = round(b["sum"] / b["n"], 3) if b["n"] else 0.0
+        del b["sum"]
+    out["containers"] = sorted(per_container.values(), key=lambda b: -b["n"])
+    return out
+
+
+def penetration(cfg, cid, path=None):
+    """Campaign posts as a share of the target's baseline discussion (M7.3,
+    ARMY-EVIDENCE F3). The committed-minority experiments put tipping mass at
+    15-25% penetration, so the ratio is reported beside the absolute post
+    count and checked against the threshold the definition declares. Pure
+    arithmetic on the shared DB's references and the definition's numbers —
+    no model, no second store."""
+    _path, data, problems = resolve_definition(cfg, cid)
+    data = data if isinstance(data, dict) else {}
+    raw = data.get("penetration")
+    raw = raw if isinstance(raw, dict) else {}
+    baseline = _as_float(raw.get("baseline"), 0.0)
+    critical = _as_float(raw.get("critical"), PENETRATION_DEFAULT_CRITICAL)
+    db, where, problem = _open(write=False, path=path)
+    posts = 0
+    if db is not None:
+        try:
+            row = db.execute("SELECT COUNT(*) AS n FROM post_refs"
+                             " WHERE campaign=?", (str(cid),)).fetchone()
+            posts = int(row["n"] or 0)
+        except sqlite3.Error as e:
+            problem = problem or f"{type(e).__name__}: {e}"
+        finally:
+            db.close()
+    ratio = (posts / baseline) if baseline > 0 else 0.0
+    return {"campaign": str(cid), "posts": posts, "baseline": baseline,
+            "ratio": round(ratio, 4), "critical": critical,
+            "tipping": bool(baseline > 0 and ratio >= critical),
+            "problem": problem, "problems": problems}
 
 
 # ------------------------------------------------------- narrative + budget

@@ -24,7 +24,7 @@ from .providers.base import Target
 from .shared.audit import AuditLog
 from .shared.pacing.lognormal import LogNormalInterval
 from .shared.pacing.windows import ActiveWindow
-from .util import rnd_range, trunc
+from .util import norm_name, rnd_range, trunc
 
 
 def _is_stale(row, max_age_days, now=None):
@@ -258,6 +258,7 @@ class Scout:
                              f"Reply patrol stopped: {res.error}")
             return entry
         entry["rows"] = len(res.rows)
+        seen_repliers = set()
         for row in res.rows:
             why = self._ignored(row)
             if why:
@@ -275,6 +276,28 @@ class Scout:
             if not created:
                 continue
             entry["new"] += 1
+            # M7.3 influence: a reply from a known notable is deterministic
+            # evidence of that notable's reach. Only newly observed replies are
+            # counted (a re-patrol of the same row does not double-count), and
+            # a stranger is not promoted to a notable by replying. reply_count
+            # grows with every reply they write; replier_count grows only when
+            # they are a distinct replier we have not seen yet, so the command
+            # layer (total reach) and the amplify layer (distinct amplifiers)
+            # stay separately measured.
+            author = row.get("author") or ""
+            hit = self.st.notable(author, row.get("person_url") or "") \
+                if author else None
+            if hit:
+                nn = norm_name(author)
+                distinct = nn not in seen_repliers
+                seen_repliers.add(nn)
+                # record against the stored row's own name/url so the
+                # counter lands on the exact row `notable()` resolved, even
+                # when the seed left its profile url empty.
+                notables.record_influence(
+                    self.st, hit.get("name") or author,
+                    hit.get("url") or "",
+                    replies=1, repliers=1 if distinct else 0)
             self.log.write({"event": "event_new", "event_id": eid,
                             "kind": row.get("kind"), "container_id": None,
                             "author": trunc(row.get("author") or "", 60),

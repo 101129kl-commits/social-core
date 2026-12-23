@@ -83,7 +83,8 @@ def cmd_answer(app, a):
                     verdict=a.verdict, text=a.text, reason=a.reason,
                     notable_status=a.notable_status,
                     notable_category=a.notable_category,
-                    notable_confidence=a.confidence, evidence=a.evidence)
+                    notable_confidence=a.confidence, evidence=a.evidence,
+                    sentiment=a.sentiment, intensity=a.intensity)
     data = dict(r.data or {})
     extra = ""
     if data.get("draft_id"):
@@ -738,7 +739,15 @@ def build_parser(prog="facebook"):
       (("--notable-status", {"choices": list(flow.NOTABLE_STATUSES)}),),
       (("--notable-category", {"help": "e.g. 政治人物, 演員"}),),
       (("--confidence", {"type": float, "default": 0.0}),),
-      (("--evidence", {"help": "how you know — required to confirm a notable"}),)),
+      (("--evidence", {"help": "how you know — required to confirm a "
+                              "notable"}),),
+      (("--sentiment", {"type": float, "help": "triage order (optional): your "
+                                              "read of this event's sentiment, "
+                                              "-1 to 1; stored as a radar "
+                                              "sample"}),),
+      (("--intensity", {"type": float, "default": 0.0, "help": "how strongly "
+                                                               "you hold that "
+                                                               "read, 0 to 1"}),)),
     v("pending", cmd_pending, "drafts the gate is holding for a human")
     v("ok", cmd_ok, "approve a held draft (it enters the paced queue)",
       (("draft_id", {"type": int}),),

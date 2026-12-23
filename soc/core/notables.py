@@ -52,6 +52,38 @@ def upsert(st, name, status, url="", category="", confidence=0.0,
     return nid
 
 
+def record_influence(st, name, url="", replies=0, repliers=0):
+    """Add patrol-observed engagement to a notable's influence counters.
+
+    Returns how many rows were updated (0 = no such notable, so the evidence
+    did not land). Deterministic evidence only: patrol saw these replies and
+    repliers, and the numbers are stored as given — no model is fitted."""
+    return st.record_influence(name, url=url, replies=replies,
+                               repliers=repliers)
+
+
+def influence(st, limit=200):
+    """Per-notable influence, the two layers split (ARMY-EVIDENCE C3).
+
+    Only notables with observed engagement are listed. `command` is the hub
+    layer (reply_count: the notable's own reach) and `amplify` is the outer
+    layer (replier_count: the distinct amplifiers around it); they are counted
+    separately because the cascade needs both a susceptible key majority and
+    a hub whose readership retail still follows."""
+    out = []
+    for row in st.notables(limit=limit):
+        rc = int(row.get("reply_count") or 0)
+        rp = int(row.get("replier_count") or 0)
+        if not (rc or rp):
+            continue
+        out.append({"name": row.get("name") or "",
+                    "status": row.get("status") or "",
+                    "command": rc, "amplify": rp,
+                    "updated_at": float(row.get("updated_at") or 0)})
+    out.sort(key=lambda r: -(r["command"] + r["amplify"]))
+    return out
+
+
 def is_confirmed(status):
     return (status or "") in CONFIRMED
 

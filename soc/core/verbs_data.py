@@ -588,6 +588,12 @@ def cmd_campaign(app, a):
         return 0
     if act == "status":
         out = campaign.status()
+        # M7.3 radar: the machine-wide per-container wind curves and the
+        # per-campaign penetration are read-only additions to this view; the
+        # phase and reference rows below are unchanged when there is nothing
+        # to report.
+        wind = campaign.wind_curves(app.cfg)
+        out["wind"] = wind
         lines = [f"[campaign] shared state at {out['path']}"
                  + (f"  PROBLEM: {out['problem']}" if out["problem"] else "")]
         table = []
@@ -605,11 +611,33 @@ def cmd_campaign(app, a):
                     f" [{d['platform'] or '-'}/{d['identity'] or '-'}]: "
                     f"{d['refs']} post(s), last "
                     f"{human_ts(d['last_post_at'], app.cfg.tz)[:16]}")
+            pen = campaign.penetration(app.cfg, c["id"])
+            c["penetration"] = pen
+            if pen["baseline"] > 0:
+                lines.append(
+                    f"    penetration: {pen['posts']} post(s) vs baseline "
+                    f"{pen['baseline']:.0f}/day = {pen['ratio'] * 100:.1f}% "
+                    f"({'tipping' if pen['tipping'] else 'below'} critical "
+                    f"{pen['critical'] * 100:.0f}%)")
+            else:
+                lines.append(
+                    f"    penetration: {pen['posts']} post(s); baseline not "
+                    f"declared, so no ratio (set [penetration] baseline)")
             table.append({"campaign": c["id"], "phase": c["phase"] or "-",
                           "refs": c["refs"],
                           "deployments": len(c["deployments"]),
                           "last_post": (human_ts(last, app.cfg.tz)[:16]
                                         if last else "-")})
+        if wind["containers"]:
+            lines.append("  wind curves (sentiment per container, -1..1):")
+            for w in wind["containers"][:20]:
+                name = w["container"] or "(unknown container)"
+                lines.append(
+                    f"    {trunc(name, 40)}: mean {w['mean']:+.2f} over "
+                    f"{w['n']} sample(s), range "
+                    f"{w['min']:+.2f}..{w['max']:+.2f}")
+        for prob in wind["problems"][:5]:
+            lines.append(f"    note: {prob}")
         _show(a, out, *lines, fmt_table(table) or "(no campaign has entered)")
         return 0
     if act == "screen":
