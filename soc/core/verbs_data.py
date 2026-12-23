@@ -658,6 +658,51 @@ def cmd_campaign(app, a):
         _show(a, out, *lines,
               fmt_table(table) or "(no candidate passes the screen)")
         return 0
+    if act == "effect":
+        cid = campaign.declared_id(app.cfg)
+        if not cid:
+            die("this deployment declares no campaign: set [campaign] id or "
+                "run `soc campaign new <id>`", 1, reason="precondition")
+        out = campaign.effect(app.cfg, cid)
+        lines = [f"[campaign] effect for {cid}: {out['posts']} reference(s), "
+                 f"windows {' '.join(out['windows'])} days"
+                 + (" + " + " ".join(out["minute_windows"])
+                    if out["groups"] else "")]
+        for prob in out["problems"]:
+            lines.append(f"  PROBLEM: {prob}")
+        for note in out["notes"][:5]:
+            lines.append(f"  note: {note}")
+        table = []
+        for g in out["groups"]:
+            row = {"angle": g["angle"] or "-", "variant": g["variant"],
+                   "posts": g["posts"]}
+            for w in out["windows"]:
+                cell = g["lift"].get(w) or {}
+                row[w] = (f"{cell['mean_pct']:+.1f}%"
+                          if cell.get("mean_pct") is not None
+                          else f"n/a ({cell.get('n', 0)})")
+            s = g["sentiment"]
+            row["sent"] = (f"{s['mean']:+.2f} ({s['n']})" if s["n"] else "-")
+            table.append(row)
+        poll = campaign.pollution(app.cfg, cid)
+        if poll["pairs"]:
+            lines.append("  template signature: the matrix is sounding like "
+                         "one voice")
+            for pr in poll["pairs"][:5]:
+                lines.append(f"    {trunc(pr['a'], 26)} ~ "
+                             f"{trunc(pr['b'], 26)}: similarity "
+                             f"{pr['sim']:.2f} > {poll['max_sim']:.2f}")
+        elif poll["posts_compared"] >= 2:
+            lines.append("  template signature: no pair over "
+                         f"{poll['max_sim']:.2f} among "
+                         f"{poll['posts_compared']} recent post(s)")
+        if poll["share_over"]:
+            lines.append(f"  bot share: {poll['share'] * 100:.0f}% of the "
+                         f"baseline discussion, over the ceiling "
+                         f"{poll['max_share'] * 100:.0f}%")
+        _show(a, out, *lines,
+               fmt_table(table) or "(no posts recorded under this campaign)")
+        return 0
     cid = campaign.declared_id(app.cfg)
     if not cid:
         die("this deployment declares no campaign: set [campaign] id or "
@@ -1324,6 +1369,11 @@ def register(sub, common):
     p = nsub(msub, "screen", help="deterministic screener over the declared "
                                   "price/volume journal: candidates ranked by "
                                   "leverage (easy_move x quiet)")
+    p = nsub(msub, "effect", help="attribution table: post references x "
+                                  "price history x sentiment series, per "
+                                  "angle/variant, over +0/+1/+5/+20-day "
+                                  "windows (plus 5/30/60-minute windows when "
+                                  "the journal history carries timestamps)")
     mp.set_defaults(func=cmd_campaign)
 
     cp = sub.add_parser("config", parents=[common], help="read, change and "

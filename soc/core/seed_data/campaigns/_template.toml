@@ -39,6 +39,11 @@ jurisdiction = "tw"
 # 同標的在本日或昨日顯示賣出，今日同標的的草稿就被壓住。沒有 trades
 # 的列就是沒有交易紀錄的列，atom 對它沉默；缺欄位的交易筆會被點名，
 # 不會被猜。
+# `history` 選填（M7.5 加法欄位）：歸因用的價格觀測。每一筆需要
+# close（正數），并用 date（YYYY-MM-DD）或 ts（epoch 秒）標記日期，
+# 兩個都可以有。日視窗（+0/+1/+5/+20 日）讀 date；盤中小窗
+# （5/30/60 分鐘）讀 ts。缺欄位或值壞的 entries 會被點名並跳過，
+# 不會被猜。
 journal_path = "state/trades.json"
 
 # 紅線詞：M7.4 的 campaign.redline atom 拿它們檢查草稿——prompt 與 gate
@@ -101,3 +106,14 @@ per_angle = 3
 [penetration]
 baseline = 0
 critical = 0.20
+
+# 自我污染門檻（M7.5 雷達讀這個，ARMY-EVIDENCE F7）：max_sim 是同一
+# campaign 不同部署近期發文的兩兩相似度門檻——偵測方用 0.8 以上的
+# 比例當協調分數（AIMM 2025），超過就出一條 finding；max_share 是
+# 矩陣發文量佔基線討論量的上限——bot 太多會稀釋自己的訊號
+# （Paydarzarnaghi & Rakowski 2025），超過也出一條 finding。基線討論
+# 量本身讀 [penetration] baseline（一個事實一個來源）。不寫就是
+# 預設 0.8 與 0.30。
+[pollution]
+max_sim = 0.8
+max_share = 0.30

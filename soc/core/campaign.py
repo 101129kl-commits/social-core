@@ -14,8 +14,9 @@ the brake of docs/PLAN-army.md §2:
     post REFERENCES (deployment key + event id, never the post text),
     and the A/B variant assignment that gives each deployment its own
     angle (M7.2);
-  * attribution results (M7.5) will live in the same DB, computed from
-    those references and discarded after computing.
+  * the attribution table (M7.5) is computed from those references, the
+    declared journal's price history, and each deployment's sentiment
+    samples, then thrown away — no second store, no model.
 
 The gate's two campaign atoms (M7.4) read these facts through
 `gate_context()` — one resolution per evaluation, so an atom never opens
@@ -41,6 +42,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import ledger, util
+from .shared.humanizer import dedup
 
 TIMEOUT_S = 30.0
 
@@ -154,11 +156,16 @@ def _migrate(db):
     """Additive-only column growth for databases created before M7.2 (law
     4): `CREATE TABLE IF NOT EXISTS` never touches an existing table, so a
     pre-M7.2 `post_refs` would silently lack the `angle` column. Add it when
-    missing; never alter or drop what is already there."""
+    missing; never alter or drop what is already there. M7.5 grows `variant`
+    the same way: -1 means "not stamped", and a reader falls back to the
+    deployment's current assignment."""
     cols = {r["name"] for r in db.execute("PRAGMA table_info(post_refs)")}
     if cols and "angle" not in cols:
         db.execute("ALTER TABLE post_refs ADD COLUMN angle TEXT NOT NULL"
                    " DEFAULT ''")
+    if cols and "variant" not in cols:
+        db.execute("ALTER TABLE post_refs ADD COLUMN variant INTEGER NOT NULL"
+                   " DEFAULT -1")
 
 
 # ------------------------------------------------------------------ definitions
@@ -768,9 +775,11 @@ def record_sends(cfg, st, now=None):
     """Reference this deployment's sent posts in the shared campaign db.
 
     Law 5: the post's truth stays in the deployment's own database; this
-    writes references only (deployment key + event id + draft id + the phase
-    and the angle at record time), never the text. The angle is stamped here
-    so a later reassignment does not move this post's history (M7.2).
+    writes references only (deployment key + event id + draft id + the phase,
+    the angle, and the A/B variant at record time), never the text. The angle
+    and the variant are stamped here so a later reassignment does not move
+    this post's history (M7.2; the variant follows the same rule from M7.5,
+    and -1 means this deployment had no assignment when it posted).
     Idempotent — the unique key on (campaign, deployment, draft_id) means a
     round that runs twice records once, and a campaign declared late
     backfills the posts that already went out under it. A campaign db that
@@ -792,19 +801,20 @@ def record_sends(cfg, st, now=None):
         phase = current_phase(cid)
         dep = ledger.deployment_key(cfg)
         now = float(now) if now is not None else time.time()
-        row = db.execute("SELECT angle FROM variant_assignments"
+        row = db.execute("SELECT angle, variant FROM variant_assignments"
                          " WHERE campaign=? AND deployment=?",
                          (cid, dep)).fetchone()
         angle = str(row["angle"]) if row is not None else ""
+        variant = int(row["variant"]) if row is not None else -1
         n = 0
         for d in rows:
             cur = db.execute(
                 "INSERT OR IGNORE INTO post_refs(campaign, deployment,"
-                " platform, identity, event_id, draft_id, phase, angle, ts)"
-                " VALUES(?,?,?,?,?,?,?,?,?)",
+                " platform, identity, event_id, draft_id, phase, angle,"
+                " variant, ts) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (cid, dep, str(cfg.platform or ""), str(cfg.identity or ""),
                  int(d.get("event_id") or 0), int(d.get("id") or 0), phase,
-                 angle, float(d.get("updated_at") or now)))
+                 angle, variant, float(d.get("updated_at") or now)))
             n += int(cur.rowcount or 0)
         out.update({"recorded": n, "path": path})
         return out
@@ -1404,3 +1414,380 @@ def volume_doctor_row(cfg):
             "detail": detail,
             "problems": [f"campaign definition {cid}: {p}" for p in problems],
             "warnings": warns, "notes": notes}
+
+
+# ------------------------------------------------------------------- M7.5
+# Feedback: the attribution table (post references x price history x
+# sentiment series), the fatigue finding feed, and the two deterministic
+# self-pollution checks. Pure arithmetic on declared sources — no model, no
+# second store, computed and thrown away (PLAN-army §4 M7.5).
+
+# Effect windows in days (ARMY-EVIDENCE F1/F6): the effect lives on the post
+# day and the day after, and +20 days is where the reversal shows. The
+# minute windows are for intraday judgement and only mean anything when the
+# journal history carries timestamps.
+EFFECT_WINDOWS = (0, 1, 5, 20)
+EFFECT_MINUTES = (5, 30, 60)
+
+# Self-pollution defaults (ARMY-EVIDENCE F7). The detection side scores
+# coordination with pairwise similarity above 0.8 (AIMM 2025), so the
+# template-signature threshold defaults to that. The bot-share ceiling is
+# conservative: a matrix louder than a third of the baseline discussion is
+# no longer a signal among voices but the noise itself (Paydarzarnaghi &
+# Rakowski 2025: bot share dilutes its own information effect). The
+# definition's [pollution] table overrides either number.
+POLLUTION_SIM_DEFAULT = 0.8
+POLLUTION_SHARE_DEFAULT = 0.30
+POLLUTION_RECENT_POSTS = 12
+
+
+def pollution_settings(cfg, cid):
+    """The [pollution] thresholds of one definition, defaults filled in."""
+    _path, data, _problems = resolve_definition(cfg, cid)
+    raw = (data or {}).get("pollution")
+    raw = raw if isinstance(raw, dict) else {}
+    return (_as_float(raw.get("max_sim"), POLLUTION_SIM_DEFAULT),
+            _as_float(raw.get("max_share"), POLLUTION_SHARE_DEFAULT))
+
+
+def _price_history(rows, ticker, problems, notes):
+    """`(by_day, by_ts)` — price observations for one journal row.
+
+    `history` is the optional additive journal field M7.5 reads: a list of
+    price observations, each entry needing a positive `close` and dated by
+    `date` ("YYYY-MM-DD"), `ts` (epoch seconds), or both. Malformed entries
+    are named and skipped, never guessed (the screener's rule). `by_day`
+    maps a date to the close declared for it (the last declaration wins);
+    `by_ts` is a time-sorted list of (ts, close) pairs for the minute
+    windows."""
+    by_day, by_ts = {}, []
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        if str(r.get("ticker") or "").strip() != ticker:
+            continue
+        hist = r.get("history")
+        if hist is None:
+            continue
+        if not isinstance(hist, list):
+            problems.append(f"journal row {ticker!r}: 'history' must be a "
+                            f"list, got {type(hist).__name__}")
+            continue
+        for entry in hist:
+            if not isinstance(entry, dict):
+                problems.append(f"journal row {ticker!r}: history entry must "
+                                f"be a table, got {type(entry).__name__}")
+                continue
+            close = entry.get("close")
+            if isinstance(close, bool) or not isinstance(close, (int, float)) \
+                    or float(close) <= 0:
+                problems.append(f"journal row {ticker!r}: a history entry is "
+                                f"missing a positive 'close'")
+                continue
+            day = str(entry.get("date") or "").strip()
+            if day:
+                try:
+                    datetime.strptime(day, "%Y-%m-%d")
+                except ValueError:
+                    problems.append(f"journal row {ticker!r}: history date "
+                                    f"{day!r} is not YYYY-MM-DD")
+                    continue
+                by_day[day] = float(close)
+            ts = entry.get("ts")
+            if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+                by_ts.append((float(ts), float(close)))
+    by_ts.sort()
+    return by_day, by_ts
+
+
+def _day_lift(posts, by_day, tz, windows):
+    """Percent change from the close BEFORE each post's day to the close N
+    days later, averaged per window. "+0" is the post day's own move; "+20"
+    is where the reversal shows (ARMY-EVIDENCE F1). A post whose window has
+    no close counted yet sits in neither n nor the mean: a missing close is
+    a gap, never a zero."""
+    out = {}
+    for n in windows:
+        total, count = 0.0, 0
+        for ts in posts:
+            day = util.day_str(ts, tz)
+            try:
+                d = datetime.strptime(day, "%Y-%m-%d")
+            except ValueError:
+                continue
+            base_day = ""
+            for cand in by_day:
+                if cand < day and (not base_day or cand > base_day):
+                    base_day = cand
+            if not base_day:
+                continue
+            base = by_day[base_day]
+            target = (d + timedelta(days=n)).strftime("%Y-%m-%d")
+            close = by_day.get(target)
+            if close is None:
+                continue
+            total += (close - base) / base * 100.0
+            count += 1
+        out[f"+{n}"] = {"n": count, "mean_pct": round(total / count, 2)
+                        if count else None}
+    return out
+
+
+def _minute_lift(posts, by_ts, minutes):
+    """Percent change from the last observation at-or-before each post to
+    the first observation at-or-after post + N minutes. Only meaningful
+    when the history carries timestamps; without them every minute window
+    stays None and the caller says so, rather than reporting a fake zero."""
+    out = {f"{m}m": {"n": 0, "mean_pct": None} for m in minutes}
+    if not by_ts:
+        return out
+    for m in minutes:
+        total, count = 0.0, 0
+        for ts in posts:
+            before = None
+            for t, c in by_ts:
+                if t <= ts:
+                    before = c
+                else:
+                    break
+            if before is None or before <= 0:
+                continue
+            after = None
+            want = ts + m * 60
+            for t, c in by_ts:
+                if t >= want:
+                    after = c
+                    break
+            if after is None:
+                continue
+            total += (after - before) / before * 100.0
+            count += 1
+        out[f"{m}m"] = {"n": count, "mean_pct": round(total / count, 2)
+                        if count else None}
+    return out
+
+
+def _sentiment_by_deployment(cfg, notes):
+    """`{deployment: (mean, n)}` by read-only polling — the wind-curve shape:
+    each deployment's samples stay in the database that wrote them. A
+    database that is not here contributes a named note, never a zero."""
+    out = {}
+    for dep in ledger.cross_status(cfg).get("deployments", []):
+        key = str(dep.get("deployment") or "")
+        dbp = dep.get("db_path") or ""
+        if not dbp or not Path(dbp).exists():
+            continue
+        try:
+            con = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True,
+                                  timeout=TIMEOUT_S)
+            con.row_factory = sqlite3.Row
+        except sqlite3.Error as e:
+            notes.append(f"{key[-24:]}: cannot open its database, so its "
+                         f"sentiment is unknown, not zero ({e})")
+            continue
+        try:
+            try:
+                rows = con.execute(
+                    "SELECT score FROM sentiment_samples").fetchall()
+            except sqlite3.Error:
+                rows = []   # a db that predates M7.3 has no table yet
+            scores = [float(r["score"] or 0.0) for r in rows]
+            if scores:
+                out[key] = (sum(scores) / len(scores), len(scores))
+        finally:
+            con.close()
+    return out
+
+
+def _group_sentiment(deps, sent):
+    """(mean, n) pooled over the deployments that posted under one group,
+    weighted by sample count; (None, 0) when there is no sample anywhere."""
+    total_n, total_sum = 0, 0.0
+    for d in deps:
+        mean, n = sent.get(d, (None, 0))
+        if n:
+            total_n += n
+            total_sum += mean * n
+    if not total_n:
+        return None, 0
+    return round(total_sum / total_n, 3), total_n
+
+
+def effect(cfg, cid, now=None):
+    """M7.5: the attribution table — post references x price history x
+    sentiment series, grouped by (angle, variant), pure arithmetic.
+
+    Windows are +0/+1/+5/+20 days (the effect lives on the post day and the
+    day after; +20 is where the reversal shows — ARMY-EVIDENCE F1/F6) plus
+    5/30/60-minute windows when the journal history carries timestamps.
+    Sources stay where they live (law 5): posts are references read from the
+    shared db, prices come from the declared journal file, and sentiment is
+    read by polling each posting deployment's own database. The A/B column
+    compares variants: the angle and variant are the ones the post was
+    recorded under (a reference stamped before M7.5 falls back to the
+    deployment's current assignment, the same rule the budget reads)."""
+    _path, data, problems = resolve_definition(cfg, cid)
+    data = data if isinstance(data, dict) else {}
+    ticker = str(data.get("ticker") or "").strip()
+    out = {"campaign": str(cid), "ticker": ticker, "journal": "",
+           "windows": [f"+{n}" for n in EFFECT_WINDOWS],
+           "minute_windows": [f"{m}m" for m in EFFECT_MINUTES],
+           "posts": 0, "groups": [], "notes": [],
+           "problems": [f"campaign definition {cid}: {p}" for p in problems]}
+    path = journal_path(cfg, data)
+    out["journal"] = str(path)
+    if not str(path):
+        out["problems"].append("the campaign definition declares no "
+                               "journal_path — prices come from that file")
+        return out
+    if not Path(path).exists():
+        out["problems"].append(f"trade journal {path} does not exist — feed "
+                               f"it the price observations the effect reads")
+        return out
+    rows, jproblem = load_journal(path)
+    if jproblem:
+        out["problems"].append(jproblem)
+        return out
+    by_day, by_ts = _price_history(rows, ticker, out["problems"], out["notes"])
+    if not by_day and not by_ts:
+        out["notes"].append(f"journal row {ticker or '?'} carries no usable "
+                            f"'history' — lift stays unknown until price "
+                            f"observations are fed (dates for the day "
+                            f"windows, timestamps for the minute windows)")
+    db, _where, p2 = _open(write=False)
+    if db is None:
+        out["problems"].append(f"shared campaign db unavailable: {p2}")
+        return out
+    groups_of = {}
+    try:
+        refs = db.execute(
+            "SELECT p.deployment, p.ts,"
+            " COALESCE(NULLIF(p.angle, ''), v.angle, '') AS angle,"
+            " CASE WHEN p.variant >= 0 THEN p.variant"
+            " ELSE COALESCE(v.variant, -1) END AS variant"
+            " FROM post_refs p LEFT JOIN variant_assignments v"
+            " ON v.campaign = p.campaign AND v.deployment = p.deployment"
+            " WHERE p.campaign = ? ORDER BY p.ts", (str(cid),)).fetchall()
+        for r in refs:
+            key = (str(r["angle"] or ""), int(r["variant"]))
+            groups_of.setdefault(key, []).append((str(r["deployment"] or ""),
+                                                 float(r["ts"] or 0.0)))
+    finally:
+        db.close()
+    out["posts"] = sum(len(v) for v in groups_of.values())
+    sent = _sentiment_by_deployment(cfg, out["notes"])
+    for (angle, variant), entries in sorted(groups_of.items()):
+        ts_list = [t for _d, t in entries]
+        deps = sorted({d for d, _t in entries})
+        mean, n = _group_sentiment(deps, sent)
+        out["groups"].append({
+            "angle": angle, "variant": variant, "posts": len(entries),
+            "deployments": deps,
+            "lift": _day_lift(ts_list, by_day, cfg.tz, EFFECT_WINDOWS),
+            "minutes": _minute_lift(ts_list, by_ts, EFFECT_MINUTES),
+            "sentiment": {"mean": mean, "n": n}})
+    return out
+
+
+def fatigue(cfg, cid):
+    """The angles past their saturation budget — the finding feed for
+    `observe` (M7.5). The repetition curve is an inverted U (ARMY-EVIDENCE
+    F4): past the sweet spot each extra exposure buys less trust, so the
+    tool names the angle and the count, and the outside brain decides
+    whether to move the script or raise [budget] on purpose."""
+    budget = angle_budget(cfg, cid)
+    usage = angle_usage(cid)
+    return [{"angle": a, "used": n, "budget": budget}
+            for a, n in sorted(usage.items()) if a and n > budget]
+
+
+def pollution(cfg, cid, now=None):
+    """The two deterministic self-pollution checks (M7.5, ARMY-EVIDENCE F7).
+
+    1. Template signature: pairwise similarity between the recent posts of
+       DIFFERENT deployments under this campaign, measured with the same
+       Jaccard-of-n-grams the humanizer's duplicate guard uses. The
+       detection side scores coordination at pairwise similarity above 0.8
+       (AIMM 2025), which is the default here; the definition's
+       [pollution] max_sim overrides it. Post text is read from each posting
+       deployment's own database, read-only (law 5: the shared db holds
+       references, never text); a database that is not here is a named gap.
+    2. Bot share: the matrix's posts as a share of the target's baseline
+       discussion. The baseline is read through `penetration` — one declared
+       source, not a second number. Too many bots dilute their own signal
+       (Paydarzarnaghi & Rakowski 2025); [pollution] max_share is the
+       ceiling, and without a declared baseline the share has no
+       denominator and stays unknown."""
+    sim_max, share_max = pollution_settings(cfg, cid)
+    out = {"campaign": str(cid), "max_sim": sim_max, "max_share": share_max,
+           "posts_compared": 0, "pairs": [], "template_hit": False,
+           "share": 0.0, "share_over": False, "notes": [], "problems": []}
+    pen = penetration(cfg, cid)
+    if pen["problem"]:
+        out["problems"].append(pen["problem"])
+    out["share"] = pen["ratio"]
+    out["share_over"] = bool(pen["baseline"] > 0 and pen["ratio"] > share_max)
+    if pen["baseline"] <= 0:
+        out["notes"].append("no [penetration] baseline declared, so the bot "
+                            "share has no denominator (posts are still "
+                            "counted)")
+    db, _where, p2 = _open(write=False)
+    if db is None:
+        out["problems"].append(f"shared campaign db unavailable: {p2}")
+        return out
+    try:
+        refs = db.execute(
+            "SELECT deployment, draft_id FROM post_refs WHERE campaign=?"
+            " ORDER BY ts DESC, id DESC LIMIT ?",
+            (str(cid), POLLUTION_RECENT_POSTS)).fetchall()
+    finally:
+        db.close()
+    where_by_dep = {}
+    for dep in ledger.cross_status(cfg).get("deployments", []):
+        where_by_dep[str(dep.get("deployment") or "")] = \
+            str(dep.get("db_path") or "")
+    texts, noted = [], set()
+    for r in refs:
+        dep = str(r["deployment"] or "")
+        dbp = where_by_dep.get(dep, "")
+        if not dbp or not Path(dbp).exists():
+            if dep not in noted:
+                noted.add(dep)
+                out["notes"].append(f"{dep[-24:]}: its database is not here, "
+                                    f"so its posts cannot be compared")
+            continue
+        try:
+            con = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True,
+                                  timeout=TIMEOUT_S)
+        except sqlite3.Error as e:
+            out["notes"].append(f"{dep[-24:]}: cannot open its database "
+                                f"({e})")
+            continue
+        try:
+            row = con.execute("SELECT text FROM drafts WHERE id=?",
+                              (int(r["draft_id"] or 0),)).fetchone()
+        finally:
+            con.close()
+        if row is None or not str(row[0] or "").strip():
+            out["notes"].append(f"{dep[-24:]} draft {r['draft_id']}: no text "
+                                f"in its database")
+            continue
+        texts.append((dep, int(r["draft_id"]), str(row[0])))
+    out["posts_compared"] = len(texts)
+    grams = [(dep, did, dedup.ngrams(dedup.normalize(text)))
+             for dep, did, text in texts]
+    for i in range(len(grams)):
+        for j in range(i + 1, len(grams)):
+            d1, id1, g1 = grams[i]
+            d2, id2, g2 = grams[j]
+            if d1 == d2:
+                # a deployment repeating itself is the humanizer's guard's
+                # job (its max_sim is 0.6); this check is the matrix's
+                continue
+            sim = dedup.jaccard(g1, g2)
+            if sim > sim_max:
+                out["pairs"].append({"a": d1, "a_draft": id1, "b": d2,
+                                     "b_draft": id2, "sim": round(sim, 3)})
+    out["pairs"].sort(key=lambda p: -p["sim"])
+    out["template_hit"] = bool(out["pairs"])
+    return out

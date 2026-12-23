@@ -393,7 +393,12 @@ provider 健康、gaps CV、設定問題、現在的 pack、`output` 區塊（�
 （有哪些層級、哪些 atoms 能答 block、平台宣告的上限、哪些核心 hold
 被開關關掉）。`trace e123|d123|a123` 把事件 → 工作單 → 草稿 → 動作
 → 通知串起來，平台 block 在那裡是 `draft_blocked`。`risk --json` 只列
-findings，不行動。`digest` 是今天的摘要。dashboard 只是 `status` 的
+findings，不行動。宣告了 campaign 的部署另有三條 campaign findings——
+疲勞（角度超過飽和度預算）、樣板簽名（同 campaign 不同部署近期發文
+兩兩太像）、bot 佔比（矩陣發文佔基線討論量超過上限，門檻在定義的
+`[pollution]`）——同樣乘同一張 risk 工作單。歸因表由
+`soc campaign effect` 輸出：發帖引用×價格觀測×情緒樣本，純算術，
+隨算隨棄。`digest` 是今天的摘要。dashboard 只是 `status` 的
 renderer，不准有自己的迴圈。
 
 `doctor` 的列數依部署而定（本樹的範例設定：Facebook 27、PTT 27、

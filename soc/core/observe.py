@@ -15,8 +15,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import (atoms, briefing, config as cfg_mod, consent as consent_mod,
-               dialect, flow, gate as gate_mod)
+from . import (atoms, briefing, campaign, config as cfg_mod,
+               consent as consent_mod, dialect, flow, gate as gate_mod)
 from . import humanize, ledger, notables, notify, packs, persona, upkeep
 from .util import human_ts, jread
 
@@ -531,6 +531,31 @@ def findings(cfg, st, readers=None, writers=None, pacer=None, now=None):
         out.append("verdict inflation: the last 15 triage answers are all "
                    "manual/skip — the outside brain has stopped deciding "
                    f"({tail}); check the brain, not the scope")
+    # ---- campaign feedback (M7.5): the three findings ride the same list,
+    # so the risk work order carries them like every other finding, and the
+    # outside brain decides whether to move the script. All three are quiet
+    # without a declared [campaign] id (the pack rule: silence is not
+    # somebody else's fact).
+    cid = campaign.declared_id(cfg)
+    if cid:
+        for item in campaign.fatigue(cfg, cid):
+            out.append(f"campaign fatigue: angle '{item['angle']}' is at "
+                       f"{item['used']} posts, past its budget of "
+                       f"{item['budget']} — the repetition curve is an "
+                       f"inverted U, so move this deployment to a fresher "
+                       f"angle or raise [budget] on purpose")
+        poll = campaign.pollution(cfg, cid)
+        for pair in poll["pairs"][:3]:
+            out.append(f"template signature: {pair['a'][-12:]} and "
+                       f"{pair['b'][-12:]} posted at similarity "
+                       f"{pair['sim']:.2f} (over {poll['max_sim']:.2f}) — "
+                       f"the matrix is sounding like one voice")
+        if poll["share_over"]:
+            out.append(f"bot share: this campaign's posts are "
+                       f"{poll['share'] * 100:.0f}% of the baseline "
+                       f"discussion, over the ceiling "
+                       f"{poll['max_share'] * 100:.0f}% — too many voices "
+                       f"dilute their own signal")
     # ---- consent: the switch that decides whether anything leaves ---------
     cs = consent_mod.state_of(cfg, st)
     if cs["dry_run"]:

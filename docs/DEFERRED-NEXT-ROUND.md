@@ -201,9 +201,9 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
 - **驗收**：新增一種 kind 時，parser / config / prompt / doctor 四組都要有
   對應案例；登入資訊只能放環境變數，不能寫進 `config.toml`。
 
-## D10 campaign 層：M7.0 到 M7.3 已落地，其餘里程碑留著
+## D10 campaign 層：M7.0 到 M7.5 已落地，M7.6 矩陣腳手架留著
 
-- **已做（2026-12-22 至 12-23，分支 `army-stock-narrative`）**：M7.1——
+- **已做（2026-12-22 至 12-24，分支 `army-stock-narrative`）**：M7.1——
   定義檔（`data/campaigns/<id>.toml`，與 persona presets 使用相同的分層
   規則）、共用 DB（預設在 `~/.soc` 下的 `campaign.db`，以 `$SOC_CAMPAIGN`
   覆蓋）、`soc campaign` 的 new/show/status/phase 四個動詞、輪末把已送
@@ -228,15 +228,22 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   `campaign_near_trade`（交易日誌的加法欄位 `trades`，同標的本日或昨日
   反向賣出時今日草稿被壓，金永榮案認定標準）；hold 理由點名是哪個 atom，
   `trace d<id>` 查得到；`doctor` 多兩列（紅線詞與 `sensitive_words.txt`
-  的重疊警告、宣告目標量 vs `$SOC_SOFT_CAP` 的預覽）。設計契約與證據見
-  `docs/PLAN-army.md`、`docs/ARMY-EVIDENCE.md`。
-- **仍不做**：M7.5 回饋（歸因、A/B、疲勞）、M7.6 矩陣腳手架。這些里程碑
-  已經排在 `docs/PLAN-army.md` 之中，是有計畫的下一批工作，不是本輪積下的
-  技術債。
+  的重疊警告、宣告目標量 vs `$SOC_SOFT_CAP` 的預覽）。M7.5——回饋層：
+  `soc campaign effect` 把發帖引用×價格觀測×情緒樣本接起來，依
+  （角度、變體）輸出提升量（窗口 +0/+1/+5/+20 日，外加盤中 5/30/60
+  分鐘小窗；基線是發帖日前一日收盤，缺值是缺口不是零，純算術隨算
+  隨棄）；`post_refs` 加 `variant` 加法欄位並在發帖當下烙印；三條
+  finding——疲勞（角度超過飽和度預算）、樣板簽名（同 campaign 不同
+  部署近期發文兩兩太像）、bot 佔比（矩陣發文佔基線討論量，分母讀
+  宣告的 `[penetration] baseline`）——進 `observe.findings` 並乘 risk
+  工作單；門檻寫進定義的 `[pollution]`（預設 0.8／0.30）。設計契約與
+  證據見 `docs/PLAN-army.md`、`docs/ARMY-EVIDENCE.md`。
+- **仍不做**：M7.6 矩陣腳手架。這個里程碑已經排在 `docs/PLAN-army.md`
+  之中，是有計畫的下一批工作，不是本輪積下的技術債。
 - **啟動**：campaign 區塊已經在 gen payload 裡（M7.2），情緒雷達也已經有
-  路（M7.3）。剩下的里程碑需要真實的部署矩陣開始錯開發送；風向曲線要有
-  真實的情緒樣本才彙得出來，notables 影響力的兩層計數也要真實回覆才會
-  拉開。
+  路（M7.3），回饋層也接上了（M7.5）。剩下的 M7.6 是部署矩陣本身的
+  腳手架，做出來才能開始錯開發送；風向曲線要有真實的情緒樣本才彙得
+  出來，notables 影響力的兩層計數也要真實回覆才會拉開。
 - **驗收**：`tests/test_campaign.py` 釘住定義、共用狀態、四個動詞、
   引用只記不抄、階段移動讓所有宣告的部署重新演練，與 doctor 四態；
   `tests/test_campaign_screen.py` 釘住篩選的排序、門檻、缺檔與缺欄位；
@@ -246,4 +253,8 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   與門檻、notables 兩層影響力計數，與整條路沒有 LLM 呼叫；
   `tests/test_campaign_gate.py` 釘住紅線詞 hold 與 trace 理由、轄區基線差異
   （明牌是 cn 的紅線、內線消息是 tw 的）、反向交易日誌的當日／次日窗口、
-  缺檔沉默與壞檔點名，與 doctor 兩列。
+  缺檔沉默與壞檔點名，與 doctor 兩列；
+  `tests/test_campaign_effect.py` 釘住歸因表的提升量與缺口語意（缺值是
+  None 不是 0）、疲勞 finding 乘上 risk 工作單、跨部署近似發文觸發樣板
+  簽名而不同文字不觸發、bot 佔比上限與無基線時的沉默，與變體在發帖
+  當下烙印。
