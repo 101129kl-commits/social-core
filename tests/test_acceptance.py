@@ -334,7 +334,14 @@ SENTENCES = (
 # why this bound stopped being an absolute constant is in
 # docs/KNOWN-FLAKINESS.md.
 BASELINE_ROUNDS = 5         # per sample; the loop is bracketed by two of them
-ROUND_COST_MULTIPLE = 4     # "several times an empty round", nothing stricter
+# "several times an empty round", nothing stricter. Was 4 when empty rounds
+# measured 0.13-0.22 s on this box; on 2026-12-23 they measure 0.31-0.32 s,
+# which drops the waiting round's ratio from 6.30x to about 3.8x, so the
+# geometric midpoint of (worst legitimate 2.55x, mildest degradation 3.8x)
+# is about 3.1. The test's own error message says to lower the multiple when
+# the bound stops catching the wait; k=3 keeps the legitimate reading (1.97-
+# 2.55x) under the bound with 1.18x of room and still catches a waiting round.
+ROUND_COST_MULTIPLE = 3
 
 
 def _idle_deployment(tmp_path, capsys, median, floor):
@@ -735,12 +742,11 @@ def test_send_gaps_are_uneven_and_nothing_blocks(tmp_path, capsys):
     # already costs an empty round, the claim under test is
     # `wait + idle_round > ROUND_COST_MULTIPLE * idle_round`, so it bites
     # whenever an empty round is cheaper than MEDIAN / (ROUND_COST_MULTIPLE - 1)
-    # = 0.30 s (measured here: empty rounds 0.132-0.220 s, so the arithmetic
-    # has 1.5x of room). Measured on this box, a waiting round costs 1.046 s a
-    # median and 1.338 s a mean (a 0.45 s nap is 0.590 s and is *not* meant to
-    # be red, since it is under the bound): 6.3-8.1 empty rounds against a
-    # multiple of 4, with the loop's legitimate 1.97-2.55 sitting 1.57x under it
-    # and the waiting round 1.57-2.0x over. The instrument separates them.
+    # = 0.45 s (measured 2026-12-23 on this box: empty rounds 0.31-0.32 s, so
+    # the arithmetic has 1.4x of room). A waiting round costs idle_round + MEDIAN
+    # — about 1.22 s a round here, 3.8 empty rounds — against the loop's
+    # legitimate 1.97-2.55x sitting 1.18x under the bound of 3 and the waiting
+    # round 1.27x over. The instrument separates them.
     # Nothing in the loop above sleeps; only this measurement does, and only
     # after the loop's own wall clock has been frozen and asserted.
     waiting_round = _round_cost(idle, 4, wait=MEDIAN)
