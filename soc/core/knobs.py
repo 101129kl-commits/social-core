@@ -24,6 +24,9 @@ import re
 from dataclasses import MISSING, fields as dc_fields
 
 from . import account_mode, packs, providers
+from . import campaign as campaign_mod      # RAMP_DAYS: one source for the
+                                            # ladder's number, read here for
+                                            # the knob's explanation
 from .config import (DEFAULT_BRIEFING, DEFAULT_CAMPAIGN, DEFAULT_CONSENT,
                      DEFAULT_DIGEST, DEFAULT_GATE, DEFAULT_NOTIFY,
                      DEFAULT_OUTPUT, DEFAULT_READ, DEFAULT_RESEARCH,
@@ -596,6 +599,21 @@ TABLE = {
                      "only (never text), and a `soc campaign phase` move "
                      "re-arms the dry run on the next round like a persona "
                      "change. Empty = no campaign",
+                 False, CAMPAIGN_MOD),
+        "tier": k(STR, "this deployment's persona tier in the campaign "
+                       "matrix: command sets the narrative, amplify spreads "
+                       "it, cannon adds volume. `soc campaign matrix` weights "
+                       "each slot's share of the daily total by its tier. "
+                       "Empty = no tier declared",
+                 False, CAMPAIGN_MOD),
+        "created": k(STR, "the account's creation date (YYYY-MM-DD), "
+                          "staggered across the matrix — a narrow "
+                          "registration window is itself a tell. An account "
+                          "younger than "
+                          f"{campaign_mod.RAMP_DAYS} days is observer-only "
+                          "in the campaign: it patrols and reads but does "
+                          "not draft. Promote by backdating this line. "
+                          "Empty = no ladder in play",
                  False, CAMPAIGN_MOD),
     },
     "read": {p: k(PROVIDER, "which provider reads this purpose; no silent "

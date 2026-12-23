@@ -94,8 +94,11 @@ DEFAULT_RESEARCH_ENDPOINTS = [
 # deployment speaks under ("" = none declared). Non-guarded: it changes the
 # background drafts are written in, not what may go out; the phase moves
 # that re-arm the dry run ride in the consent snapshot as state keys, like
-# persona does.
-DEFAULT_CAMPAIGN = {"id": ""}
+# persona does. `tier` and `created` are the M7.6 matrix fields: the
+# persona tier this slot plays, and the account's staggered creation date
+# (an account younger than the ramp window is observer-only; an empty
+# `created` means no ladder is in play and the pipeline behaves as before).
+DEFAULT_CAMPAIGN = {"id": "", "tier": "", "created": ""}
 
 BRIEFING_SOURCE_KEYS = ("name", "kind", "url", "path", "weight", "enabled",
                         "items_path", "title_path", "url_path", "summary_path",
@@ -641,6 +644,26 @@ class Config:
             bad.append("[digest] hour must be 0-23")
         if self.gate["max_auto_len"] <= 0:
             bad.append("[gate] max_auto_len must be > 0")
+        # M7.6 matrix fields, checked at load for the same reason the limits
+        # are: better to die here than at the first round. The tier vocabulary
+        # is the persona registry's (one fact, one source), and `created` is
+        # read as a date by the trust ladder — a typo there would silently
+        # make the deployment observer-only, so it is named here instead.
+        from datetime import datetime as _dt
+        from . import persona as _persona
+        camp = self.campaign or {}
+        tier = str(camp.get("tier") or "").strip()
+        if tier and tier not in _persona.TIERS:
+            bad.append(f"[campaign] tier {tier!r} is not one of "
+                       f"{' | '.join(_persona.TIERS)}")
+        created = str(camp.get("created") or "").strip()
+        if created:
+            try:
+                _dt.strptime(created, "%Y-%m-%d")
+            except ValueError:
+                bad.append(f"[campaign] created {created!r} wants a date in "
+                           f"YYYY-MM-DD form (the trust ladder reads it as "
+                           f"the account's age)")
         # Which atoms a `[[rule]] when` may name is the registry's answer now, not
         # a constant in this file (M0.2 ④). The set used to live here as well as in
         # the gate — a fourth copy of a fact that already had one home, which is this

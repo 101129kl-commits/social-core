@@ -201,7 +201,7 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
 - **驗收**：新增一種 kind 時，parser / config / prompt / doctor 四組都要有
   對應案例；登入資訊只能放環境變數，不能寫進 `config.toml`。
 
-## D10 campaign 層：M7.0 到 M7.5 已落地，M7.6 矩陣腳手架留著
+## D10 campaign 層：M7.0 到 M7.6 全部落地
 
 - **已做（2026-12-22 至 12-24，分支 `army-stock-narrative`）**：M7.1——
   定義檔（`data/campaigns/<id>.toml`，與 persona presets 使用相同的分層
@@ -236,13 +236,23 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   finding——疲勞（角度超過飽和度預算）、樣板簽名（同 campaign 不同
   部署近期發文兩兩太像）、bot 佔比（矩陣發文佔基線討論量，分母讀
   宣告的 `[penetration] baseline`）——進 `observe.findings` 並乘 risk
-  工作單；門檻寫進定義的 `[pollution]`（預設 0.8／0.30）。設計契約與
+  工作單；門檻寫進定義的 `[pollution]`（預設 0.8／0.30）。M7.6——矩陣
+  腳手架與信任階梯：`soc campaign matrix` 從定義生成 N 個部署資料夾
+  （每個一份 config.toml：tier、錯開的 active_hours 與 caps、同一個
+  campaign id、錯開的 `created`，外加一份定義複製到 state/campaigns/
+  讓它自己過得了 doctor）；純檔案生成、綁 fake provider，整個陣列可
+  全程排練；年齡小於 7 天（`campaign.RAMP_DAYS`）的帳號是「養成中」，
+  triage 照過、sentiment 照取，但不開 gen 工作單，升等＝操作者把
+  `created` 往前填；caps 依 tier 權重切束縛數字，總和永不超過
+  `$SOC_SOFT_CAP`。設計契約與
   證據見 `docs/PLAN-army.md`、`docs/ARMY-EVIDENCE.md`。
-- **仍不做**：M7.6 矩陣腳手架。這個里程碑已經排在 `docs/PLAN-army.md`
-  之中，是有計畫的下一批工作，不是本輪積下的技術債。
+- **仍不做**：真實帳號與實機寫入（仍等 D7）：矩陣的腳手架有了，錯開
+  發送還要真實帳號落地才能開始；矩陣生成的是排練用的 scaffolding，
+  上線那天才面對帳號、出口 IP 與 2FA。
 - **啟動**：campaign 區塊已經在 gen payload 裡（M7.2），情緒雷達也已經有
-  路（M7.3），回饋層也接上了（M7.5）。剩下的 M7.6 是部署矩陣本身的
-  腳手架，做出來才能開始錯開發送；風向曲線要有真實的情緒樣本才彙得
+  路（M7.3），回饋層也接上了（M7.5），部署矩陣的腳手架也做出了
+  （M7.6）——`soc campaign matrix` 生成錯開發送的資料夾之後，剩下的
+  是把真實帳號填進這些資料夾；風向曲線要有真實的情緒樣本才彙得
   出來，notables 影響力的兩層計數也要真實回覆才會拉開。
 - **驗收**：`tests/test_campaign.py` 釘住定義、共用狀態、四個動詞、
   引用只記不抄、階段移動讓所有宣告的部署重新演練，與 doctor 四態；
@@ -257,4 +267,8 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   `tests/test_campaign_effect.py` 釘住歸因表的提升量與缺口語意（缺值是
   None 不是 0）、疲勞 finding 乘上 risk 工作單、跨部署近似發文觸發樣板
   簽名而不同文字不觸發、bot 佔比上限與無基線時的沉默，與變體在發帖
-  當下烙印。
+  當下烙印；
+  `tests/test_campaign_matrix.py` 釘住矩陣生成的 tier 分配、caps 總和
+  在軟上限內、creation 日期錯開、重跑時既有資料夾位元組級保留、
+  養成中帳號不進 gen 工作單而把 `created` 往前填後復原發草稿，與
+  每個生成部署各自過 doctor。

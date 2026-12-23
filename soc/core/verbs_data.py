@@ -703,6 +703,31 @@ def cmd_campaign(app, a):
         _show(a, out, *lines,
                fmt_table(table) or "(no posts recorded under this campaign)")
         return 0
+    if act == "matrix":
+        try:
+            out = campaign.matrix(app.cfg, personas=a.personas,
+                                  platform=a.platform, days=a.days,
+                                  out=a.out or None)
+        except campaign.CampaignError as e:
+            die(str(e), 1, reason="precondition")
+        lines = [f"[campaign] matrix for {out['campaign']}: "
+                 f"{len(out['slots'])} deployment folder(s) under "
+                 f"{out['out']}, creation dates staggered over "
+                 f"{out['days']} day(s), caps totalling {out['cap_total']}"
+                 + (f" of the machine's day cap {out['soft_cap']}"
+                    if out["soft_cap"] is not None else
+                    " (no machine day cap declared)")]
+        for note in out["notes"]:
+            lines.append(f"  note: {note}")
+        table = [{"slot": s["slot"], "tier": s["tier"],
+                  "created": s["created"], "ramp": s["ramp"],
+                  "daily_cap": ("-" if s["daily_cap"] is None
+                                else s["daily_cap"]),
+                  "hours": s["active_hours"],
+                  "state": "kept" if s["kept"] else "written"}
+                 for s in out["slots"]]
+        _show(a, out, *lines, fmt_table(table))
+        return 0
     cid = campaign.declared_id(app.cfg)
     if not cid:
         die("this deployment declares no campaign: set [campaign] id or "
@@ -1374,6 +1399,22 @@ def register(sub, common):
                                   "angle/variant, over +0/+1/+5/+20-day "
                                   "windows (plus 5/30/60-minute windows when "
                                   "the journal history carries timestamps)")
+    p = nsub(msub, "matrix", help="generate N deployment folders from this "
+                                  "campaign's definition: persona tier, "
+                                  "staggered active_hours and caps, staggered "
+                                  "creation dates (the trust ladder)")
+    p.add_argument("--personas", type=int, default=1,
+                   help="how many deployment folders to generate")
+    p.add_argument("--platform", default="",
+                   help="platform id of the generated deployments "
+                        "(default: this deployment's own)")
+    p.add_argument("--days", type=int, default=7,
+                   help="spread the creation dates over this many days: "
+                        "staggering is the point, a narrow registration "
+                        "window is itself a tell")
+    p.add_argument("--out", default="",
+                   help="where the folders go "
+                        "(default: this repo's matrix/ folder)")
     mp.set_defaults(func=cmd_campaign)
 
     cp = sub.add_parser("config", parents=[common], help="read, change and "

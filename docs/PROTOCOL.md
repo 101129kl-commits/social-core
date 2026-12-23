@@ -398,7 +398,14 @@ findings，不行動。宣告了 campaign 的部署另有三條 campaign finding
 兩兩太像）、bot 佔比（矩陣發文佔基線討論量超過上限，門檻在定義的
 `[pollution]`）——同樣乘同一張 risk 工作單。歸因表由
 `soc campaign effect` 輸出：發帖引用×價格觀測×情緒樣本，純算術，
-隨算隨棄。`digest` 是今天的摘要。dashboard 只是 `status` 的
+隨算隨棄。`soc campaign matrix` 從定義生成 N 個部署資料夾：每個一份
+config.toml（tier、錯開的 active_hours 與 caps、同一個 campaign id、
+錯開的 `created`），外加一份定義複製到 state/campaigns/ 讓它自己過得了
+`doctor`；純檔案生成、綁 fake provider，整個陣列可全程排練。年齡小於
+7 天（`campaign.RAMP_DAYS`）的帳號是「養成中」：triage 照過、sentiment
+照取，但不開 gen 工作單——升等＝操作者把 `created` 往前填（第一律唯一
+允許的拉杆）。caps 依 tier 權重切束縛數字，總和永不超過 `$SOC_SOFT_CAP`。
+`digest` 是今天的摘要。dashboard 只是 `status` 的
 renderer，不准有自己的迴圈。
 
 `doctor` 的列數依部署而定（本樹的範例設定：Facebook 27、PTT 27、

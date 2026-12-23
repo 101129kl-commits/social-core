@@ -160,8 +160,9 @@ consent、persons 表、`trace` / `status` / `risk` / `digest`、retention、loc
 | M7.3 | 情緒雷達：triage 的可選 `--sentiment`／`--intensity` 寫進 `sentiment_samples`、`campaign status` 的每容器風向曲線與滲透率（`[penetration]` 門檻）、notables 的 `reply_count`／`replier_count` 兩層影響力（設計契約見 `docs/PLAN-army.md`） | 完成（分支 `army-stock-narrative`） |
 | M7.4 | gate 的兩條 campaign 煞車：`campaign_redline`（定義紅線詞＋轄區法源基線，prompt 與 gate 同一份名單）與 `campaign_near_trade`（日誌 `trades` 加法欄位、當日／次日反向賣出壓住今日草稿）；`doctor` 多兩列（重疊警告、目標量 vs 軟上限預覽）（設計契約見 `docs/PLAN-army.md`） | 完成（分支 `army-stock-narrative`） |
 | M7.5 | 回饋層：`soc campaign effect` 歸因表（發帖引用×價格觀測×情緒樣本，+0/+1/+5/+20 日與盤中 5/30/60 分鐘窗）、`post_refs` 的 `variant` 加法欄位、疲勞／樣板簽名／bot 佔比三條 finding 乘 risk 工作單（門檻在 `[pollution]`）（設計契約見 `docs/PLAN-army.md`） | 完成（分支 `army-stock-narrative`） |
+| M7.6 | 矩陣腳手架與信任階梯：`soc campaign matrix` 從定義生成 N 個部署資料夾（tier、錯開的 active_hours／caps／`created`、定義複製讓它自己過 doctor）、養成中帳號不進 gen 工作單、caps 依 tier 權重切束縛數字且總和不會超過 `$SOC_SOFT_CAP`（設計契約見 `docs/PLAN-army.md`） | 完成（分支 `army-stock-narrative`） |
 
-今日實測：606 項離線檢查全綠；本樹範例設定上 Facebook 30 項 doctor 檢查、
+今日實測：613 項離線檢查全綠；本樹範例設定上 Facebook 30 項 doctor 檢查、
 PTT 30 項、Threads 29 項（含 `briefing` 一列與 campaign 三列）；
 `soc/core/` 不 import 任何平台模組。
 

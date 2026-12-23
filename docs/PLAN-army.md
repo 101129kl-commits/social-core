@@ -1,11 +1,11 @@
 # 計畫 v3.5：campaign 層——把發聲管線變成一個操縱風向的陣列
 
-狀態：**M7.0 到 M7.5 已完成**（campaign 定義、共用 DB、`soc campaign`
-六個動詞、經同意快照的階段重新對齊、確定性目標篩選，gen prompt
+狀態：**M7.0 到 M7.6 已完成**（campaign 定義、共用 DB、`soc campaign`
+七個動詞、經同意快照的階段重新對齊、確定性目標篩選，gen prompt
 的敘事區塊、飽和度預算與變體指派，情緒雷達的風向曲線、滲透率與
 notables 兩層影響力，gate 的兩條 campaign 煞車——紅線詞與反向
-交易日誌，以及回饋層的歸因表、疲勞與自我污染 finding）；
-只剩 M7.6 尚未實作。
+交易日誌，回饋層的歸因表、疲勞與自我污染 finding，以及矩陣腳手架
+與信任階梯）；全部里程碑已實作。
 分支 `army-stock-narrative`，本文件是設計契約。
 行為契約仍在 `docs/PROTOCOL.md`，實作里程碑時兩份要同步（第六律）。
 外部證據與能力修正見 `docs/ARMY-EVIDENCE.md`（2026-12-22 的網路研究；
@@ -184,20 +184,27 @@ M7.2、M7.3、M7.4 與 M7.5。剩下的里程碑是 M7.6。
   近似的 fake 發帖觸發樣板簽名 finding。
 - 測試：`tests/test_campaign_effect.py`。
 
-### M7.6 矩陣腳手架
+### M7.6 矩陣腳手架（2026-12-24 完成）
 
-- `soc campaign matrix --personas 8 --platform ptt --days 7`：
-  從 campaign 定義生成 N 個部署資料夾——每個一份 config.toml
-  （persona tier、錯開的 active_hours 與 caps、同一個 campaign id）。
-  純檔案生成，不寫平台事實：容器文法仍然只在 pack 裡。
-- **信任階梯檢查**（ARMY-EVIDENCE F5/F7）：矩陣生成時對每個帳號欄位
-  標記「養成狀態」（新號／養成中／可用）。證據：mark2165 潛水一年多
-  才爆發；Cyabra 顯示帳號註冊時間聚集在窄窗口是破綻——所以 N 個部署
-  的 creation 欄位要**錯開**，且新號在 campaign 裡先只做旁觀型發言
-  （tier=cannon 的初期不進 gen 工作單）。
+- `soc campaign matrix --personas N --platform p --days D`：從 campaign
+  定義生成 N 個部署資料夾——每個一份 config.toml（persona tier、錯開的
+  active_hours 與 caps、同一個 campaign id），外加一份定義複製到該資料夾
+  的 state/campaigns/，讓它自己過得了 `doctor`。純檔案生成，不寫平台
+  事實：容器文法仍然只在 pack 裡。[read]/[write] 綁 fake provider，
+  整個陣列可以全程排練（§6 的 no_send + fake pack）。
+- **信任階梯**（ARMY-EVIDENCE F5/F7）：`[campaign] created` 標記帳號
+  年齡，N 個部署的 creation 欄位錯開在 D 天裡（最老的在前、最新的是
+  今天）；年齡小於 7 天（`campaign.RAMP_DAYS`）是「養成中」——triage
+  照過、sentiment 照取，但不開 gen 工作單（旁觀型：巡邏、閱讀、取樣）。
+  升等＝操作者把 created 往前填（或等天數過去），第一律允許的那一根
+  拉杆：人改自己宣告的數字。
+- caps：tier 權重（command 1／amplify 2／cannon 3）把束縛數字切開——
+  機器軟上限存在且階段目標放得下時切目標量，軟上限束縛時切軟上限，
+  兩者皆無時保留出貨 cap；總和永不超過 `$SOC_SOFT_CAP`。
 - 驗收：生成的 N 個部署各自過 `doctor`；目標量總和不超過軟上限；
-  生成前後的既有部署零變更；標記「養成中」的新號部署不進 gen 工作單。
-- 測試：`tests/test_campaign_matrix.py`。
+  生成前後的既有部署零變更（重跑時既有資料夾位元組級保留）；標記
+  「養成中」的新號部署不進 gen 工作單，把 created 往前填後就能發草稿。
+- 測試：`tests/test_campaign_matrix.py`（7 條）。
 
 ## 5. 不動的東西（六律在本案的落點）
 

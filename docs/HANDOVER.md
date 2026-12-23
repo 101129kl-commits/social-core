@@ -36,8 +36,9 @@ status / trace。
 | M7.3 | 完成（分支 `army-stock-narrative`）：情緒雷達——triage 答案加可選 `--sentiment`／`--intensity`，關閉時寫進部署 DB 新表 `sentiment_samples`（event 引用＋時間戳，加法遷移）；`soc campaign status` 唯讀輪詢各部署彙成每容器風向曲線（與 status-all 同形，不做跨 DB JOIN），並疊滲透率（campaign 貼文佔基線討論量的比例，門檻寫進定義的 `[penetration]`，同時報絕對量與佔比）；notables 加 `reply_count`／`replier_count` 加法欄位，巡邏回覆計入作為影響力的確定性證據，command（hub 觸及）與 amplify（外圍放大）兩層各自量；設計契約見 `docs/PLAN-army.md` |
 | M7.4 | 完成（分支 `army-stock-narrative`）：gate 的兩條 campaign 煞車——核心 atom `campaign_redline`（定義的紅線詞＋轄區法源基線詞表，同一個字在不同轄區可能是紅線也可能不是；只在宣告 `[campaign]` 時生效，prompt 與 gate 讀同一份名單）與 `campaign_near_trade`（交易日誌加法欄位 `trades`，同標的本日或昨日反向賣出時今日草稿被壓，金永榮案認定標準）；hold 理由含 `campaign.redline:`／`campaign.near_trade:`，`trace d<id>` 看得到是哪個 atom 壓的；`doctor` 多兩列（紅線詞與 `sensitive_words.txt` 的重疊警告、宣告目標量 vs `$SOC_SOFT_CAP` 的預覽）；日誌缺檔沉默、讀不了則點名「check could not run」；設計契約見 `docs/PLAN-army.md` |
 | M7.5 | 完成（分支 `army-stock-narrative`）：回饋層——`soc campaign effect` 把發帖引用×價格觀測×情緒樣本接起來，依（角度、變體）輸出提升量（+0/+1/+5/+20 日與 5/30/60 分鐘盤中窗；基線是發帖日前一日收盤，缺值是缺口不是零）；`post_refs` 加 `variant` 加法欄位並在發帖當下烙印；三條 finding——疲勞（角度超過飽和度預算）、樣板簽名（同 campaign 不同部署近期發文兩兩相似）、bot 佔比（矩陣發文佔基線討論量，分母讀宣告的 `[penetration] baseline`）——進 `observe.findings` 並乘 risk 工作單；門檻寫進定義的 `[pollution]`（預設 0.8／0.30）；設計契約見 `docs/PLAN-army.md` |
+| M7.6 | 完成（分支 `army-stock-narrative`）：矩陣腳手架與信任階梯——`soc campaign matrix --personas N --platform p --days D` 從 campaign 定義生成 N 個部署資料夾：每個一份 config.toml（persona tier、錯開的 active_hours 與 caps、同一個 campaign id、錯開的 `created`），外加一份定義複製到 state/campaigns/ 讓它自己過得了 `doctor`；純檔案生成、綁 fake provider，整個陣列可全程排練；信任階梯（ARMY-EVIDENCE F5/F7）：年齡小於 7 天（`campaign.RAMP_DAYS`）的帳號是「養成中」——triage 照過、sentiment 照取，但不開 gen 工作單，升等＝操作者把 `created` 往前填（第一律唯一允許的拉杆）；caps 依 tier 權重（command 1／amplify 2／cannon 3）切束縛數字，總和永不超過 `$SOC_SOFT_CAP`；設計契約見 `docs/PLAN-army.md` |
 
-今日實測（可直接重跑）：**606 passed / 0 failed**（609 項收集），另有 3 項 skipped
+今日實測（可直接重跑）：**613 passed / 0 failed**（616 項收集），另有 3 項 skipped
 （它們需要只在合併工作區才有的備份／樣本檔）；
 `doctor` 在本樹的範例設定上是 Facebook 30 項、PTT 30 項、Threads 29 項
 （含 `briefing` 一列與 campaign 三列：`campaign`、`campaign redlines`、

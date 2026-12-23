@@ -504,10 +504,19 @@ def answer_triage(st, cfg, order, verdict, reason, *, notable_status="",
                      f"Policy overrode the verdict on event #{event['id']}: "
                      f"{policy_hit}", event["id"])
     if verdict in ("ai_auto", "ai_notify"):
-        oid, created = open_gen(st, cfg, event, verdict=verdict,
-                                notable_status=ctx.notable_status)
-        out["gen_order"] = oid
-        out["gen_created"] = created
+        ramp = campaign_mod.ramp_status(cfg)
+        if ramp in ("new", "ramping"):
+            # M7.6 trust ladder (ARMY-EVIDENCE F5/F7): an account still
+            # ramping is observer-only — it patrolled, read and recorded its
+            # sentiment sample, but it does not draft. Promotion is
+            # backdating `created` in config.toml (or waiting the days
+            # out), so this answer needs no new flag.
+            out["ramp"] = ramp
+        else:
+            oid, created = open_gen(st, cfg, event, verdict=verdict,
+                                    notable_status=ctx.notable_status)
+            out["gen_order"] = oid
+            out["gen_created"] = created
     elif verdict == "manual":
         notify.queue(st, "manual",
                      f"Event #{event['id']} from {event.get('author')!r} "
@@ -517,7 +526,8 @@ def answer_triage(st, cfg, order, verdict, reason, *, notable_status="",
     return R(True, 0,
              f"event #{event['id']} -> {verdict}"
              + (f" (policy: {policy_hit})" if policy_hit else "")
-             + ("; generation order opened" if out.get("gen_created") else ""),
+             + ("; generation order opened" if out.get("gen_created") else "")
+             + (f"; observer-only ({out['ramp']})" if out.get("ramp") else ""),
              out)
 
 
