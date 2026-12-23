@@ -408,9 +408,10 @@ config.toml（tier、錯開的 active_hours 與 caps、同一個 campaign id、
 `digest` 是今天的摘要。dashboard 只是 `status` 的
 renderer，不准有自己的迴圈。
 
-`doctor` 的列數依部署而定（本樹的範例設定：Facebook 27、PTT 27、
-Threads 26；`browser selectors` 由 pack 自己決定要不要問，`briefing`
-每個部署一列）。最新兩項問的是**這台機器**：共用帳本與 `$SOC_SOFT_CAP`；
+`doctor` 的列數依部署而定（本樹的範例設定：Facebook 30、PTT 30、
+Threads 29；`browser selectors` 由 pack 自己決定要不要問，`briefing`
+每個部署一列，宣告了 campaign 的部署另三欄——`campaign`、
+`campaign redlines` 與 `campaign volume`）。最新兩項問的是**這台機器**：共用帳本與 `$SOC_SOFT_CAP`；
 它們只轉述 `ledger.describe` 與 `ledger.soft_state`，不自己重判。
 「不存在」與「讀不到」是兩個句子；過期是 note 不是 problem，所以
 doctor 與 `soc ledger` 對同一列的 rc 說法一致。
