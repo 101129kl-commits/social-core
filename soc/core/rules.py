@@ -16,6 +16,10 @@ Atoms (all cheap, deterministic facts about the situation):
   container_risk_high     the container is flagged risk=high
   event_old               event older than the reply window
   read_budget_low         fewer than 25% of today's reads left
+  campaign_redline        our draft carries a red-line word from the declared
+                          campaign (definition redlines + jurisdiction baseline)
+  campaign_near_trade     the campaign ticker shows a reverse trade in its
+                          journal on the same or next day
   text_contains:<片段>    substring in the event text
   author_contains:<片段>  substring in the author name
 """

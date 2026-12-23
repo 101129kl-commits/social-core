@@ -222,11 +222,17 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   DB JOIN），並疊滲透率（campaign 貼文佔基線討論量的比例，門檻寫進定義的
   `[penetration]`，同時報絕對量與佔比）；notables 加 `reply_count`／
   `replier_count` 加法欄位，巡邏回覆計入作為影響力的確定性證據，command
-  （hub 觸及）與 amplify（外圍放大）兩層各自量。設計契約與證據見
+  （hub 觸及）與 amplify（外圍放大）兩層各自量。M7.4——gate 的兩條
+  campaign 煞車：`campaign_redline`（定義的紅線詞＋轄區法源基線詞表，
+  prompt 與 gate 讀同一份名單，只在宣告 `[campaign]` 時生效）與
+  `campaign_near_trade`（交易日誌的加法欄位 `trades`，同標的本日或昨日
+  反向賣出時今日草稿被壓，金永榮案認定標準）；hold 理由點名是哪個 atom，
+  `trace d<id>` 查得到；`doctor` 多兩列（紅線詞與 `sensitive_words.txt`
+  的重疊警告、宣告目標量 vs `$SOC_SOFT_CAP` 的預覽）。設計契約與證據見
   `docs/PLAN-army.md`、`docs/ARMY-EVIDENCE.md`。
-- **仍不做**：M7.4 風控（紅線 atom、近交易日 hold）、M7.5 回饋（歸因、
-  A/B、疲勞）、M7.6 矩陣腳手架。這些里程碑已經排在 `docs/PLAN-army.md`
-  之中，是有計畫的下一批工作，不是本輪積下的技術債。
+- **仍不做**：M7.5 回饋（歸因、A/B、疲勞）、M7.6 矩陣腳手架。這些里程碑
+  已經排在 `docs/PLAN-army.md` 之中，是有計畫的下一批工作，不是本輪積下的
+  技術債。
 - **啟動**：campaign 區塊已經在 gen payload 裡（M7.2），情緒雷達也已經有
   路（M7.3）。剩下的里程碑需要真實的部署矩陣開始錯開發送；風向曲線要有
   真實的情緒樣本才彙得出來，notables 影響力的兩層計數也要真實回覆才會
@@ -237,4 +243,7 @@ PTT 是單工作業（第二個 session 會互踢）、推/噓/→ 不可撤銷�
   `tests/test_campaign_prompt.py` 釘住敘事區塊進 prompt、兩個部署拿到不同
   變體、額度用盡的角度離開 prompt，與 persona 欄位驗證；
   `tests/test_sentiment.py` 釘住情緒樣本進部署 DB、風向曲線彙整、滲透率佔比
-  與門檻、notables 兩層影響力計數，與整條路沒有 LLM 呼叫。
+  與門檻、notables 兩層影響力計數，與整條路沒有 LLM 呼叫；
+  `tests/test_campaign_gate.py` 釘住紅線詞 hold 與 trace 理由、轄區基線差異
+  （明牌是 cn 的紅線、內線消息是 tw 的）、反向交易日誌的當日／次日窗口、
+  缺檔沉默與壞檔點名，與 doctor 兩列。

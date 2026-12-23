@@ -34,11 +34,13 @@ status / trace。
 | M7.0 | 完成（分支 `army-stock-narrative`）：`soc campaign screen` 確定性目標篩選——讀價量 JSON 快照，以流通比、成交額、價格與討論基線四條門檻淘汰，給出「易動」與「不顯眼」兩個分數，依槓桿排序；門檻寫在定義的 `[screen]`，`campaign show` 會把它們印出來 |
 | M7.2 | 完成（分支 `army-stock-narrative`）：敘事注入＋persona 分層——gen prompt 帶共用敘事區塊（與 briefing 同層：目前階段、這個部署負責的角度與變體、每個角度的飽和度額度、紅線詞）；變體指派在共用 DB 的 `variant_assignments`（每個部署取一個還沒有人用的角度），`post_refs` 加 `angle` 欄位並在發帖當下烙印（加法遷移）；persona 多了可選的 `tier` 與 `campaign` 欄位；設計契約見 `docs/PLAN-army.md` |
 | M7.3 | 完成（分支 `army-stock-narrative`）：情緒雷達——triage 答案加可選 `--sentiment`／`--intensity`，關閉時寫進部署 DB 新表 `sentiment_samples`（event 引用＋時間戳，加法遷移）；`soc campaign status` 唯讀輪詢各部署彙成每容器風向曲線（與 status-all 同形，不做跨 DB JOIN），並疊滲透率（campaign 貼文佔基線討論量的比例，門檻寫進定義的 `[penetration]`，同時報絕對量與佔比）；notables 加 `reply_count`／`replier_count` 加法欄位，巡邏回覆計入作為影響力的確定性證據，command（hub 觸及）與 amplify（外圍放大）兩層各自量；設計契約見 `docs/PLAN-army.md` |
+| M7.4 | 完成（分支 `army-stock-narrative`）：gate 的兩條 campaign 煞車——核心 atom `campaign_redline`（定義的紅線詞＋轄區法源基線詞表，同一個字在不同轄區可能是紅線也可能不是；只在宣告 `[campaign]` 時生效，prompt 與 gate 讀同一份名單）與 `campaign_near_trade`（交易日誌加法欄位 `trades`，同標的本日或昨日反向賣出時今日草稿被壓，金永榮案認定標準）；hold 理由含 `campaign.redline:`／`campaign.near_trade:`，`trace d<id>` 看得到是哪個 atom 壓的；`doctor` 多兩列（紅線詞與 `sensitive_words.txt` 的重疊警告、宣告目標量 vs `$SOC_SOFT_CAP` 的預覽）；日誌缺檔沉默、讀不了則點名「check could not run」；設計契約見 `docs/PLAN-army.md` |
 
-今日實測（可直接重跑）：**588 passed / 0 failed**（591 項收集），另有 3 項 skipped
+今日實測（可直接重跑）：**598 passed / 0 failed**（601 項收集），另有 3 項 skipped
 （它們需要只在合併工作區才有的備份／樣本檔）；
-`doctor` 在本樹的範例設定上是 Facebook 28 項、PTT 28 項、Threads 27 項
-（含 `briefing` 與 `campaign` 各一列；數字隨 scope、persona、provider 增減）。
+`doctor` 在本樹的範例設定上是 Facebook 30 項、PTT 30 項、Threads 29 項
+（含 `briefing` 一列與 campaign 三列：`campaign`、`campaign redlines`、
+`campaign volume`；數字隨 scope、persona、provider 增減）。
 剛 checkout 的樹上有 5 項紅（persona、browser ×2、scope、consent），
 那是「尚未部署」，不是壞了。Threads 的 selector 尚未在真帳號上量過，
 `doctor` 會誠實地寫 "not yet measured"。

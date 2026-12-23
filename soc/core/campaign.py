@@ -17,6 +17,12 @@ the brake of docs/PLAN-army.md §2:
   * attribution results (M7.5) will live in the same DB, computed from
     those references and discarded after computing.
 
+The gate's two campaign atoms (M7.4) read these facts through
+`gate_context()` — one resolution per evaluation, so an atom never opens
+a file of its own: the red-line words (the definition's own plus the
+jurisdiction's statutory baseline) and the trade journal's reverse trades
+inside the same-day/next-day window (ARMY-EVIDENCE F6/C13).
+
 The definition's `[volumes]` are declared goals; enforcement stays in each
 deployment's own `[limits]` (law 5: one fact, one source). Phase moves are
 typed by a human (`soc campaign phase <name>`) and ride in the consent
@@ -31,9 +37,10 @@ import re
 import sqlite3
 import time
 import tomllib
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import ledger
+from . import ledger, util
 
 TIMEOUT_S = 30.0
 
@@ -311,6 +318,199 @@ def journal_path(cfg, data):
         return Path("")
     p = Path(jp)
     return p if p.is_absolute() else Path(cfg.paths.repo) / jp
+
+
+# --------------------------------------------------- M7.4: red lines, trades
+# The jurisdiction's statutory baseline (ARMY-EVIDENCE F6/C13): the same word
+# may or may not be a red line depending on the jurisdiction, so the table
+# follows the jurisdiction and is never one universal list. Each table is a
+# conservative baseline of statutory language and the touting claims the
+# regulators named in the evidence; a definition's own `redlines` are always
+# additive on top of it, and the tables are revisable as evidence grows —
+# they are not legal advice.
+JURISDICTION_REDLINE_BASELINES = {
+    # 證券法 55 條（操縱／搶帽子）、78 條（虛假資訊）
+    "cn": ("保證獲利", "穩賺不賠", "明牌", "內幕消息", "必漲"),
+    # 10b-5＋touting 披露（SEC 2022 名人貼文案：未披露的賣出計劃）
+    "us": ("guaranteed profit", "guaranteed returns", "risk-free",
+           "insider information", "sure bet"),
+    # 資本市場法 176 條（시세조종）、178 條（부정거래）
+    "kr": ("수익 보장", "무조건 상승", "내막 정보", "확실한 수익"),
+    # 金商法 158 條（風説流布／偽計）、159 條
+    "jp": ("確定利得", "無条件上昇", "内部情報", "儲かる保証"),
+    # 證交法 155 條（操縱）
+    "tw": ("保證獲利", "穩賺不賠", "內線消息"),
+}
+
+# The campaign's narrative is long — it pumps — so the reverse trade in the
+# journal is a sell. A short campaign would declare its own direction as an
+# additive field; the atom never guesses it (PLAN-army §4 M7.4).
+REVERSE_SIDE = "sell"
+
+# The trade journal rows carry trades as an optional list of
+# {"side": "buy"|"sell", "date": "YYYY-MM-DD"} entries (the template
+# documents the shape). A row without `trades` is a row with no trade record:
+# the atom is silent on it, the same way a row missing a required field is
+# skipped and never guessed.
+TRADE_SIDES = ("buy", "sell")
+
+
+def redline_words(data):
+    """The red-line words a draft is checked against, in one order: the
+    definition's own `redlines` first (the operator's words, declaration
+    order), then the jurisdiction's statutory baseline for the words the
+    definition does not already carry. An undeclared jurisdiction adds no
+    baseline — silence is not somebody else's fact (M7.4)."""
+    d = data or {}
+    out = []
+    for w in d.get("redlines") or []:
+        w = str(w).strip()
+        if w and w not in out:
+            out.append(w)
+    juris = str(d.get("jurisdiction") or "").strip().lower()
+    for w in JURISDICTION_REDLINE_BASELINES.get(juris, ()):
+        if w not in out:
+            out.append(w)
+    return out
+
+
+def _day_window(now=None, tz=""):
+    """(today, yesterday) as "YYYY-MM-DD" strings in the deployment's zone.
+    The window is the 金永榮案 standard: a post and a reverse trade on the
+    same day or the next day are closely linked, and a disclaimer does not
+    break it (ARMY-EVIDENCE F6). A bad [tz] must not kill a round, so this
+    rides on `util.day_str`'s fallback."""
+    today = util.day_str(now, tz)
+    try:
+        d = datetime.strptime(today, "%Y-%m-%d")
+    except ValueError:
+        return today, ""
+    return today, (d - timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+def _scan_trades(rows, ticker, today, yesterday, out):
+    """The reverse trades of the campaign ticker inside the window, or None.
+    A malformed trade entry on a matching row is a named problem on `out`
+    (the screener's rule: skipped and named, never guessed), and it marks
+    the check as unable to run — a bad entry is not a silent pass."""
+    hit = None
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        if str(r.get("ticker") or "").strip() != ticker:
+            continue
+        trades = r.get("trades")
+        if trades is None:
+            continue
+        if not isinstance(trades, list):
+            out["unavailable"].append(
+                f"journal row {ticker!r}: 'trades' must be a list, got "
+                f"{type(trades).__name__}")
+            out["near_trade_checked"] = False
+            continue
+        for entry in trades:
+            if not isinstance(entry, dict):
+                out["unavailable"].append(
+                    f"journal row {ticker!r}: trade entry must be a table, "
+                    f"got {type(entry).__name__}")
+                out["near_trade_checked"] = False
+                continue
+            side = str(entry.get("side") or "").strip().lower()
+            date = str(entry.get("date") or "").strip()
+            if side not in TRADE_SIDES:
+                out["unavailable"].append(
+                    f"journal row {ticker!r}: trade side {entry.get('side')!r} "
+                    f"is not one of {', '.join(TRADE_SIDES)}")
+                out["near_trade_checked"] = False
+                continue
+            try:
+                datetime.strptime(date, "%Y-%m-%d")
+            except ValueError:
+                out["unavailable"].append(
+                    f"journal row {ticker!r}: trade date {entry.get('date')!r} "
+                    f"is not a YYYY-MM-DD calendar date")
+                out["near_trade_checked"] = False
+                continue
+            if side == REVERSE_SIDE and date in (today, yesterday) and not hit:
+                hit = {"ticker": ticker, "side": side, "date": date}
+    return hit
+
+
+def gate_context(cfg, draft_text, now=None):
+    """The campaign facts the gate's two core atoms read, resolved once per
+    evaluation (`gate.build_ctx` calls this). Never raises: every fact is
+    either an answer or a named problem in `unavailable`, which the gate
+    surfaces as "check could not run" — an unavailable check is the most
+    dangerous kind of green, so it is never read as a pass.
+
+    The two atoms are silent when no `[campaign]` is declared (the pack
+    contract's old rule: silence is not somebody else's fact), and each is
+    silent when its own input is not declared: no `journal_path` means no
+    trade record to check, and an undeclared jurisdiction adds no baseline.
+    A declared-but-missing journal is silent too — nothing has been fed yet,
+    and `doctor` already warns about the file — while a declared journal
+    that exists but cannot be parsed is a named problem.
+    """
+    cid = declared_id(cfg)
+    out = {"id": cid, "active": bool(cid), "ticker": "", "jurisdiction": "",
+           "redlines": [], "redline_hits": [], "redline_checked": False,
+           "near_trade": None, "near_trade_checked": False,
+           "unavailable": []}
+    if not cid:
+        return out
+    path, data, problems = resolve_definition(cfg, cid)
+    out["ticker"] = str(data.get("ticker") or "").strip()
+    out["jurisdiction"] = str(data.get("jurisdiction") or "").strip().lower()
+    out["redlines"] = redline_words(data)
+    if not path:
+        out["unavailable"].append(
+            f"campaign {cid!r}: no definition file ({cid}.toml in "
+            f"data/campaigns or state/campaigns)")
+        return out
+    if problems and not data:
+        # the file is there but unreadable: name it, do not read it as clean
+        out["unavailable"].append(
+            f"campaign {cid!r} definition {path}: " + "; ".join(problems))
+        return out
+    # shape problems do not stop the check: the values are the operator's
+    out["redline_checked"] = True
+    hay = str(draft_text or "").lower()
+    out["redline_hits"] = sorted({w for w in out["redlines"]
+                                  if w and w.lower() in hay})
+    ticker = out["ticker"]
+    if not str(data.get("journal_path") or "").strip():
+        # no journal declared at all: no trade record exists to check
+        # against. (`journal_path` answers Path("") for this case, and
+        # str(Path("")) is "." — the raw declaration is the honest test.)
+        out["near_trade_checked"] = True
+        return out
+    jpath = journal_path(cfg, data)
+    if not Path(jpath).exists():
+        # declared but not fed yet: same silence, the file simply is not
+        # there; `doctor` already names a missing journal
+        out["near_trade_checked"] = True
+        return out
+    rows, problem = load_journal(jpath)
+    if problem:
+        out["unavailable"].append(f"trade journal {jpath}: {problem}")
+        return out
+    if not ticker:
+        out["unavailable"].append(
+            f"campaign {cid!r}: the definition declares no ticker, so journal "
+            f"rows cannot be matched")
+        return out
+    today, yesterday = _day_window(now, cfg.tz)
+    out["near_trade"] = _scan_trades(rows, ticker, today, yesterday, out)
+    out["near_trade_checked"] = True
+    return out
+
+
+def near_trade_reason(hit):
+    """The human-readable half of the `campaign.near_trade:` hold reason:
+    what the journal showed, and the standard it is held under."""
+    return (f"標的 {hit['ticker']} 的交易日誌顯示 {hit['date']} 反向賣出——"
+            f"發帖與反向交易同日或次日相鄰（金永榮案認定標準："
+            f"緊密關聯即構成操縱，免責聲明不阻卻）")
 
 
 # ------------------------------------------------------------------ screen
@@ -994,7 +1194,10 @@ def for_prompt(cfg):
         if room:
             lines.append("各角度額度（用過/上限）：" + "、".join(room)
                          + "（額度用盡的角度不列出）")
-    red = [str(w) for w in (data.get("redlines") or []) if str(w).strip()]
+    # M7.4: the prompt tells the writer the same words the gate holds on —
+    # the definition's own redlines plus the jurisdiction's baseline, in one
+    # order (one list, two readers).
+    red = redline_words(data)
     if red:
         lines.append("紅線詞：避免 — " + "、".join(red))
     lines.append("命題與紅線詞不要照抄，用你自己人設的語氣寫。")
@@ -1081,3 +1284,123 @@ def doctor_row(cfg, st, now=None):
         notes.append(f"shared state unreadable: {p2}")
     return {"name": "campaign", "ok": True, "detail": detail,
             "problems": [], "warnings": warns, "notes": notes}
+
+def redline_doctor_row(cfg):
+    """One `doctor` row (M7.4): how many red lines this deployment carries,
+    and which of them also sit in data/sensitive_words.txt. The overlap is a
+    warning and not a fault: a draft with one of those words is held twice —
+    once as `sensitive_words`, once as `campaign.redline` — and an operator
+    who did not know that reads a double reason as a bug."""
+    cid = declared_id(cfg)
+    if not cid:
+        return {"name": "campaign redlines", "ok": True,
+                "detail": "off — this deployment declares no [campaign] id, "
+                          "so the red-line atom checks nothing",
+                "problems": [], "warnings": [],
+                "notes": ["declaring a campaign turns on campaign.redline: "
+                          "the definition's redlines plus its jurisdiction's "
+                          "statutory baseline"]}
+    path, data, problems = resolve_definition(cfg, cid)
+    if not path:
+        return {"name": "campaign redlines", "ok": False,
+                "detail": f"[campaign] id = {cid!r} but no definition file",
+                "problems": [f"campaign {cid!r}: no definition file — the "
+                             f"red-line atom cannot run"],
+                "warnings": [], "notes": []}
+    words = redline_words(data)
+    juris = str(data.get("jurisdiction") or "").strip().lower()
+    own = [str(w).strip() for w in (data.get("redlines") or [])
+           if str(w).strip()]
+    base = [w for w in words if w not in own]
+    detail = (f"{cid}: {len(words)} red line word(s) — {len(own)} from the "
+              f"definition, {len(base)} from the "
+              f"{juris or '(undeclared)'} jurisdiction baseline")
+    warns = []
+    sensitive = {w.lower() for w in cfg.read_words()}
+    overlap = [w for w in words if w.lower() in sensitive]
+    if overlap:
+        warns.append(f"{len(overlap)} red line word(s) also sit in "
+                     f"data/sensitive_words.txt ({', '.join(overlap[:8])}"
+                     f"{'...' if len(overlap) > 8 else ''}): a draft with one "
+                     f"of them is held twice — once as sensitive_words, once "
+                     f"as campaign.redline")
+    return {"name": "campaign redlines", "ok": not problems,
+            "detail": detail,
+            "problems": [f"campaign definition {cid}: {p}" for p in problems],
+            "warnings": warns,
+            "notes": [] if juris in JURISDICTION_REDLINE_BASELINES else
+                     [f"jurisdiction {juris or '(none)'} has no baseline table; "
+                      f"only the definition's own redlines are checked"]}
+
+
+def volume_doctor_row(cfg):
+    """One `doctor` row (M7.4): the campaign's declared target volumes
+    against the machine's shared soft cap — a preview, not enforcement. The
+    [volumes] are declared goals (each deployment's own [limits] stays the
+    cap, law 5); the matrix (M7.6) is what splits them across N deployments,
+    and until it exists the definition's numbers are the only targets there
+    are. The cap is read through `ledger.soft_state`, the same public answer
+    the `shared soft cap` row gives."""
+    cid = declared_id(cfg)
+    if not cid:
+        return {"name": "campaign volume", "ok": True,
+                "detail": "off — no [campaign] id declared, so there are no "
+                          "declared target volumes to preview",
+                "problems": [], "warnings": [], "notes": []}
+    path, data, problems = resolve_definition(cfg, cid)
+    if not path:
+        return {"name": "campaign volume", "ok": False,
+                "detail": f"[campaign] id = {cid!r} but no definition file",
+                "problems": [f"campaign {cid!r}: no definition file — the "
+                             f"declared volumes cannot be previewed"],
+                "warnings": [], "notes": []}
+    raw = data.get("volumes")
+    volumes = raw if isinstance(raw, dict) else {}
+    per_phase = [(str(k), int(v)) for k, v in volumes.items()
+                 if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    total = sum(n for _p, n in per_phase)
+    phase = current_phase(cid)
+    cur = next((n for p, n in per_phase if p == phase), 0)
+    deps = 0
+    db, _where, p2 = _open(write=False)
+    if db is not None:
+        try:
+            row = db.execute("SELECT COUNT(DISTINCT deployment) AS d FROM "
+                             "post_refs WHERE campaign=?", (cid,)).fetchone()
+            deps = int(row["d"] or 0)
+        except sqlite3.Error:
+            pass
+        finally:
+            db.close()
+    soft = ledger.soft_state(cfg)
+    cap, cap_problem = soft["cap"], soft["cap_problem"]
+    phase_label = phase or "(not entered)"
+    detail = (f"{cid}: the script declares {total} post(s) across "
+              f"{len(per_phase)} phase(s); current phase {phase_label} "
+              f"targets {cur}; {deps} deployment(s) have posted under it")
+    warns, notes = [], []
+    if cap_problem:
+        warns.append(f"$SOC_SOFT_CAP cannot be read ({cap_problem}), so the "
+                     f"declared target cannot be judged against it")
+    elif cap is None:
+        notes.append("$SOC_SOFT_CAP is unset: there is no machine-wide day "
+                     "total to preview against")
+    elif cur > cap:
+        warns.append(f"the current phase alone targets {cur} post(s), more "
+                     f"than the machine's shared day cap {cap}: one day of "
+                     f"this phase cannot be spent under the shared total — "
+                     f"spread it over days or raise the cap")
+    if cap is not None and total > cap and cur <= cap:
+        notes.append(f"the whole script targets {total} post(s) — more than "
+                     f"one day at cap {cap}, so the phases must span days "
+                     f"(the cap is per day)")
+    notes.append("per-deployment staggered targets arrive with the M7.6 "
+                 "matrix; until then the definition's [volumes] are the only "
+                 "declared goals, and each deployment's [limits] stays the "
+                 "enforcement cap")
+    if p2:
+        notes.append(f"shared state unreadable: {p2}")
+    return {"name": "campaign volume", "ok": not problems,
+            "detail": detail,
+            "problems": [f"campaign definition {cid}: {p}" for p in problems],
+            "warnings": warns, "notes": notes}

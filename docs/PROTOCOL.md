@@ -204,8 +204,9 @@ render 出來的 `prompt`、`persona`、`goal`、`notable_status`，以及
 `briefing`（排程蒐集的背景區塊原文）與 `briefing_items`（來源、標題、
 年齡；不含 URL）。宣告了 campaign 的部署，`gen` 也帶 `campaign`
 （共用敘事區塊原文：目前階段、這個部署負責的角度、每個角度的飽和
-度額度、紅線詞；沒宣告就是空字串）。prompt 每次讀取都重新 render，
-所以批量回答中途改 persona、goal 或背景，下一題就會看到。
+度額度、紅線詞——定義自己的紅線詞加上轄區法源基線詞表，與 gate 的
+`campaign.redline` 讀同一份名單；沒宣告就是空字串）。prompt 每次讀取
+都重新 render，所以批量回答中途改 persona、goal 或背景，下一題就會看到。
 
 prompt 會大聲說出平台的名詞：「你看到一則 {post}（來自 {place}）」、
 「只輸出 {comment} 本身」。這些字由 `packs.nouns()` 回答，也就是由
@@ -283,7 +284,11 @@ doctor 是警告並指名被拒的 kind，不算綁定錯誤；明確把某個 k
 永遠不開火的規則。
 
 核心內建的 hold 不能用規則取消：草稿過長、敏感詞、確認過的 notable、
-首次出現的作者、被 `watch` 的作者。notable 永不自動回覆。
+首次出現的作者、被 `watch` 的作者。notable 永不自動回覆。宣告了
+campaign 的部署另兩條：草稿踩到紅線詞（`campaign.redline:`，定義的
+紅線詞＋轄區法源基線）或交易日誌顯示同標的本日／昨日反向賣出
+（`campaign.near_trade:`，金永榮案認定標準）；沒宣告就是沉默，
+日誌讀不了時點名「check could not run」而不是當綠燈。
 
 **規則可以取消操作者的煞車，不能取消站方。** `then.gate = "tier"`
 能把 `hold` 提升成 tier，但規則命中時閘門仍會再問一次平台，

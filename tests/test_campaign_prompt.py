@@ -27,11 +27,20 @@ def _open_gen(fb):
     """Answer the first thread the writer may answer, but leave the gen
     order open so its payload (and prompt) can be read. `answer_first`
     also answers the gen order, which closes it; `tasks --kind gen` only
-    lists open orders."""
+    lists open orders.
+
+    The loop keeps going on `rc == 0` alone: the patrol shuffles the
+    containers (a scheduler signature is a detection signal), so which
+    thread lands on order #1 changes between runs — and a confirmed
+    notable answers `manual` under the policy override, which is a clean
+    `rc == 0` that opened no gen order. Waiting for the order that
+    actually opened is the same rule `answer_thread` follows."""
     for tri in fb.triage_orders():
         r = fb.answer(tri["order_id"], verdict="ai_auto",
                       reason="a plain question")
-        if r.rc == 0:
+        if r.rc != 0:
+            continue
+        if ((r.json or {}).get("data") or {}).get("gen_order"):
             return fb("tasks", "--kind", "gen", json=True).json["tasks"][0]
     raise AssertionError(f"no answerable thread: {fb.tasks()}")
 

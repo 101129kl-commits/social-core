@@ -110,6 +110,34 @@ def _a_read_budget_low(ctx, arg=""):
     return ctx.read_budget_left < 25
 
 
+def _campaign_of(ctx):
+    """The campaign facts `gate.build_ctx` resolved once for this evaluation
+    (M7.4). `{}` when none were resolved — a deployment that declares no
+    `[campaign]` gets the empty dict, and both campaign atoms are silent on
+    it: the pack contract's old rule, silence is not somebody else's fact.
+    A definition or journal that could not be read is not a silent pass
+    either: `build_ctx` puts the named problem on `extra`'s
+    `atom_unavailable`, and the gate reports it as "check could not run"."""
+    extra = getattr(ctx, "extra", None) or {}
+    camp = extra.get("campaign") if isinstance(extra, dict) else None
+    return camp if isinstance(camp, dict) else {}
+
+
+def _a_campaign_redline(ctx, arg=""):
+    """M7.4: a red-line word from the declared campaign in our own draft —
+    the definition's `redlines` plus the jurisdiction's statutory baseline
+    (ARMY-EVIDENCE F6/C13). Resolved once by `build_ctx`; an atom never
+    opens a file of its own."""
+    return bool(_campaign_of(ctx).get("redline_hits"))
+
+
+def _a_campaign_near_trade(ctx, arg=""):
+    """M7.4: the campaign ticker shows a reverse trade in its trade journal
+    on the same or next day (金永榮案 standard, ARMY-EVIDENCE F6) — the
+    legal red line and the +0/+1 attribution window are the same fact."""
+    return bool(_campaign_of(ctx).get("near_trade"))
+
+
 def _a_text_contains(ctx, arg=""):
     return bool(arg) and arg in str((ctx.event or {}).get("text") or "").lower()
 
@@ -146,6 +174,15 @@ CORE_ATOMS = (
     {"id": "read_budget_low", "check": _a_read_budget_low, "family": False,
      "why": "fewer than 25% of today's reads are left; fetch volume is itself "
             "a detection signal"},
+    {"id": "campaign_redline", "check": _a_campaign_redline, "family": False,
+     "why": "our draft carries a red-line word from the declared campaign "
+            "(the definition's own redlines plus its jurisdiction's statutory "
+            "baseline) — silent when no [campaign] is declared", "knob": ""},
+    {"id": "campaign_near_trade", "check": _a_campaign_near_trade,
+     "family": False,
+     "why": "the campaign ticker shows a reverse trade in its journal on the "
+            "same or next day (金永榮案 standard) — silent when no [campaign] "
+            "is declared", "knob": ""},
     {"id": "text_contains", "check": _a_text_contains, "family": True,
      "why": "`text_contains:<片段>` — a substring in the stranger's text"},
     {"id": "author_contains", "check": _a_author_contains, "family": True,

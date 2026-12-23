@@ -55,7 +55,7 @@ refusal path already returned "an answer with rc 2" rather than silence (M0's
 from dataclasses import dataclass, field
 from time import time
 
-from . import atoms, notables, rules
+from . import atoms, campaign, notables, rules
 from .util import parse_ts
 
 BLOCK_PREFIX = "block:"
@@ -91,6 +91,16 @@ def build_ctx(st, cfg, event, draft_text, container, notable_status=None,
                                                event["id"])
     if read_budget_left is None:
         read_budget_left = st.kv_int("read_budget_left", 10 ** 9)
+    # M7.4: the campaign facts the two core campaign atoms read, resolved once
+    # here so an atom never opens a file of its own — one implementation lives
+    # in campaign.py, and the gate's reasons quote the same answer. A named
+    # problem (missing or unreadable definition/journal) rides in as
+    # `atom_unavailable`, so "nothing matched" and "nothing could be checked"
+    # stay different sentences downstream.
+    camp = campaign.gate_context(cfg, draft_text)
+    extra = {"cfg": cfg, "campaign": camp}
+    if camp.get("unavailable"):
+        extra["atom_unavailable"] = list(camp["unavailable"])
     return rules.Ctx(
         event=event, draft_text=draft_text or "", container=container,
         notable_status=notable_status, sensitive_hits=hits,
@@ -100,7 +110,7 @@ def build_ctx(st, cfg, event, draft_text, container, notable_status=None,
         max_auto_len=int(cfg.gate["max_auto_len"]),
         # `cfg` travels in extra so `atoms.described()` can say which holds a knob
         # has switched off, and a pack atom never has to reach outside the ctx.
-        extra={"cfg": cfg},
+        extra=extra,
         # a platform's text limit belongs to the act (a push, a comment), not to
         # the stranger's post, so the gate says which act this draft would become
         # (M0.2 ④). "" = undecided, which is what a pack's `default` limit is for.
@@ -199,6 +209,20 @@ def evaluate(st, cfg, event, draft_text, container, notable_status=None,
     if (container or {}).get("risk") == "high" and \
             str(g.get("hold_container_risk", "high")).lower() == "high":
         reasons.append("container risk=high")
+    # M7.4: the campaign's own red lines, held where the operator's other
+    # brakes are held — a `[[rule]]` with `gate = "tier"` may cancel them,
+    # and the reason names the word or the journal row, so `trace d<id>`
+    # shows which atom pressed (PLAN-army §4 M7.4 acceptance).
+    camp = ctx.extra.get("campaign") or {}
+    red_hits = camp.get("redline_hits") or []
+    if red_hits:
+        reasons.append("campaign.redline: draft hit red-line word "
+                       + "、".join(red_hits) + " (jurisdiction "
+                       + str(camp.get("jurisdiction") or "undeclared") + ")")
+    near = camp.get("near_trade")
+    if near:
+        reasons.append("campaign.near_trade: "
+                       + campaign.near_trade_reason(near))
     return apply_platform(ctx, GateResult(
         gate="hold" if reasons else "tier", reasons=reasons,
         rule_hit=rule_name, notify_required=notify,

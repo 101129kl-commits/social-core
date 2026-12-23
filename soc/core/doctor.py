@@ -265,6 +265,26 @@ def run(cfg, st, online=False, pacer=None, readers=None, writers=None):
     except Exception as e:
         check("campaign", False, f"cannot read: {e}", [str(e)])
 
+    # ---- campaign red lines and declared volumes (M7.4) --------------------
+    # Two more columns beside the campaign row. One: which red-line words
+    # also sit in data/sensitive_words.txt — a draft with one of them is
+    # held twice, and an operator who did not know that reads a double
+    # reason as a bug. Two: the declared target volumes against the
+    # machine's shared soft cap — a preview, not enforcement (each
+    # deployment's own [limits] stays the cap, law 5).
+    try:
+        row = campaign.redline_doctor_row(cfg)
+        check(row["name"], row["ok"], row["detail"], row["problems"],
+              row["warnings"], row["notes"])
+    except Exception as e:
+        check("campaign redlines", False, f"cannot read: {e}", [str(e)])
+    try:
+        row = campaign.volume_doctor_row(cfg)
+        check(row["name"], row["ok"], row["detail"], row["problems"],
+              row["warnings"], row["notes"])
+    except Exception as e:
+        check("campaign volume", False, f"cannot read: {e}", [str(e)])
+
     # ---- provider bindings + capabilities ---------------------------------
     readers = readers or None
     if readers is None:

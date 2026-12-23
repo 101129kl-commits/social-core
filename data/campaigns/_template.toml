@@ -27,14 +27,25 @@ jurisdiction = "tw"
 # 檔案是 JSON 陣列（或是含有 "rows" 鍵的物件），每一列代表一档股票：
 #   {"ticker": "2330", "name": "台積電", "price": 1200,
 #    "float_ratio": 0.053, "avg_turnover": 2500000000,
-#    "baseline_posts_day": 300}
+#    "baseline_posts_day": 300,
+#    "trades": [{"side": "sell", "date": "2026-12-23"}]}
 # 必填欄位：ticker、price、float_ratio（流通比，0 到 1 之間）、
 # avg_turnover（日均成交額）、baseline_posts_day（每日討論量基線）；
 # name 選填。缺少必填欄位的列會被篩選器跳過，而且會點名是那一列缺了
 # 哪個欄位；篩選器不會自行補上數值。
+# `trades` 選填（M7.4 加法欄位）：每一筆有 side（buy/sell）與 date
+# （YYYY-MM-DD）。campaign.near_trade 檢查發帖與反向交易的時距
+# （金永榮案認定標準：當日或次日反向賣出即構成，免責聲明不阻卻）：
+# 同標的在本日或昨日顯示賣出，今日同標的的草稿就被壓住。沒有 trades
+# 的列就是沒有交易紀錄的列，atom 對它沉默；缺欄位的交易筆會被點名，
+# 不會被猜。
 journal_path = "state/trades.json"
 
-# 紅線詞：M7.4 的 campaign.redline atom 拿它們檢查草稿。
+# 紅線詞：M7.4 的 campaign.redline atom 拿它們檢查草稿——prompt 與 gate
+# 用的是同一份名單（一個名單兩個讀者）。完整名單是定義自己的紅線詞加上
+# 轄區法源基線詞表（依上面的 jurisdiction 載入，ARMY-EVIDENCE F6/C13）；
+# 定義的紅線詞永遠是加法。基線詞表是保守的法條用語，隨證據可修訂，
+# 不是法律意見。
 redlines = ["保證獲利", "無風險", "穩賺"]
 
 # 角度庫：同一個命題的幾種講法。M7.2 用這些做飽和度預算——每個角

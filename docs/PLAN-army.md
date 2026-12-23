@@ -1,9 +1,10 @@
 # 計畫 v3.5：campaign 層——把發聲管線變成一個操縱風向的陣列
 
-狀態：**M7.0 到 M7.3 已完成**（campaign 定義、共用 DB、`soc campaign`
+狀態：**M7.0 到 M7.4 已完成**（campaign 定義、共用 DB、`soc campaign`
 五個動詞、經同意快照的階段重新對齊、確定性目標篩選，gen prompt
-的敘事區塊、飽和度預算與變體指派，以及情緒雷達的風向曲線、滲透率與
-notables 兩層影響力）；M7.4 到 M7.6 尚未實作。
+的敘事區塊、飽和度預算與變體指派，情緒雷達的風向曲線、滲透率與
+notables 兩層影響力，以及 gate 的兩條 campaign 煞車——紅線詞與
+反向交易日誌）；M7.5 到 M7.6 尚未實作。
 分支 `army-stock-narrative`，本文件是設計契約。
 行為契約仍在 `docs/PROTOCOL.md`，實作里程碑時兩份要同步（第六律）。
 外部證據與能力修正見 `docs/ARMY-EVIDENCE.md`（2026-12-22 的網路研究；
@@ -71,7 +72,7 @@ social-core 今天是**一個人、一個帳號、一個聲音**的發聲管線�
 每個里程碑的驗收都在離線層完成：fake pack + 假時鐘，不需要瀏覽器或帳號。
 實作順序依照依賴關係而不是編號：M7.1 先完成，因為 M7.0 的驗收依賴定義檔
 裡的 `[screen]` 門檻，以及 `campaign show` 能讀出定義；接著完成 M7.0 與
-M7.2，再接 M7.3。接下來的里程碑是 M7.4。
+M7.2、M7.3 與 M7.4。接下來的里程碑是 M7.5，最後是 M7.6。
 
 ### M7.0 目標篩選（研究後新增，ARMY-EVIDENCE F2）（2026-12-22 完成）
 
@@ -138,7 +139,7 @@ M7.2，再接 M7.3。接下來的里程碑是 M7.4。
   畫得出曲線；整條路沒有 LLM 呼叫。
 - 測試：`tests/test_sentiment.py`。
 
-### M7.4 風控：campaign atoms + 節奏同意
+### M7.4 風控：campaign atoms + 節奏同意（2026-12-24 完成）
 
 - 核心多一類 hold atom：`campaign.redline`（campaign 定義裡的紅線詞，
   例如「保證獲利」）。只有在 `[campaign]` 被宣告時才生效——pack 契約的
