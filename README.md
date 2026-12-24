@@ -136,6 +136,8 @@ bot 佔比三條 finding 餵進 risk 工作單；`matrix` 生成 N 個槽位的�
 - `docs/HANDOVER.md`：接手指南——現況、驗證指令、不能碰的規則、下一刀。
 - `docs/DEFERRED-NEXT-ROUND.md`：本輪刻意不做的項目與啟動條件。
 - `docs/deploy.md`、`docs/live-check.md`：部署與實機驗收清單。
+- `docs/SIMULATION.md`：模擬步驟——從使用者椅子把 skill 丟給 agent，需要
+  你動手的地方用【你】標記。
 - `docs/BRIEFING.md`：排程背景簡報——來源格式、prompt 契約、失敗處理。
 - `docs/KNOWLEDGE.md`：知識層——耐久筆記、標籤、合併與精簡。
 - `docs/RESEARCH.md`：研究流程——共用排單、搜尋端點、結果寫回知識層。
