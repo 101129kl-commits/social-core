@@ -5,6 +5,8 @@
 | `README.md`（repo 根） | 概覽、快速開始、目前進度 |
 | `PROTOCOL.md` | 行為契約：一輪、動詞、rc、工作單、gate、pacer、consent |
 | `PLAN-v3.md` | 設計契約：架構、pack 介面、隔離、里程碑 |
+| `PLAN-army.md` | M7 規劃：campaign 層如何把既有部署組成一個陣列 |
+| `ARMY-EVIDENCE.md` | M7 外部證據：網路研究對能力清單的修正 |
 | `HANDOVER.md` | 接手：現況、驗證指令、不能碰的規則、下一刀 |
 | `DEFERRED-NEXT-ROUND.md` | 刻意留到下一輪的事與啟動條件 |
 | `deploy.md` | 新機器的安裝與設定 |
